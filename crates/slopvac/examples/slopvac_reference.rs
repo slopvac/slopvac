@@ -26,8 +26,9 @@ fn main() -> std::io::Result<()> {
 pub(crate) fn page(catalogs: &[(&str, &[Entry])], retired: &[Retired]) -> String {
     let mut out = String::from(
         "# Error codes\n\n\
-         Every message the command line prints has a stable code. A code never changes meaning \
-         and is never reused. Message text can change in any release, so match on the code.\n\n",
+         Every error and notice the command line prints has a stable code. Help and other plain \
+         text have none. A code never changes meaning and is never reused. Message text can \
+         change in any release, so match on the code.\n\n",
     );
     // Text ids are not codes: the page lists errors and notices only.
     let listed: Vec<(&str, Vec<&Entry>)> = catalogs

@@ -538,6 +538,18 @@ pub(crate) fn entries() -> &'static [Entry] {
 /// for removed 2.x options. Each reads as a `&'static str`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Catalog)]
 pub(crate) enum CliPhrase {
+    /// Introduces the accepted values of an argument in the command reference.
+    #[code("cli-reference-values")]
+    #[text("Values:")]
+    ReferenceValues,
+    /// Introduces the default of an argument in the command reference.
+    #[code("cli-reference-default")]
+    #[text("Default:")]
+    ReferenceDefault,
+    /// Marks a required argument in the command reference.
+    #[code("cli-reference-required")]
+    #[text("Required.")]
+    ReferenceRequired,
     /// Command help for `cli-reference`.
     #[code("cli-help-cli-reference-about")]
     #[text("Print the Markdown CLI reference.")]
@@ -670,7 +682,9 @@ pub(crate) enum CliPhrase {
     HelpLintOut,
     /// Help for `lint --stdin`.
     #[code("cli-help-lint-stdin")]
-    #[text("Lint one document from standard input.")]
+    #[text(
+        "Lint one document from standard input. It is read as Markdown unless --language names another parser, and --mode code-comments needs --language. It takes no path, --diff-base, --diff-working-tree, --fix or --open. The input is UTF-8 and at most 64 MiB."
+    )]
     HelpLintStdin,
     /// Help for `lint --stdin-filename`.
     #[code("cli-help-lint-stdin-filename")]

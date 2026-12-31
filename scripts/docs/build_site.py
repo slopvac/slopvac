@@ -818,7 +818,9 @@ def build(
     generated = (
         rule_pages,
         generate_schemas(site, schemas_dir),
-        plugin_pages.generate_protocol(schemas, reference_dir),
+        plugin_pages.generate_protocol(
+            schemas, reference_dir, f"{REPO_URL}/blob/{RELEASE_TAG}/docs/contract/plugin-protocol.md"
+        ),
         plugin_pages.generate_manifest(schemas),
         generate_styles(),
         generate_terms(),
@@ -831,6 +833,7 @@ def build(
             rule_link=rule_link,
             inventory=lambda packs: pack_inventory.collect(slopvac_binary(), packs),
             indexed_dir=INDEXED_DIR,
+            source_url=f"{REPO_URL}/tree/{RELEASE_TAG}",
         ),
         generate_cli(),
         generate_error_codes(),
@@ -844,7 +847,9 @@ def build(
     # Guides come last: they need the inventory, the examples and every fragment.
     examples = {
         **example_pages.generate_examples(scenarios.load_all()),
-        **validation_plugin_pages.generate_validation_plugins(site.sdk_published),
+        **validation_plugin_pages.generate_validation_plugins(
+            site.sdk_published, source_url=f"{REPO_URL}/tree/{RELEASE_TAG}"
+        ),
     }
     # A section that teaches a host behavior waits for the host tests that prove it.
     gates = host_gates.open_gates(
@@ -852,7 +857,7 @@ def build(
         host_tests_junit if host_tests_junit is not None else host_gates.report_from_env(),
     )
     examples.update(recipe_pages.generate_recipe_pages(scenarios.load_all(), gates))
-    examples.update(install_page.generate_install(readme))
+    examples.update(install_page.generate_install(readme, RELEASE_TAG))
     guides = guide_pages.generate_guides(
         guides_dir,
         REPO_URL,
@@ -910,7 +915,7 @@ def landing_page(
     """
     return landing.build(
         pages, landing.load_facts(), slopvac_binary(),
-        site.versioned_url("guides/agent-setup/"), rules_listing(),
+        site.versioned_url("guides/agent-setup/"), rules_listing(), RELEASE_TAG,
     )
 
 

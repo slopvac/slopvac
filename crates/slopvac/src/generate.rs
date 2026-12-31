@@ -1,6 +1,7 @@
 //! Completions, man pages and the Markdown CLI reference, all from the tree.
 
-use clap::Command;
+use crate::cli_messages::CliPhrase;
+use clap::{Arg, Command};
 use std::fmt::Write as _;
 use std::io;
 use std::path::Path;
@@ -45,37 +46,16 @@ pub fn markdown_reference(cmd: &Command) -> String {
 }
 
 fn section(out: &mut String, cmd: &Command, path: &str, depth: usize) {
-    let mut cmd = cmd.clone();
+    let mut cmd = cmd.clone().bin_name(path);
     cmd.build();
     let _ = writeln!(out, "{} `{path}`\n", "#".repeat(depth));
-    if let Some(about) = cmd.get_about() {
-        let _ = writeln!(out, "{about}\n");
+    if let Some(about) = cmd.get_long_about().or_else(|| cmd.get_about()) {
+        let _ = writeln!(out, "{}\n", markdown(&about.to_string()));
     }
-    let args: Vec<_> = cmd
-        .get_arguments()
-        .filter(|a| {
-            !a.is_hide_set()
-                && a.get_id() != "help"
-                // Leave out clap's own `--version` flag. An option that a command defines under
-                // the id `version`, such as `plugins add --version`, is listed.
-                && !matches!(a.get_action(), clap::ArgAction::Version)
-        })
-        .collect();
-    if !args.is_empty() {
-        out.push_str("| Argument | Description |\n| --- | --- |\n");
-        for arg in args {
-            let name = match (arg.get_long(), arg.is_positional()) {
-                (Some(long), _) => format!("`--{long}`"),
-                (None, true) => format!("`<{}>`", arg.get_id().as_str().to_uppercase()),
-                _ => format!("`{}`", arg.get_id()),
-            };
-            let help = arg
-                .get_help()
-                .map_or_default(ToString::to_string)
-                .replace('|', "\\|");
-            let _ = writeln!(out, "| {name} | {help} |");
-        }
-        out.push('\n');
+    let _ = writeln!(out, "```text\n{}\n```\n", cmd.render_usage());
+    arguments(out, &cmd);
+    if depth == 2 {
+        root_notes(out);
     }
     for sub in cmd
         .get_subcommands()
@@ -85,11 +65,126 @@ fn section(out: &mut String, cmd: &Command, path: &str, depth: usize) {
     }
 }
 
+fn arguments(out: &mut String, cmd: &Command) {
+    let args: Vec<_> = cmd
+        .get_arguments()
+        .filter(|a| {
+            !a.is_hide_set()
+                && a.get_id() != "help"
+                // Leave out clap's own `--version` flag, which `root_notes` describes. An
+                // option that a command defines under the id `version`, such as
+                // `plugins add --version`, is listed.
+                && !matches!(a.get_action(), clap::ArgAction::Version)
+        })
+        .collect();
+    if args.is_empty() {
+        return;
+    }
+    out.push_str("| Argument | Description |\n| --- | --- |\n");
+    for arg in args {
+        let help = arg.get_help().map_or_default(|h| markdown(&h.to_string()));
+        let text = [help, choices(arg), default_value(arg), required(arg)].join(" ");
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let _ = writeln!(out, "| {} | {} |", name(arg), text.replace('|', "\\|"));
+    }
+    out.push('\n');
+}
+
+fn name(arg: &Arg) -> String {
+    if arg.is_positional() {
+        let many = match arg.get_num_args() {
+            Some(n) if n.max_values() > 1 => "...",
+            _ => "",
+        };
+        let shown = arg
+            .get_value_names()
+            .and_then(<[_]>::first)
+            .map_or_else(|| arg.get_id().as_str().to_uppercase(), ToString::to_string);
+        return format!("`<{shown}>{many}`");
+    }
+    let short = arg.get_short().map(|c| format!("`-{c}`, "));
+    match arg.get_long() {
+        Some(long) => format!("{}`--{long}`", short.unwrap_or_default()),
+        None => format!("`{}`", arg.get_id()),
+    }
+}
+
+fn takes_value(arg: &Arg) -> bool {
+    arg.get_action().takes_values()
+}
+
+fn choices(arg: &Arg) -> String {
+    if !takes_value(arg) {
+        return String::new();
+    }
+    let values: Vec<_> = arg
+        .get_possible_values()
+        .iter()
+        .filter(|v| !v.is_hide_set())
+        .map(|v| format!("`{}`", v.get_name()))
+        .collect();
+    if values.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "{} {}.",
+            CliPhrase::ReferenceValues.as_static(),
+            values.join(", ")
+        )
+    }
+}
+
+fn default_value(arg: &Arg) -> String {
+    let values: Vec<_> = arg
+        .get_default_values()
+        .iter()
+        .map(|v| format!("`{}`", v.to_string_lossy()))
+        .collect();
+    if !takes_value(arg) || values.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "{} {}.",
+            CliPhrase::ReferenceDefault.as_static(),
+            values.join(", ")
+        )
+    }
+}
+
+fn required(arg: &Arg) -> String {
+    if arg.is_required_set() {
+        CliPhrase::ReferenceRequired.as_static().to_owned()
+    } else {
+        String::new()
+    }
+}
+
+/// `--version`, which no argument table of clap's tree states.
+fn root_notes(out: &mut String) {
+    out.push_str(
+        "`slopvac --version` prints the version. `slopvac --version --json` prints it as JSON \
+         that follows [version.schema.json](../../schemas/v3/version.schema.json).\n\n",
+    );
+}
+
+/// Help text as Markdown: `<` and `>` outside code spans would read as HTML tags.
+fn markdown(text: &str) -> String {
+    text.split('`')
+        .enumerate()
+        .map(|(i, part)| {
+            if i % 2 == 0 {
+                part.replace('<', "&lt;").replace('>', "&gt;")
+            } else {
+                part.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("`")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clap::Arg;
-
     #[test]
     fn an_option_named_version_is_listed_and_the_built_in_flag_is_not() {
         // The reference names the root `slopvac` whatever the command is called.

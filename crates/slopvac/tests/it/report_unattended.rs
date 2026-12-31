@@ -391,6 +391,26 @@ mod conformance {
     }
 
     #[test]
+    fn the_stable_refusal_with_yes_names_both_flags_and_the_retry_only_previews() {
+        let mut w = World::candidate();
+        w.channel = Channel::Stable;
+        let err = w
+            .run(&w.args("crash on empty input", &["--yes", "--unattended"]))
+            .unwrap_err();
+        assert_eq!(err.code, "report-unattended-stable", "{err}");
+        assert!(
+            err.to_string().contains("without --unattended and --yes"),
+            "{err}"
+        );
+        assert_eq!(w.gh.calls(), 0);
+
+        // Following the guidance: both flags removed.
+        let (result, _) = w.run_capture(&w.args("crash on empty input", &[]));
+        result.unwrap();
+        assert_eq!(w.gh.calls(), 0);
+    }
+
+    #[test]
     fn a_fourth_filing_in_24_hours_starts_no_gh_issue_create() {
         let w = World::candidate();
         for title in ["one", "two", "three"] {

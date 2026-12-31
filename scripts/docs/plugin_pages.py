@@ -17,7 +17,7 @@ import json
 import posixpath
 import re
 import tomllib
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -317,12 +317,19 @@ def _check_codes(path: Path, data: object, schemas: SchemaSet) -> None:
         )
 
 
-def generate_protocol(schemas: SchemaSet, reference_dir: Path) -> Pages:
+def _protocol_intro(description: str, contract_url: str | None) -> list[str]:
+    lines = ["# Plugin protocol v1", "", description, ""]
+    if contract_url:
+        lines += [f"This page lists the wire messages. The [protocol contract]({contract_url}) states what they mean.", ""]
+    return lines
+
+
+def generate_protocol(schemas: SchemaSet, reference_dir: Path, contract_url: str | None = None) -> Pages:
     root = schemas.doc(PROTOCOL_SCHEMA)
     defs = schemas.defs(PROTOCOL_SCHEMA)
     renderer = Renderer(schemas, link_defs_of=PROTOCOL_SCHEMA)
     methods = _call_methods(schemas)
-    lines = ["# Plugin protocol v1", "", text(root["description"]), ""]
+    lines = _protocol_intro(text(root["description"]), contract_url)
 
     lifecycle = [m for m in methods if "/" not in m.name or m.name.startswith("$/")]
     hooks = [m for m in methods if m not in lifecycle]
@@ -723,13 +730,33 @@ def _index_row(manifest: dict, contents: PackContents, install: str) -> str:
     )
 
 
-def _install_cell(pack_id: str, is_core: bool, manifest: Path, indexed_dir: Path | None) -> str:
-    """The install column: how a user gets the plugin, or why no command exists."""
+AVAILABILITY = ("Built in", "In the plugin index", "Source only")
+
+
+def _availability_tables(rows: Mapping[str, list[str]]) -> list[str]:
+    """One table of plugins for each availability that has any."""
+    lines: list[str] = []
+    for heading, found in rows.items():
+        if found:
+            lines += ["", f"## {heading}", "", "| Plugin | Version | Kind | Description | Provides | Install |",
+                      "| --- | --- | --- | --- | --- | --- |", *found]
+    return lines
+
+
+def _install_cell(
+    pack_id: str, is_core: bool, manifest: Path, indexed_dir: Path | None, source_url: str | None
+) -> tuple[str, str]:
+    """The availability group and install column: how a user gets the plugin."""
     if is_core:
-        return "Built in"
+        return "Built in", "Built in"
     if indexed_dir is not None and manifest.parent.parent.resolve() == indexed_dir.resolve():
-        return code(f"slopvac plugins add {pack_id}", in_table=True)
-    return "Not in the plugin index"
+        return "In the plugin index", code(f"slopvac plugins add {pack_id}", in_table=True)
+    root = Path(__file__).resolve().parents[2]
+    directory = manifest.parent.resolve()
+    if source_url is None or not directory.is_relative_to(root):
+        return "Source only", "Not in the plugin index"
+    link = f"[source]({source_url}/{directory.relative_to(root).as_posix()})"
+    return "Source only", f"Not in the plugin index. Copy it from its {link}."
 
 
 def _content_lines(contents: PackContents, page: str, rule_link: RuleLink | None) -> list[str]:
@@ -845,7 +872,7 @@ def _pack_page(
             "",
             f"Command: {code(command)}",
             "",
-            f"Network access: {'yes' if plugin.get('network') else 'no'}",
+            f"Declared network requirement: {'yes' if plugin.get('network') else 'no'}",
         ]
         if plugin.get("env"):
             lines += ["", "Environment variables the plugin may receive:", ""]
@@ -882,6 +909,7 @@ def generate_packs(
     rule_link: RuleLink | None = None,
     inventory: Callable[[dict[str, Path]], Inventory],
     indexed_dir: Path | None = None,
+    source_url: str | None = None,
 ) -> Pages:
     """One page per pack, listing the rules, styles, genres, taggers and terms it provides.
 
@@ -926,12 +954,10 @@ def generate_packs(
             "installs it. Slopvac loads an installed plugin only after its content hash is "
             "trusted: run `slopvac plugins trust <id>`, or in CI name the hash in "
             "`SLOPVAC_TRUST`.",
-            "",
-            "| Plugin | Version | Kind | Description | Provides | Install |",
-            "| --- | --- | --- | --- | --- | --- |",
         ]
     else:
         index.append("No plugins are bundled with this build.")
+    rows: dict[str, list[str]] = {heading: [] for heading in AVAILABILITY}
     for pack_id, (path, data) in sorted(manifests.items()):
         is_core = core is not None and path == core_manifest
         files = PackFiles(path.parent, core[1] if is_core and core else None)
@@ -941,6 +967,8 @@ def generate_packs(
         pages[f"plugins/bundled/{pack_id}/index.md"] = _pack_page(
             data, known, artifact_keys, contents, rule_link if is_core else None
         )
-        index.append(_index_row(data, contents, _install_cell(pack_id, is_core, path, indexed_dir)))
+        heading, install = _install_cell(pack_id, is_core, path, indexed_dir, source_url)
+        rows[heading].append(_index_row(data, contents, install))
+    index += _availability_tables(rows)
     pages["plugins/bundled/index.md"] = "\n".join(index) + "\n"
     return pages

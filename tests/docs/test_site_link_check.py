@@ -137,7 +137,8 @@ def test_a_site_without_pages_fails_the_check(tmp_path):
 
 
 # The generated API reference sits beside the pages: rustdoc at /api/ and pdoc at /api/python/.
-API_ARTIFACTS = ("api/slopvac_plugin/index.html", "api/python/index.html")
+# `pages_artifact.py` writes `api/index.html` before the docs-site job copies `api/` to both bases.
+API_ARTIFACTS = ("api/slopvac_plugin/index.html", "api/python/index.html", "api/index.html")
 
 
 @pytest.fixture(scope="module")

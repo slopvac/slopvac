@@ -15,7 +15,7 @@ No number, finding or format list on the page is typed by hand:
 
 - ``{{name}}`` placeholders in the copy expand to counts and lists: the comment languages,
   the harnesses, the reviewer harnesses, the rules and categories that ``slopvac rules --format json`` lists,
-  the report formats, the code-plugin hook kinds, the agent-setup URL and the licence. An unknown or
+  the report formats, the code-plugin hook kinds, the agent-setup URL, the release ref and the licence. An unknown or
   unused placeholder stops the build.
 - The sentence, its findings, score and exit codes, the house-style files and findings and
   the plugin transcript come from the ``landing`` scenario, run against the checkout's
@@ -73,11 +73,14 @@ HOUSE_FILES = ("slopvac.toml", ".slopvac/terms.toml", ".slopvac/banned.toml")
 HOUSE_RULES = ("core:ste-words.word-outside-controlled-vocabulary", "core:terms.casing")
 
 # Link targets the copy may use that are not pages of the neutral tree.
-API_ROUTES = frozenset({"api/slopvac_plugin/", "api/python/"})
+API_ROUTES = frozenset({"api/slopvac_plugin/", "api/python/", "llms.txt", "llms-full.txt"})
 EXTERNAL = frozenset({
     "https://github.com/slopvac/slopvac",
     "https://github.com/slopvac/slopvac/tree/main/packages/slopvac-plugin-ts",
 })
+# Repository files the copy links at the release the site describes, as
+# ``https://github.com/slopvac/slopvac/blob/{{release}}/<path>``.
+RELEASE_FILES = ("docs/hooks.md", "docs/ci/megalinter-trunk.md")
 
 # The header links of the landing page: label and neutral link target.
 NAV = (
@@ -535,8 +538,9 @@ class Landing:
                 code(runs.house.command), *scenarios._fence(runs.house.text, "text"),
                 "\n".join(f"- {f.severity} {code(f.message)}" for f in runs.house.findings),
             ]),
-            "plugins": "\n".join(scenarios._fence(
-                "\n".join(f"$ {cmd}\n{out}" for cmd, out in runs.plugin.steps), "text")),
+            "plugins": "\n\n".join(
+                "\n".join([code(cmd), "", *scenarios._fence(out, "text")])
+                for cmd, out in runs.plugin.steps),
         }
 
         def fill(m: re.Match[str]) -> str:
@@ -563,23 +567,32 @@ def _prose(text: str) -> str:
     return _CODE_SPAN.sub("", _FENCE.sub("", text))
 
 
-def _check_inert(text: str) -> None:
+def _external(release: str | None) -> frozenset[str]:
+    """The external addresses the copy may link; ``release`` is the ref of ``RELEASE_FILES``."""
+    if release is None:
+        return EXTERNAL
+    return EXTERNAL | {
+        f"https://github.com/slopvac/slopvac/blob/{release}/{path}" for path in RELEASE_FILES
+    }
+
+
+def _check_inert(text: str, external: frozenset[str]) -> None:
     prose = _prose(text)
     if "![" in prose:
         raise LandingError("the landing page holds an image; it must fetch nothing")
     if re.search(r"<[A-Za-z!/?]", prose):
         raise LandingError("the landing page holds raw HTML; it must fetch nothing")
     for link in _ABSOLUTE_LINK.findall(prose):
-        if link not in EXTERNAL:
+        if link not in external:
             raise LandingError(f"the landing page links {link}; link a neutral page")
 
 
-def _check_links(text: str, pages: Mapping[str, str]) -> None:
+def _check_links(text: str, pages: Mapping[str, str], external: frozenset[str]) -> None:
     """Every link names a page of the neutral tree, an API route or an external address.
     Fragments are checked against the built HTML by lychee."""
     for link in mdlinks.find_links(text, any_target=True):
         target = link.target
-        if target and target not in pages and target not in API_ROUTES | EXTERNAL:
+        if target and target not in pages and target not in API_ROUTES | external:
             raise LandingError(f"the landing page links {target}, which is no page")
 
 
@@ -668,8 +681,11 @@ def assemble(
         raise LandingError(f"the agent's prompt must name {runs.before.file}")
     page = Landing(hero, install, tuple(sections), footer_blocks[0].text, columns, runs, copy)
     whole = page.markdown()
-    _check_inert(whole)
-    _check_links(whole + "\n" + "\n".join(f"[{label}]({t})" for label, t in NAV), pages)
+    external = _external(values.get("release"))
+    _check_inert(whole, external)
+    _check_links(
+        whole + "\n" + "\n".join(f"[{label}]({t})" for label, t in NAV), pages, external
+    )
     return page
 
 
@@ -679,6 +695,7 @@ def build(
     binary: Path,
     agent_setup_url: str,
     listing: Mapping,
+    release: str,
     source: str | None = None,
 ) -> Landing:
     """The landing page from the neutral pages, the validated ``rules`` listing, the generated facts and
@@ -698,6 +715,7 @@ def build(
         "report_formats": str(len(facts["report_formats"])),
         "hook_kinds": hook_words(facts["hook_kinds"]),
         "agent_setup_url": agent_setup_url,
+        "release": release,
         "license": licence(),
     }
     text = source if source is not None else SOURCE.read_text(encoding="utf-8")

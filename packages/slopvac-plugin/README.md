@@ -1,6 +1,6 @@
 # slopvac-plugin
 
-A Python SDK for slopvac plugin protocol v1, and a conformance suite that tests plugins written in any language. The protocol is in [`docs/contract/plugin-protocol.md`](../../docs/contract/plugin-protocol.md).
+A Python SDK for slopvac plugin protocol v1, and a conformance suite that tests plugins written in any language. The protocol is in [`docs/contract/plugin-protocol.md`](https://github.com/slopvac/slopvac/blob/main/docs/contract/plugin-protocol.md).
 
 The SDK runs on the `slopvac-plugin` Rust driver, the same protocol core as the Rust SDK, built into the native module `slopvac_plugin._core`. Each release ships one abi3 wheel per target for CPython 3.11 and later: Linux x86-64 and arm64 (manylinux), Linux x86-64 musl, and macOS arm64. No macOS x86-64 wheel ships. Native Windows and free-threaded CPython are not supported. The SDK has no Python dependency. The conformance suite is pure Python and needs `jsonschema`, which the `conformance` extra installs. The typed message models need Pydantic 2.5 or later in the 2.x line, which the `models` extra installs.
 
@@ -12,7 +12,7 @@ The API reference is generated from the package: [slopvac.dev/api/python](https:
 pip install slopvac-plugin
 ```
 
-The package is on PyPI as `slopvac-plugin`, version 0.2.1 at the time of writing. The `models` extra is covered under "Typed message models" and the `conformance` extra under "Run the conformance suite". This package is the SDK for plugin authors. To install a plugin into a project, use `slopvac plugins add <name>` if an index lists it, and `slopvac plugins add <name> --source oci://ghcr.io/<namespace>/<name>` if none does.
+The package is on PyPI as `slopvac-plugin`, version 0.2.1 at the time of writing. The `models` extra is covered under "Typed message models" and the `conformance` extra under "Run the conformance suite". This package is the SDK for plugin authors. To install a plugin into a project, use `slopvac plugins add <name>` if an index lists it, and `slopvac plugins add <name> --source oci://ghcr.io/<namespace>/<name>` if none does, where `<namespace>` and `<name>` are yours to fill in. A publisher other than `slopvac` needs its signing key pinned first: `slopvac plugins pin <namespace> <fingerprint> --key minisign.pub`. Every plugin, data or code, also needs `slopvac plugins trust <name>` before it loads.
 
 ## Write a plugin
 
@@ -24,13 +24,13 @@ What the driver does for you:
 
 - **Framing and lifecycle.** It reads and writes `Content-Length` frames under the negotiated limit, answers `initialize`, `shutdown` and `exit`, and builds the capability reply from the registered hooks. `maxInFlight` defaults to 1.
 - **Threads.** The reader and the writer are native threads that never take the interpreter lock. A handler runs on a thread of its own, which takes the lock only to call the handler and convert its values. A handler that holds the lock in C code delays no cancel answer and no exit.
-- **Cancellation.** A `$/cancelRequest` for a running request is answered `request-cancelled` at once, and `ctx.cancelled` turns true. Cancellation is cooperative: call `ctx.raise_if_cancelled()` in long loops.
-- **Host faults.** A host that keeps more than `maxInFlight` requests pending ends the plugin with exit status 1, as a framing error does (section 6.1). The 0.2 SDK waited for a free slot instead.
+- **Cancellation.** A `$/cancelRequest` for a running request turns `ctx.cancelled` true and is answered `request-cancelled` at once. The driver keeps at most 64 cancelled handlers running. A cancel past that leaves the request pending, and the handler's result answers it. Cancellation is cooperative: call `ctx.raise_if_cancelled()` in long loops.
+- **Host faults.** A host that keeps more than `maxInFlight` requests pending ends the plugin with exit status 1, as a framing error does (section 6.1).
 - **Standard output.** `run()` points `print`, logging and descriptor 1 at standard error. Only frames reach the real standard output.
 - **Offline mode.** When the host sets `offline`, the driver answers a provider request with `offline` (-32007) and skips the handler.
 - **Output checks.** Before it sends a result, it checks spans, fixer edits, scores, recipe paths and the binary budgets. Output that breaks a rule fails its document with `internal-error`. The driver then writes `slopvac-plugin: output-invalid[<code>]` to standard error, with no document text. The code is the id of the host's message for that rule. The generated Rust reference of `slopvac_plugin::OutputRule` lists the codes.
 
-Spans are UTF-8 byte offsets. `Document.span(start, end)` converts character offsets, and `Document.data` holds the bytes. It raises `ValueError` for offsets that [the position contract](../../docs/contract/positions.md) calls invalid: outside the text, a start after the end, or between the CR and LF of one CRLF.
+Spans are UTF-8 byte offsets. `Document.span(start, end)` converts character offsets, and `Document.data` holds the bytes. It raises `ValueError` for offsets that [the position contract](https://github.com/slopvac/slopvac/blob/main/docs/contract/positions.md) calls invalid: outside the text, a start after the end, or between the CR and LF of one CRLF.
 
 `Plugin(network=...)` must equal the `network` value in the plugin manifest. The hooks you register must be a subset of the hooks the manifest declares.
 
@@ -118,12 +118,12 @@ The suite sends built-in documents, findings and recipe options. To test with yo
 
 ## Example
 
-[`examples/fence-tagger`](examples/fence-tagger) is a tagger built on the SDK with a plugin manifest. Run the suite against it from that directory:
+[`examples/fence-tagger`](https://github.com/slopvac/slopvac/tree/main/packages/slopvac-plugin/examples/fence-tagger) is a tagger built on the SDK with a plugin manifest. Run the suite against it from that directory:
 
 ```sh
 slopvac-plugin-conformance --manifest slopvac-plugin.toml --inputs conformance-inputs.json -- python plugin.py
 ```
 
-The host starts a plugin with `PATH=/usr/bin:/bin` only. The example's shebang is `#!/usr/bin/env python3`, so it resolves `python3` in those two directories, and that interpreter must be able to import `slopvac_plugin`. A Python that exists only in your virtual environment does not qualify. Install the SDK into the system Python, or change the shebang to an absolute interpreter path that has it, before you trust the plugin.
+The host sets `PATH` to `/usr/bin:/bin` and `LANG`, and adds the variables that the plugin's `env` entry in the run's root config grants. A plugin with `runtime = "python"` runs on a managed interpreter instead. The example's shebang is `#!/usr/bin/env python3`, so it resolves `python3` in those two directories, and that interpreter must be able to import `slopvac_plugin`. A Python that exists only in your virtual environment does not qualify. Install the SDK into the system Python, or change the shebang to an absolute interpreter path that has it, before you trust the plugin.
 
 It passes P1 to P15 and P19. P16 to P18 and P20 to P24 skip because it declares no provider, recipe, fixer or binary extractor.

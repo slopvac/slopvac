@@ -1,7 +1,9 @@
 # Validation plugins
 
 These packs exercise every plugin surface of slopvac 3.0: the data-only `provides` slots and
-the eight SDK hook kinds, each with one valid sentinel and, for most packs, one refusal (`none` in the index marks a pack without one). The Python set adds a
+the eight SDK hook kinds. Each pack has one valid sentinel, except the negative controls, whose sentinel
+in the index is `none` or `control: none`. Most also have one refusal (`none` marks a pack without
+one). The Python set adds a
 second, realistic plugin per hook kind for the docs site. The GA walk-through
 copies them into its scratch projects, and the docs site lists them as SDK examples.
 
@@ -44,16 +46,30 @@ scripts/validation-plugins/stage.sh --lang data       # data, rust, ts or python
 scripts/validation-plugins/stage.sh --all --out /tmp/vp
 ```
 
+The TypeScript packs need `node`, `npm` and `bun`, and the Python packs need `uv`. Outside CI, a
+missing tool makes the script skip those packs with a notice, so check that each pack you asked for
+has `<out>/<id>/bin/probe`, and each Python pack also `<out>/managed/<id>`.
+
 ## Install a pack and reset
 
 Every case starts from a new project and new per-user directories. A trust record, a journal
-entry or a config line from one case never reaches the next. In fish, with `$V` the staging
-directory:
+entry or a config line from one case never reaches the next. In fish, export `V` as the absolute
+path of the staging directory, here the `/tmp/vp` of the example above. Then start a second shell that
+holds its own per-user directories under a scratch root:
 
 ```fish
-set -gx HOME (mktemp -d); set -gx XDG_CONFIG_HOME $HOME/config; set -gx XDG_DATA_HOME $HOME/data
-set -gx XDG_STATE_HOME $HOME/state; set -gx XDG_CACHE_HOME $HOME/cache
-set P (mktemp -d); cd $P; echo 'schema_version = 3' > slopvac.toml
+set -x V /tmp/vp
+set -x SCRATCH (mktemp -d)
+mkdir $SCRATCH/home
+env -u SLOPVAC_CACHE_DIR -u SLOPVAC_TRUST HOME=$SCRATCH/home \
+    XDG_CONFIG_HOME=$SCRATCH/config XDG_DATA_HOME=$SCRATCH/data \
+    XDG_STATE_HOME=$SCRATCH/state XDG_CACHE_HOME=$SCRATCH/cache fish
+```
+
+Then, in that shell:
+
+```fish
+set P (mktemp -d -p $SCRATCH); cd $P; echo 'schema_version = 3' > slopvac.toml
 cp -R $V/rs-tagger ./rs-tagger
 slopvac --offline plugins add rs-tagger --source ./rs-tagger
 slopvac --offline plugins trust rs-tagger
@@ -62,24 +78,49 @@ slopvac --offline plugins trust rs-tagger
 Then append the case's `config` to `slopvac.toml`, copy its `files` from the fixture, and run
 its steps in order. The `head` key of a case or step replaces the top-level keys before the
 `[[plugins]]` entries, `config` appends tables, and `lists` replaces the packs the config lists.
-To reset, delete `$P` and `$HOME` and start again. Each pack is copied into the project first,
-because `plugins add` takes a path source only inside the project (`docs/contract/plugins.md`,
-section 8).
+To reset, leave the second shell with `exit` and delete only `$SCRATCH`. Each pack is copied into
+the project first, because `plugins add` takes a path source only inside the project
+(`docs/contract/plugins.md`, section 8).
+
+### Install a Python pack
+
+A Python pack ships as `<out>/managed/<id>`, which names `python = "3.12"`. slopvac builds its
+environment with a Python 3.12 that uv manages, and `plugins sync --offline` downloads nothing.
+Install that interpreter once, before you start the second shell, and tell the shell where it is,
+because its new `HOME` has none:
+
+```fish
+uv python install 3.12
+set -x UV_PYTHON_INSTALL_DIR (uv python dir)
+```
+
+In the second shell, copy the managed pack and sync it:
+
+```fish
+set P (mktemp -d -p $SCRATCH); cd $P; echo 'schema_version = 3' > slopvac.toml
+cp -R $V/managed/py-tagger ./py-tagger
+slopvac --offline plugins add py-tagger --source ./py-tagger
+slopvac --offline plugins sync
+slopvac --offline plugins trust py-tagger
+```
 
 ## What the tests check
 
 `crates/slopvac/tests/it/validation_plugins.rs` runs every case of every pack through the built
 `slopvac`, and every SDK plugin through the conformance suite (`slopvac-plugin-conformance`,
-P1 to P24), which must give the statuses of the SDK examples of the same hook kind. Run it with
+P1 to P24), which must give the statuses of the SDK examples of the same hook kind. A pack's
+`referee_skip` in `index.toml` names the cases it leaves out. Run it with
 `cargo nextest run -p slopvac --test it -E 'test(/^validation_plugins::/)'`; the nextest setup scripts stage the
 packs first. `.github/workflows/validation-plugins.yml` runs the fast data, Rust and Python cases
 on pull requests and every case nightly. The TypeScript cases run nightly only: a Bun-compiled plugin
 sometimes exits 0 where conformance cases P11 and P13 want 1, the SDK's own tagger example too.
 
-A fixture check reads only fields of the JSON output. Two commands print no JSON when they fail,
-`slopvac review` and `slopvac setup`; for those a step checks the code in the first
-`error[<code>]:` line of standard error. A `prime` step checks that the snippet's marker is in
-the output or absent from it.
+A step checks what its case names: the exit code, standard output (exact, containing or lacking a
+string), text on standard error, the code in its first `error[<code>]:` line, fields of the JSON on
+standard output, written files, absent paths and the number of plugin starts. A failed `slopvac
+review` or `slopvac setup` can print no JSON, so the step reads the `error[<code>]` line. `setup`
+can also exit 2 and still print a JSON plan, as the first step of `py-ci-recipe` does, so that step
+checks both.
 
 ## The managed Python runtime
 
@@ -89,13 +130,14 @@ makes two checks:
 1. **Artifact check.** The offline installer (`install_offline`) installs the staged copy and
    verifies the lock and every wheel hash. This proves the shipped artifact.
 2. **CLI check.** `plugins add`, `plugins sync` offline and `plugins trust`, then the steps of the
-   first case of the pack's fixture through the managed runtime. `lint` runs the plugin in its
-   managed environment, and each step checks the exit code and the fields of the JSON report. The
-   check covers the end-to-end behaviour of `docs/contract/plugins.md`, wired into every CLI path by #1649.
+   first case of the pack's fixture through the managed runtime. The case's `slopvac`
+   command runs the plugin in its managed environment, and each step checks the exit code and the fields of the JSON report. The
+   check covers the end-to-end behaviour of `docs/contract/plugins.md`.
 
 The test points uv at the interpreters of the host (`UV_PYTHON_INSTALL_DIR`, else `uv python dir`),
-because its sandboxed home holds none and an offline uv cannot fetch one. On pull requests only
-`managed::py_tagger` runs; the other packs run nightly. The `host::` and
+because its sandboxed home holds none and an offline uv cannot fetch one. On pull requests the
+managed check runs for one pack, `py_tagger`, in two tests: the case itself and a corrupt-lock or
+corrupt-wheel refusal. The other packs run nightly. The `host::` and
 `referee::` tests of a Python pack run its native copy.
 
 ## The raw wire fixture

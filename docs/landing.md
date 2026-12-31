@@ -1,6 +1,6 @@
 # Lint the *words*, not just the code. <!-- markdownlint-disable-line MD026 -->
 
-slopvac finds filler, hedges, inflated words and AI tells in your docs, slides and code comments in {{languages}} languages. It names the rule behind each finding, scores each file from 0 to 100 and briefs your agent before it writes.
+slopvac finds filler, hedges, inflated words and AI tells in your docs, slides and the comments of source files in {{languages}} programming languages. It names the rule behind each finding, scores each file from 0 to 100 and briefs your agent before it writes.
 
 - [Read the quick start](guides/quick-start.md)
 - [Or let your agent set it up](#agents) <!-- markdownlint-disable-line MD051 -->
@@ -13,7 +13,7 @@ The agent rewrote the sentence.
 
 <!-- landing: inputs -->
 
-Lint Word, PowerPoint and Excel files without converting them. Each finding names the paragraph, slide or cell that holds it.
+Lint Word, PowerPoint and Excel files without converting them. Each finding names the part of the file and the location that holds it, such as a paragraph, slide or cell. slopvac does not rewrite these files, so you fix them by hand, and it lists the content it skips. See [Office and diagram files](guides/binary-inputs.md).
 
 ## Your agent drafts. *slopvac* briefs it and plans the review. <!-- markdownlint-disable-line MD026 -->
 
@@ -21,9 +21,9 @@ Lint Word, PowerPoint and Excel files without converting them. Each finding name
 
 {{harnesses}} and any agent that reads `AGENTS.md` get steering and the `slopvac-prose` skill. Add `--agent` to install a reviewer for {{reviewers}}.
 
-1. `slopvac setup claude --agent`: Writes the managed block in `CLAUDE.md`, the skill and the reviewer. `--check` reports drift, `--remove` takes it out.
+1. `slopvac setup claude --agent`: Writes the managed block in `CLAUDE.md`, the skill and the reviewer. `slopvac setup claude --agent --check` reports drift, `--remove` takes it out.
 2. `slopvac prime write`: Prints the installed version's writing guide and lint checklist.
-3. `slopvac lint --diff-working-tree .`: Checks only the lines changed since the last commit, new files included.
+3. `slopvac lint --diff-working-tree .`: Checks only the lines changed since the last commit, new files included. The repository needs at least one commit.
 4. `slopvac review README.md --original old.md --dry-run`: Picks the review type and prints what a reviewer model would receive. No model is called.
 
 ### Set up by prompt
@@ -36,9 +36,9 @@ Lint Word, PowerPoint and Excel files without converting them. Each finding name
 
 <!-- landing: runs -->
 
-- Terminal: One native binary for macOS and Linux, and Windows through WSL. `--fix` applies the safe fixes, and `--min-score` sets the passing score.
+- Terminal: One native binary for macOS (arm64) and Linux, and Windows through WSL. `--fix` applies the safe fixes, and `--min-score` sets a score floor. Error and density limits still apply, and an incomplete run exits 2.
 - Editor: `slopvac lsp` sends diagnostics and code actions to any LSP client.
-- CI: A GitHub Action that reports through reviewdog, SARIF code scanning and Code Climate. Hooks for pre-commit, prek, lefthook and hk. Linter definitions for MegaLinter and Trunk Code Quality.
+- CI: A GitHub Action that reports through reviewdog, SARIF code scanning and Code Climate. [Git hooks](https://github.com/slopvac/slopvac/blob/{{release}}/docs/hooks.md) for pre-commit, prek, lefthook and hk. [Linter definitions](https://github.com/slopvac/slopvac/blob/{{release}}/docs/ci/megalinter-trunk.md) for MegaLinter and Trunk Code Quality.
 - Reports: [{{report_formats}} formats](guides/output-formats.md), from `json` and `sarif` to `junit`, `checkstyle` and `html`.
 
 ## Tuned to *your* house style
@@ -71,9 +71,9 @@ When a setting is not enough, a plugin adds rules, formats or reports. Plugins s
 
 ### SDKs and recipes
 
-- [Rust](api/slopvac_plugin/), [Python](api/python/) and [TypeScript](https://github.com/slopvac/slopvac/tree/main/packages/slopvac-plugin-ts): all on one Rust protocol driver
+- [SDK overview](sdk/index.md): Python is the published SDK, with its [reference](api/python/). The [Rust API](api/slopvac_plugin/) and the [TypeScript source](https://github.com/slopvac/slopvac/tree/main/packages/slopvac-plugin-ts) are not published packages and follow `main`. All use one Rust protocol driver
 - [Plugin developer guide](guides/writing-plugins.md): data plugins, code plugins and fixers
-- Recipes for new harnesses: `slopvac setup <plugin>:<harness>` prints the plan; `--apply` writes it
+- Recipes for new harnesses: `slopvac setup <plugin>:<harness>` prints the plan; `--apply` runs the recipe again and writes what it plans then
 
 ### Plugin trust
 
@@ -99,9 +99,10 @@ slopvac lint README.md
 - [Input and output formats](guides/formats.md)
 - [Lint in CI](guides/ci.md)
 - [slopvac review](cli/review.md)
-- [Configuration](config/index.md)
+- [Configure a project](guides/configuration.md)
+- [Configuration reference](config/index.md)
 - [Every rule](rules/index.md)
 
 <!-- landing: footer -->
 
-A passing run means the selected checks stayed within your thresholds. It does not prove the text is true. {{license}}.
+A passing run means the selected checks stayed within your thresholds. It does not prove the text is true. {{license}}. Text exports for agents: [llms.txt](llms.txt) and [llms-full.txt](llms-full.txt).

@@ -1978,7 +1978,7 @@
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "The project keeps a list of words it refuses, so every reader meets only words the project has chosen. Each refused word comes with a plainer one."
+        "value": "The project keeps a list of words it refuses, so every reader meets only words the project has chosen. The list may suggest a plainer word."
       },
       "message": {
         "source_sha256": "3ee3258818977d2d8c8bb410d59e63f0b45753ee963a9f7919ef260e609a6517",
@@ -2102,11 +2102,11 @@
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Flags a controlled word used as a different part of speech than the one the vocabulary lists, such as a noun used as a verb."
+        "value": "Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so only a refused word and part of speech pair is a finding."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "The vocabulary records each word for one part of speech. Used as another, the word carries a meaning the reader never learned for it, and a tagger or translator can misread it."
+        "value": "A project refuses a word in one part of speech when readers may not know that use, so a reader or a translator can misread it."
       },
       "message": {
         "source_sha256": "74e884a2fbff2683f4a3181ddd61f3c1585eeb9065193f60a39256e6817b9be6",
@@ -2189,11 +2189,11 @@
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Flags an inflected form of a verb or adjective that the vocabulary doesn't list."
+        "value": "Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so an unlisted inflection is not a finding."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "The vocabulary lists only some forms of each word, and a reader who learned the listed forms may not recognise the others."
+        "value": "A project refuses a word in one part of speech when readers may not know that use, so a reader or a translator can misread it."
       },
       "message": {
         "source_sha256": "c56fbd5b0345e93b0e0a905f73a93807105a6cc176918341d6b9e6877ed30923",
@@ -2601,11 +2601,11 @@
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Flags a verb form that the vocabulary doesn't list."
+        "value": "Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so an unlisted verb form is not a finding."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "The vocabulary lists only some forms of each verb, and a non-native reader or a translator may not recognise the others."
+        "value": "A project refuses a word in one part of speech when readers may not know that use, so a reader or a translator can misread it."
       },
       "message": {
         "source_sha256": "053451d49dea8fb29204001d3a355c63b46aebe11019e8c5abcf34bff99a6814",
@@ -2955,8 +2955,8 @@
         "source_sha256": "5e463a515d36e8b19e82d7a5b7d50963552c1d9463fe4754dcfa6961b8fe8e94",
         "value": [
           {
-            "bad": "Before you promote the release candidate to production, make sure that each of the following six preconditions holds true without exception:",
-            "good": "Check these preconditions before you promote the release candidate:"
+            "bad": "Before you promote the new build to production, make sure that each of the following six preconditions holds true without exception:",
+            "good": "Check these preconditions before you promote the new build:"
           },
           {
             "bad": "The following settings, which you can change in the admin console or in the config file if you have shell access, control retries:",

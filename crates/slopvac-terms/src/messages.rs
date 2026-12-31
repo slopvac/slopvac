@@ -504,6 +504,44 @@ pub(crate) enum TermsPhrase {
     #[code("terms-accept-help")]
     #[text("Add this suggested spelling to the terms file")]
     AcceptHelp,
+    /// Help of the `ListKind` argument of the `terms` command tree.
+    #[code("terms-list-kind-help")]
+    #[text("Only terms of this kind")]
+    ListKindHelp,
+    /// Help of the `Query` argument of the `terms` command tree.
+    #[code("terms-query-help")]
+    #[text("Text to find in a term or one of its variants")]
+    QueryHelp,
+    /// Help of the `Term` argument of the `terms` command tree.
+    #[code("terms-term-help")]
+    #[text(
+        "The spelling to accept. A term with no capital letter ignores case unless --case-sensitive is given"
+    )]
+    TermHelp,
+    /// Help of the `RemoveTerm` argument of the `terms` command tree.
+    #[code("terms-remove-term-help")]
+    #[text("The term to remove, spelled as the file has it")]
+    RemoveTermHelp,
+    /// Help of the `CheckPaths` argument of the `terms` command tree.
+    #[code("terms-check-paths-help")]
+    #[text("Files to check for terms spelled with the wrong case")]
+    CheckPathsHelp,
+    /// Help of the `Variant` argument of the `terms` command tree.
+    #[code("terms-variant-help")]
+    #[text("Another spelling of the term, kept with it. Repeatable")]
+    VariantHelp,
+    /// Help of the `IgnoreCase` argument of the `terms` command tree.
+    #[code("terms-ignore-case-help")]
+    #[text("Accept the term in any case. Conflicts with --case-sensitive")]
+    IgnoreCaseHelp,
+    /// Help of the `From` argument of the `terms` command tree.
+    #[code("terms-from-help")]
+    #[text("The tool that wrote the file")]
+    FromHelp,
+    /// Help of the `ImportFile` argument of the `terms` command tree.
+    #[code("terms-import-file-help")]
+    #[text("The word list to import")]
+    ImportFileHelp,
 }
 
 /// The stable code of a terms or blocklist file over the terms file cap, from its catalog entry.

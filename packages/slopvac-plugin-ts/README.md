@@ -1,7 +1,7 @@
 # @slopvac/plugin
 
 `@slopvac/plugin` is the TypeScript SDK for slopvac plugins. You write one handler per hook,
-and the SDK serves the plugin protocol (`docs/contract/plugin-protocol.md`) for you. Under
+and the SDK serves the plugin protocol ([protocol](https://github.com/slopvac/slopvac/blob/main/docs/contract/plugin-protocol.md)) for you. Under
 the hood it is a Node-API addon over `slopvac-plugin`, the Rust driver that the Rust SDK
 also uses. That driver reads requests, answers the lifecycle, checks each result against the
 contract and owns standard output.
@@ -30,7 +30,8 @@ new Plugin({ name: "fence-tagger", version: "1.0.0" })
 
 The builder has one method per hook kind: `tagger`, `extractor`, `fixer`, `scorer`,
 `reporter`, `provider`, `recipe` and `binaryExtractor`. The `examples` directory holds one
-plugin for each kind.
+plugin for each kind. The package is not published, so those examples import `../src/index`; a plugin in
+the checkout does the same, and one that installs the package imports `@slopvac/plugin`.
 
 ## What the SDK takes care of
 
@@ -81,15 +82,23 @@ or `-linux-x64-musl`.
 
 ## Test it against the referee
 
-The conformance suite of the Python SDK is the referee for every SDK (P1 to P24):
+The conformance suite of the Python SDK is the referee for every SDK (P1 to P24). From a checkout,
+build the TypeScript examples, then run the suite on the tagger from the repository root:
 
 ```sh
+(cd packages/slopvac-plugin-ts && npm ci && npm run addon && npm run examples)
 PYTHONPATH=packages/slopvac-plugin/src \
   uv run --no-project --with 'jsonschema>=4.18' python -m slopvac_plugin.conformance \
-  --manifest declaration.json --inputs inputs.json -- ./my-plugin
+  --manifest crates/slopvac-plugin/tests/conformance/tagger.declaration.json \
+  --inputs crates/slopvac-plugin/tests/conformance/tagger.inputs.json \
+  -- target/slopvac-plugin-ts/examples/tagger
 ```
 
+For your own plugin, give your declaration, your inputs file and your executable.
+
 ## Working in the checkout
+
+Run these in `packages/slopvac-plugin-ts`:
 
 ```sh
 npm ci

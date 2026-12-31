@@ -9,5 +9,5 @@ The `provider` validation plugin on the TypeScript SDK.
 
 ## Build, install and reset
 
-`scripts/validation-plugins/stage.sh ts-provider` builds `plugin.ts` into `bin/probe`.
+`scripts/validation-plugins/stage.sh ts-provider` builds `plugin.ts` into `bin/probe`. It needs `node`, `npm` and `bun`. Outside CI, it prints a notice and stages nothing without them, so check that `target/validation-plugins/ts-provider/bin/probe` exists.
 Install it in a new project and reset between cases as [the overview](../../README.md#install-a-pack-and-reset) shows.

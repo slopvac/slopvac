@@ -8,7 +8,11 @@ branding:
 
 inputs:
   paths:
-    description: Files or directories to lint, space separated. Ignored when changed-files-only is true.
+    description: >-
+      Files or directories to lint, space separated. The value is split like a
+      shell command, so quote a path that holds a space, such as
+      "docs/release notes.md". When changed-files-only is true, the paths are not
+      linted, but the value is still split, and an unbalanced quote fails the step.
     required: false
     default: "."
   changed-files-only:
@@ -26,11 +30,19 @@ inputs:
     required: false
     default: ""
   min-score:
-    description: Fail below this 0-100 score. Empty keeps the configured threshold.
+    description: >-
+      Fail a document whose 0-100 score is below this value and which has at
+      least one error or warning. A document with only suggestions never fails on
+      score. This value is compared with each document; the score output does not enter
+      the comparison. Empty keeps the configured threshold.
     required: false
     default: ""
   max-per-100-words:
-    description: Fail above this severity-weighted density. Empty keeps the configured threshold.
+    description: >-
+      Fail a document above this density of errors and warnings in weighted
+      categories per 100 words. A document under 60 words never fails it. The
+      per-100-words output counts every finding of the run. Empty keeps the
+      configured threshold.
     required: false
     default: ""
   fail-on-findings:
@@ -40,8 +52,8 @@ inputs:
   reporter:
     description: >-
       auto, review, annotations or none. auto tries a reviewdog pull request
-      review with suggestions for a same-repository pull request that
-      Dependabot or Renovate did not open, and falls back to annotations when the review
+      review with suggestions for a same-repository pull request when the
+      workflow actor is not Dependabot or Renovate, and falls back to annotations when the review
       fails (for example a read-only token). Other pull requests use
       annotations. Pushes report through a check run. Reporting never fails
       the job.
@@ -52,7 +64,9 @@ inputs:
     required: false
     default: ${{ github.token }}
   rdjsonl-file:
-    description: Where to write the reviewdog rdjsonl report.
+    description: >-
+      Where to write the reviewdog rdjsonl report. The path must stay inside the
+      workspace and must not pass through a symlink.
     required: false
     default: slopvac.rdjsonl
   sarif:
@@ -60,7 +74,9 @@ inputs:
     required: false
     default: "true"
   sarif-file:
-    description: Where to write SARIF.
+    description: >-
+      Where to write SARIF. The path must stay inside the workspace and must not
+      pass through a symlink.
     required: false
     default: slopvac.sarif
   sarif-category:
@@ -136,7 +152,7 @@ inputs:
 
 outputs:
   score:
-    description: Overall 0-100 score. A run with no targets reports "100".
+    description: Summary 0-100 score over all documents. A run with no targets reports "100".
     value: ${{ steps.lint.outputs.score }}
   findings:
     description: Total finding count. A run with no targets reports "0".
@@ -163,16 +179,16 @@ outputs:
     description: Finding density per 100 words. A run with no targets reports "0".
     value: ${{ steps.lint.outputs.per-100-words }}
   json:
-    description: Path to the JSON report.
+    description: Path to the JSON report. Empty when the report was not produced, as in a run with no targets.
     value: ${{ steps.lint.outputs.json-file }}
   rdjsonl:
-    description: Path to the reviewdog rdjsonl report.
+    description: Path to the reviewdog rdjsonl report. Empty when the report was not produced.
     value: ${{ steps.lint.outputs.rdjsonl-file }}
   sarif:
-    description: Path to the SARIF report, empty when SARIF is off.
+    description: Path to the SARIF report. Empty when SARIF is off or the report was not produced.
     value: ${{ steps.lint.outputs.sarif-file }}
   codeclimate:
-    description: Path to the Code Climate report, empty when it is off.
+    description: Path to the Code Climate report. Empty when it is off or the report was not produced.
     value: ${{ steps.lint.outputs.codeclimate-file }}
 
 runs:

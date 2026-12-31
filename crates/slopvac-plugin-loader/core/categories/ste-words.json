@@ -20,7 +20,7 @@
       "name": "Do not use a word this project refuses",
       "message": "\"{match}\" is on this project's word blocklist -- use the replacement the list names, or rewrite the sentence",
       "what": "Flags a word that the project's word list refuses.",
-      "why": "The project keeps a list of words it refuses, so every reader meets only words the project has chosen. Each refused word comes with a plainer one.",
+      "why": "The project keeps a list of words it refuses, so every reader meets only words the project has chosen. The list may suggest a plainer word.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -194,8 +194,8 @@
       "id": "word-used-in-wrong-part-of-speech",
       "name": "Use the word only in its permitted part of speech",
       "message": "\"{match}\" is listed as \"{allowed_pos}\", used here as \"{found_pos}\" -- a reader who learned one use can misread it. Use it as \"{allowed_pos}\", or pick another word",
-      "what": "Flags a controlled word used as a different part of speech than the one the vocabulary lists, such as a noun used as a verb.",
-      "why": "The vocabulary records each word for one part of speech. Used as another, the word carries a meaning the reader never learned for it, and a tagger or translator can misread it.",
+      "what": "Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so only a refused word and part of speech pair is a finding.",
+      "why": "A project refuses a word in one part of speech when readers may not know that use, so a reader or a translator can misread it.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -298,8 +298,8 @@
       "id": "verb-or-adjective-form-not-permitted",
       "name": "Use only permitted word forms",
       "message": "\"{match}\" is not a listed form of \"{lemma}\" -- readers learned only the listed forms. Use one of them, or rewrite the sentence",
-      "what": "Flags an inflected form of a verb or adjective that the vocabulary doesn't list.",
-      "why": "The vocabulary lists only some forms of each word, and a reader who learned the listed forms may not recognise the others.",
+      "what": "Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so an unlisted inflection is not a finding.",
+      "why": "A project refuses a word in one part of speech when readers may not know that use, so a reader or a translator can misread it.",
       "severity": "warning",
       "scope": "prose",
       "match": {

@@ -19,8 +19,8 @@
       "id": "verb-form-not-listed",
       "name": "Use only listed verb forms",
       "message": "\"{match}\" is not a listed form of \"{lemma}\" -- readers learned only the listed forms. Use one of them",
-      "what": "Flags a verb form that the vocabulary doesn't list.",
-      "why": "The vocabulary lists only some forms of each verb, and a non-native reader or a translator may not recognise the others.",
+      "what": "Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so an unlisted verb form is not a finding.",
+      "why": "A project refuses a word in one part of speech when readers may not know that use, so a reader or a translator can misread it.",
       "severity": "warning",
       "scope": "prose",
       "match": {

@@ -601,6 +601,13 @@ def real() -> landing.Landing:
 
 
 @pytest.mark.landing_real
+def test_the_hook_and_ci_guides_link_the_release_the_site_describes(real) -> None:
+    text = real.markdown()
+    for path in ("docs/hooks.md", "docs/ci/megalinter-trunk.md"):
+        assert f"{build_site.REPO_URL}/blob/{build_site.RELEASE_TAG}/{path}" in text
+        assert f"/blob/main/{path}" not in text
+
+
 def test_the_sentence_and_its_rewrite_are_the_scenario_s(real) -> None:
     scenario = scenarios.load_all()[landing.SCENARIO]
     fixed = next(s for s in scenario.steps if s.name == landing.STEP_AFTER)
@@ -622,7 +629,7 @@ def test_the_counts_come_from_the_rules_listing_and_the_facts(real, tmp_path) ->
     lede = real.section("tune").blocks[0].text
     assert lede.startswith(f"{rules} rules in {categories} categories")
     facts = landing.load_facts()
-    assert f" {len(facts['comment_languages'])} languages" in real.hero.lede
+    assert f" {len(facts['comment_languages'])} programming languages" in real.hero.lede
 
 
 @pytest.mark.landing_real

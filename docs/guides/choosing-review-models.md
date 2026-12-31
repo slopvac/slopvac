@@ -45,7 +45,7 @@ When more than one source names a model, slopvac compares the name from the firs
 For OpenCode, `setup opencode --agent` writes the reviewer agent to `.opencode/agents/slopvac-reviewer.md`. OpenCode reads its `model:` line as follows:
 
 - The `model:` value has the form `provider/model`, with an optional `#variant`, for example `anthropic/claude-sonnet-5-5#high`.
-- A subagent with no `model:` line inherits the model of the parent session, which is usually the author's model.
+- A subagent with no `model:` line inherits the model of the parent session. When that session wrote the text, the reviewer runs on the author's model.
 - OpenCode has no `inherit` value, so `setup` treats `--reviewer-model inherit` as no model.
 
 These rules come from the OpenCode documentation: <https://opencode.ai/docs/agents>.

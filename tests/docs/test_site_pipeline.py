@@ -296,8 +296,9 @@ def test_llms_pair_has_canonical_links_and_v3_pages_only(
     out = llms.generate_llms(_pages(), "https://x.org/base/", "v3", docs_base=docs_base)
     assert set(out) == {"llms.txt", "llms-full.txt"}
     links = re.findall(r"\]\((\S+)\)", out["llms.txt"])
-    assert links
-    assert all(link.startswith(f"{root}v3/") for link in links)
+    # The full text export sits beside the index, at the site base; every other link is v3.
+    assert f"{root}llms-full.txt" in links
+    assert all(link.startswith(f"{root}v3/") for link in links if link != f"{root}llms-full.txt")
     assert f"{root}v3/guides/quick-start/" in links
     assert f"Source: {root}v3/guides/quick-start/" in out["llms-full.txt"]
     assert "/base/" not in out["llms-full.txt"] or root.endswith("/base/")
@@ -314,12 +315,16 @@ def test_llms_full_body_links_point_at_their_canonical_pages(
         '[a](agent-setup.md#top "Setup") [c](../cli/index.md) [e](../reference/error-codes.md)\n'
     )
     pages["guides/agent-setup.md"] = "# Agent setup\n"
+    pages["guides/quick-start.md"] += "[h](#step-1) `[code](#not)`\n"
     out = llms.generate_llms(pages, "https://x.org/base/", "v3", docs_base=docs_base)
     body = out["llms-full.txt"]
+    # A heading link of the same page loses its page in the concatenated export.
+    assert f"[h]({root}v3/guides/quick-start/#step-1)" in body
+    assert "`[code](#not)`" in body
     assert f'[a]({root}v3/guides/agent-setup/#top "Setup")' in body
     assert f"[c]({root}v3/cli/)" in body
     assert f"[e]({root}v3/reference/error-codes/)" in body
-    assert not re.search(r"\]\((?!https://)", body)
+    assert not re.search(r"\]\((?!https://)", body.replace("`[code](#not)`", ""))
     pages["guides/quick-start.md"] += "[x](nowhere.md)\n"
     with pytest.raises(SystemExit, match="not published"):
         llms.generate_llms(pages, "https://x.org/", "v3")

@@ -93,5 +93,5 @@ Where you go next depends on what you want slopvac to do for you:
 - To run the same lint on every pull request, read [Lint in CI](ci.md).
 - To pick a report format for a person, an editor or a code-review tool, read [Choose an output format](output-formats.md).
 - To steer a coding agent toward prose that passes the gate, read the [agent setup guide](agent-setup.md).
-- To change the profile, the thresholds or the rule levels, read the [config contract](../contract/config.md).
+- To change the profile, the thresholds or the rule levels, read the [configuration guide](configuration.md). The [config contract](../contract/config.md) has the full rules.
 - Every command and flag is in the [command-line reference](../reference/cli.md).

@@ -78,7 +78,9 @@ def _names(languages: list[str]) -> str:
     return " and ".join(names) if len(names) < 3 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
-def generate_validation_plugins(published: Collection[str], index: Path = INDEX) -> Pages:
+def generate_validation_plugins(
+    published: Collection[str], index: Path = INDEX, source_url: str | None = None
+) -> Pages:
     """The page, or no page when no SDK is published."""
     published, unpublished = published_languages(published, index)
     if not published:
@@ -91,8 +93,15 @@ def generate_validation_plugins(published: Collection[str], index: Path = INDEX)
         f"the {_names(published)} SDK{'s' if len(published) > 1 else ''}. "
         "Each has a valid sentinel. Each also has one refusal, except the packs whose refusal "
         "column says `none`, which have a sentinel only. The fixture of a pack holds the exact "
-        "exit codes and JSON fields that the test suite checks against the built binary.",
+        "exit codes and JSON fields that the test suite checks against the built binary. The "
+        "Cards column names the walk-through cards of the release test that use the pack.",
     ]
+    if source_url:
+        lines += [
+            "",
+            f"The [packs]({source_url}/examples/validation-plugins) and their "
+            f"[fixtures]({source_url}/examples/validation-plugins/fixtures) are in the repository.",
+        ]
     if unpublished:
         # The llms.txt gate refuses "<language> SDK" for an unpublished language.
         if len(unpublished) == 1:

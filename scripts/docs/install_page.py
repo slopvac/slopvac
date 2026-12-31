@@ -18,12 +18,15 @@ PAGE = "guides/install.md"
 HEADING = "## Install"
 
 
-def generate_install(readme: Path) -> dict[str, str]:
+def generate_install(readme: Path, tag: str | None = None) -> dict[str, str]:
     text = readme.read_text(encoding="utf-8")
     match = re.search(rf"^{re.escape(HEADING)}\n(.*?)(?=^## |\Z)", text, re.M | re.S)
     if not match:
         raise SystemExit(f"{readme}: no {HEADING!r} section for the install page")
     page = f"# Install\n\n{match[1].strip()}\n"
+    if tag:
+        # The site never links `main`: a README link to it names the release's files.
+        page = page.replace("/slopvac/blob/main/", f"/slopvac/blob/{tag}/")
     if mdlinks.find_links(page, any_target=True):
         raise SystemExit(f"{readme}: the install section must use absolute links only")
     if guide_pages.hand_written_fences(page):

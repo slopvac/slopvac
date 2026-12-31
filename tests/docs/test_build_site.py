@@ -375,7 +375,7 @@ def test_pack_page_renders_a_plugin_pack_declaration(
     _run(sources)
     page = _read(sources, "plugins/bundled/plug/index.md")
     assert "Command: `python run.py --fast`" in page
-    assert "Network access: yes" in page
+    assert "Declared network requirement: yes" in page
     assert "- `HOME_DIR`" in page
     assert "| `tagger` | `fences` |" in page
     assert "Features required: none" in page
