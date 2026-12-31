@@ -2562,11 +2562,12 @@ fn an_add_whose_lock_write_fails_leaves_no_floor_and_a_later_add_from_another_or
 }
 
 /// The record cannot be written after the lock write, when the pending mark is cleared: the
-/// config and the lock that `add` wrote stay together and the failure is reported. The floor
+/// config and the lock that `add` wrote stay together, the failure is reported and the command
+/// stops before the install (plugins.md, section 7). The floor
 /// still marks the locked entry as pending, and the sync that installs it completes the floor.
 #[cfg(unix)]
 #[test]
-fn an_add_whose_floor_cleanup_fails_after_the_lock_write_keeps_the_config_and_the_lock() {
+fn an_add_whose_floor_cleanup_fails_keeps_the_config_and_lock_and_does_not_install() {
     let f = Fixture::new();
     f.write_config(CONFIG);
     let p = style(DATA_TYPE, "2.0.0");
@@ -2602,6 +2603,7 @@ fn an_add_whose_floor_cleanup_fails_after_the_lock_write_keeps_the_config_and_th
 
     let (code, message) = refusal(&ran);
     assert_eq!(code, "plugins-store-failed", "{message}");
+    assert_eq!(f.trees(), Vec::<String>::new(), "the refused add installed");
     let config = f.config();
     assert!(
         config.contains(&format!(
@@ -2626,6 +2628,7 @@ fn an_add_whose_floor_cleanup_fails_after_the_lock_write_keeps_the_config_and_th
 
     assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
     assert_eq!(floors(&f), style_floor(false));
+    assert!(!f.trees().is_empty(), "the sync installs");
 }
 
 // ---- threat-model cases of the index (threat-model.md, section 7.3: TM-22, TM-62 to TM-65) ----

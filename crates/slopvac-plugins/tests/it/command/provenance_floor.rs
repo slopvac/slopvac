@@ -254,7 +254,7 @@ fn a_floor_compares_the_registry_host_as_the_pin_scope_does(
 
 /// Record the floor that the signed code plugin `fake` sets in the fixture's project, as a
 /// verified sync of it does.
-fn floor_for_signed_fake(f: &Fixture) {
+pub(super) fn floor_for_signed_fake(f: &Fixture) {
     let p = signed_fixture::publish_as(
         signed_fixture::CODE_TYPE,
         &signed_fixture::Key::primary(),

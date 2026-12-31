@@ -3397,6 +3397,29 @@ mod conformance {
         pin_for_namespace(sandbox, key, "acme");
     }
 
+    /// `plugins pin` for a pair that already has the same key keeps the existing pin and exits 0
+    /// (plugins.md, section 7): `trust.json` keeps its bytes and its inode.
+    #[test]
+    fn pinning_the_same_key_again_keeps_the_pin_and_exits_0() {
+        use std::os::unix::fs::MetadataExt as _;
+        let sandbox = Sandbox::new();
+        let key = signed_fixture::Key::primary();
+        pin_through_the_binary(&sandbox, &key);
+        let store = trust_file(&sandbox);
+        let read = || {
+            (
+                fs::read(&store).unwrap(),
+                fs::metadata(&store).unwrap().ino(),
+            )
+        };
+        let pinned = read();
+
+        // The helper asserts exit 0.
+        pin_through_the_binary(&sandbox, &key);
+
+        assert_eq!(read(), pinned);
+    }
+
     /// Pin `key` for `namespace` on the signed registry, through the binary.
     fn pin_for_namespace(sandbox: &Sandbox, key: &signed_fixture::Key, namespace: &str) {
         let file = sandbox.dir.path().join(format!("{namespace}.pub"));
