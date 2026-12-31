@@ -54,3 +54,29 @@ def test_only_the_exact_published_address_passes(tmp_path, stdout, exit_code, ex
 
 def test_a_missing_binary_is_incomplete(tmp_path):
     assert _check(tmp_path / "absent") == 2
+
+
+def test_the_binary_runs_outside_the_caller_s_project(tmp_path):
+    """The release build calls the check from the checkout root, whose slopvac.toml names a plugin
+    that a clean runner does not trust; read there, `explain` fails before it reports the link."""
+    project = tmp_path / "checkout"
+    project.mkdir()
+    (project / "slopvac.toml").write_text("")
+    binary = tmp_path / "slopvac"
+    binary.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, pathlib, sys\n"
+        "cwd = pathlib.Path.cwd()\n"
+        "if any((d / 'slopvac.toml').exists() for d in (cwd, *cwd.parents)):\n"
+        "    sys.exit(2)\n"
+        f"print(json.dumps({{'url': {GOOD!r}}}))\n"
+    )
+    binary.chmod(0o755)
+    done = subprocess.run(
+        [sys.executable, str(SCRIPT), str(binary)],
+        cwd=project,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr

@@ -220,7 +220,7 @@ It writes the creation ruleset to the pin file under `plugin_tag_creator`, toget
 
 A `creation` rule on any other ruleset does not count, even an admin-only one. Without a `plugin_tag_creator` pin, all plugin tags fail. When GitHub shows the bypass list of the creation ruleset, it must be the pinned App and, at most, admins. The release App token can bypass the creation ruleset, so `check` accepts a reading token that can bypass a pinned creation ruleset. It still refuses a reading token that can bypass any immutability rule.
 
-`release-provenance.yml` runs `scripts/release_ruleset.py check` on every `vX.Y.Z` tag of major 3 and later, and the 2.x publish job runs it too. The script is read-only. It lists the tag rulesets (`GET /repos/{owner}/{repo}/rulesets`) and reads each one (`GET /repos/{owner}/{repo}/rulesets/{id}`).
+`release-provenance.yml` runs `scripts/release_ruleset.py check` on every `vX.Y.Z` tag of major 3 and later. The script is read-only. It lists the tag rulesets (`GET /repos/{owner}/{repo}/rulesets`) and reads each one (`GET /repos/{owner}/{repo}/rulesets/{id}`).
 
 It trusts a ruleset that covers the tag only when all of these hold. The ruleset is active, and `current_user_can_bypass` is `never` for the reading token. Its ID and `updated_at` match an entry in `scripts/release_ruleset_pins.json`.
 
