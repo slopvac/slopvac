@@ -1152,7 +1152,9 @@ struct RaceAtTheCheck {
 /// If the store's lock is free at the check, or once `trust` releases it, `trust` waits there
 /// until the rotation returns: a release before the write therefore always puts the whole
 /// rotation before the write, on every run. A probe of the lock that fails, and a rotation that
-/// has not returned within [`ROTATION_DEADLINE`], fail the test in place of a wait.
+/// has not returned within [`ROTATION_DEADLINE`], fail the test in place of a wait. The release
+/// hook also runs as such a failure drops the pins, and never waits then: a second panic would
+/// abort the test process.
 fn rotate_at_the_trust_check(
     f: &Fixture,
     rotate: &[String],
@@ -1166,8 +1168,6 @@ fn rotate_at_the_trust_check(
     // the rotation unstarted, and nothing waits for it.
     let returned = Mutex::new(Some(returned));
     let wait_for_rotation = Arc::new(move || {
-        // Taken out before the wait, so a wait that fails the test leaves the mutex unpoisoned
-        // for the release hook that runs as the failure unwinds.
         let taken = returned.lock().unwrap().take();
         if let Some(returned) = taken {
             returned
@@ -1186,10 +1186,11 @@ fn rotate_at_the_trust_check(
             );
             let state = f.state();
             Arc::new(move || {
-                checked.store(true, Ordering::SeqCst);
                 *at_check.lock().unwrap() = fs::read(state.join("trust.json")).unwrap();
                 let locked = trust_lock_held(&state);
                 start.send(()).unwrap();
+                // Set only now: the release hook waits only for a rotation that was started.
+                checked.store(true, Ordering::SeqCst);
                 if !locked {
                     wait();
                 }
@@ -1198,7 +1199,7 @@ fn rotate_at_the_trust_check(
         released: Some({
             let checked = Arc::clone(&checked);
             Arc::new(move || {
-                if checked.load(Ordering::SeqCst) {
+                if checked.load(Ordering::SeqCst) && !std::thread::panicking() {
                     wait_for_rotation();
                 }
             })
