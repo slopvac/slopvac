@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tomllib
@@ -67,13 +68,21 @@ def plan_context(plan: dict[str, object] | None = None) -> dict[str, object]:
     return {"inputs.plan": json.dumps(PLAN if plan is None else plan)}
 
 
-def run_step(step: dict[str, Any], cwd: Path, context: dict[str, object]) -> subprocess.CompletedProcess[str]:
-    """Run one `run` step as Actions would, its `env` rendered from ``context``."""
+def run_step(
+    step: dict[str, Any],
+    cwd: Path,
+    context: dict[str, object],
+    environ: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """Run one `run` step as Actions would, its `env` rendered from ``context``.
+
+    ``environ`` stands for the runner's own variables, such as RUNNER_TEMP.
+    """
     env = {key: render(str(value), context) for key, value in step.get("env", {}).items()}
     return subprocess.run(
         ["bash", "-e", "-c", step["run"]],
         cwd=cwd,
-        env={"PATH": os.environ["PATH"], **env},
+        env={"PATH": os.environ["PATH"], **(environ or {}), **env},
         capture_output=True,
         text=True,
         check=False,
@@ -84,7 +93,7 @@ def sign_step(name: str) -> dict[str, Any]:
     return next(s for s in steps(load(SIGN)["jobs"]["sign"]) if s.get("name") == name)
 
 
-def test_the_release_signs_every_dist_artifact_but_the_manifests():
+def test_the_release_signs_every_dist_artifact_but_the_per_build_manifests():
     """Structural: the sign job signs the directory that holds every `artifacts-*` file."""
     job = load(SIGN)["jobs"]["sign"]
     assert {"pattern": "artifacts-*", "path": "artifacts", "merge-multiple": True} in downloads(job)
@@ -99,11 +108,11 @@ def stage_artifacts(tmp_path: Path, names: list[str]) -> Path:
     return artifacts
 
 
-def test_the_sign_job_drops_the_manifests_and_accepts_a_complete_build(tmp_path):
+def test_the_sign_job_drops_the_per_build_manifests_and_accepts_a_complete_build(tmp_path):
     artifacts = stage_artifacts(tmp_path, [*PLANNED, "global-dist-manifest.json", "dist-manifest.json"])
     done = run_step(sign_step("Require every planned artifact"), tmp_path, plan_context())
     assert done.returncode == 0, done.stdout + done.stderr
-    assert sorted(p.name for p in artifacts.iterdir()) == sorted(PLANNED)
+    assert sorted(p.name for p in artifacts.iterdir()) == sorted([*PLANNED, "dist-manifest.json"])
 
 
 def test_a_missing_artifact_stops_the_release_before_it_is_signed(tmp_path):
@@ -128,6 +137,185 @@ def test_dist_never_skips_the_sign_job_for_a_prerelease():
     dist = tomllib.loads(DIST.read_text())["dist"]
     assert dist["publish-prereleases"] is True
     assert "./release-sign" in dist["publish-jobs"]
+
+
+# --- The release publishes only signed bytes ------------------------------------------
+
+RELEASE = ROOT / ".github" / "workflows" / "release.yml"
+# What each job of the run uploads under `artifacts-*`, by the names dist gives them: the
+# hand-over of the queue's archives, dist's global build and `host`'s run manifest.
+UPLOADS = {
+    "artifacts-build-local-verified": [
+        "slopvac-x86_64-unknown-linux-gnu.tar.gz",
+        "slopvac-x86_64-unknown-linux-gnu.tar.gz.sha256",
+        "x86_64-unknown-linux-gnu-dist-manifest.json",
+    ],
+    "artifacts-build-global": [
+        "slopvac.rb",
+        "sha256.sum",
+        "slopvac.cdx.xml",
+        "global-dist-manifest.json",
+    ],
+    "artifacts-dist-manifest": ["dist-manifest.json"],
+}
+
+
+def _minisign() -> str:
+    found = shutil.which("minisign")
+    if found is None:
+        # CI installs the pinned binary, so a missing one is a broken install, not a skip.
+        if os.environ.get("CI"):
+            pytest.fail("minisign is not installed")
+        pytest.skip("minisign is not installed (mise install provides it)")
+    return found
+
+
+def release_key(tmp_path: Path) -> tuple[Path, str]:
+    """A throwaway release key in place of keys/slopvac-release.pub; returns it and the secret."""
+    keys = tmp_path / "keys"
+    keys.mkdir()
+    pub, sec = keys / "slopvac-release.pub", tmp_path / "release.key"
+    _ = subprocess.run(
+        [_minisign(), "-G", "-W", "-f", "-p", str(pub), "-s", str(sec)],
+        check=True,
+        capture_output=True,
+        stdin=subprocess.DEVNULL,
+    )
+    return pub, sec.read_text()
+
+
+# The wheels of the merge queue's release build (`verified-run`), which PyPI receives.
+WHEELS = [
+    "slopvac-3.0.0-py3-none-manylinux_2_35_x86_64.whl",
+    "slopvac-3.0.0-py3-none-macosx_11_0_arm64.whl",
+]
+
+
+def _staged(tmp_path: Path, file: str) -> Path:
+    """One upload's bytes, the same for every job that downloads it."""
+    source = tmp_path / "uploads" / file
+    if not source.exists():
+        source.parent.mkdir(exist_ok=True)
+        _ = source.write_text(f"bytes of {file}\n")
+    return source
+
+
+def job_dir(
+    tmp_path: Path, name: str, uploads: dict[str, list[str]], *, verified: bool = False
+) -> Path:
+    """A job's checkout after it downloaded `artifacts-*` with merge-multiple into artifacts/,
+    and with ``verified``, the `verified-run` artifact into verified/.
+
+    The signing script is copied, not linked, so it reads the throwaway key beside it.
+    """
+    root = tmp_path / name
+    (root / "scripts").mkdir(parents=True)
+    _ = shutil.copy(ROOT / "scripts" / "release_signing.py", root / "scripts")
+    _ = shutil.copytree(tmp_path / "keys", root / "keys")
+    (root / "artifacts").mkdir()
+    for upload in uploads.values():
+        for file in upload:
+            _ = shutil.copy(_staged(tmp_path, file), root / "artifacts" / file)
+    if verified:
+        wheels = root / "verified" / "release-dist" / "wheels"
+        wheels.mkdir(parents=True)
+        for wheel in WHEELS:
+            _ = shutil.copy(_staged(tmp_path, wheel), wheels / wheel)
+    return root
+
+
+def signed_run(tmp_path: Path) -> dict[str, list[str]]:
+    """Run the sign job's steps over the run's uploads; return the uploads with its signatures."""
+    _, secret = release_key(tmp_path)
+    root = job_dir(tmp_path, "sign", UPLOADS, verified=True)
+    context = {**plan_context(), "secrets.MINISIGN_SECRET_KEY": secret}
+    steps_run = ("Require every planned artifact", "Collect the verified wheels", "Sign the release artifacts")
+    for name in steps_run:
+        done = run_step(sign_step(name), root, context, {"RUNNER_TEMP": str(tmp_path)})
+        assert done.returncode == 0, done.stdout + done.stderr
+    signatures = sorted(p.name for p in (root / "artifacts").glob("*.minisig"))
+    for name in signatures:
+        _ = shutil.copy(root / "artifacts" / name, tmp_path / "uploads" / name)
+    return {**UPLOADS, "artifacts-minisign": signatures}
+
+
+@pytest.fixture(scope="module")
+def signed_release(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, dict[str, list[str]]]:
+    """One run of the sign job, shared by the tests below: its key, uploads and signatures."""
+    base = tmp_path_factory.mktemp("signed-release")
+    return base, signed_run(base)
+
+
+@pytest.fixture
+def release_run(signed_release: tuple[Path, dict[str, list[str]]], tmp_path: Path) -> dict[str, list[str]]:
+    """The shared sign job run, copied into this test's directory, where the test may change it."""
+    base, uploads = signed_release
+    for name in ("keys", "uploads"):
+        _ = shutil.copytree(base / name, tmp_path / name)
+    return copy.deepcopy(uploads)
+
+
+def announced(tmp_path: Path, uploads: dict[str, list[str]]) -> Path:
+    """Run announce's own selection; return the directory whose files `gh release create` uploads."""
+    announce = load(RELEASE)["jobs"]["announce"]
+    by_name = {s.get("name"): s for s in steps(announce)}
+    assert by_name["Download GitHub Artifacts"]["with"]["pattern"] == "artifacts-*"
+    assert by_name["Create GitHub Release"]["run"].rstrip().endswith(" artifacts/*")
+    root = job_dir(tmp_path, "announce", uploads)
+    done = run_step(by_name["Cleanup"], root, {})
+    assert done.returncode == 0, done.stderr
+    return root / "artifacts"
+
+
+def tap_verification(tmp_path: Path, uploads: dict[str, list[str]]) -> subprocess.CompletedProcess[str]:
+    """Run the tap job's signature check, the last gate before the tag, over ``uploads``."""
+    root = job_dir(tmp_path, "homebrew", uploads, verified=True)
+    step = next(s for s in _tap_steps() if s.get("name") == VERIFY_STEP)
+    return run_step(step, root, {}, {"RUNNER_TEMP": str(tmp_path)})
+
+
+def minisign_verifies(pub: Path, file: Path, signature: Path) -> bool:
+    check = subprocess.run(
+        [_minisign(), "-V", "-q", "-p", str(pub), "-m", str(file), "-x", str(signature)],
+        capture_output=True,
+        check=False,
+    )
+    return check.returncode == 0
+
+
+def test_every_file_the_release_publishes_carries_a_valid_signature(tmp_path, release_run):
+    """K17, K18: `announce` uploads every `artifacts-*` file but the per-build manifests, so
+    `sign` must sign exactly that set, the run manifest `host` uploads included, and add the
+    signature of every wheel PyPI will receive. The release carries no wheel."""
+    uploads = release_run
+    assert tap_verification(tmp_path, uploads).returncode == 0
+    published = announced(tmp_path, uploads)
+    names = {p.name for p in published.iterdir()}
+    assert "dist-manifest.json" in names
+    assert not set(WHEELS) & names
+    payloads = sorted(n for n in names if not n.endswith(".minisig"))
+    wheel_signatures = {f"{w}.minisig" for w in WHEELS}
+    assert {f"{n}.minisig" for n in payloads} | wheel_signatures == names - set(payloads)
+    pub = tmp_path / "keys" / "slopvac-release.pub"
+    for name in payloads:
+        assert minisign_verifies(pub, published / name, published / f"{name}.minisig"), name
+    for wheel in WHEELS:
+        signature = published / f"{wheel}.minisig"
+        assert minisign_verifies(pub, tmp_path / "uploads" / wheel, signature), wheel
+
+
+def test_a_run_without_the_signature_artifact_stops_before_the_tag(tmp_path, release_run):
+    """A rerun that lost `artifacts-minisign` would announce every file unsigned, so the tap
+    job's check, which the tag job waits for, fails over the same set."""
+    unsigned = {k: v for k, v in release_run.items() if k != "artifacts-minisign"}
+    assert tap_verification(tmp_path, unsigned).returncode != 0
+    assert "dist-manifest.json" in {p.name for p in announced(tmp_path, unsigned).iterdir()}
+
+
+def test_an_unsigned_run_manifest_stops_before_the_tag(tmp_path, release_run):
+    """The tap job checks the set `announce` publishes, not a set it chose itself."""
+    release_run["artifacts-minisign"].remove("dist-manifest.json.minisig")
+    assert tap_verification(tmp_path, release_run).returncode != 0
 
 
 # --- K17: the tap waits for a verification that ran and passed ------------------------
@@ -279,14 +467,17 @@ def test_the_checkout_comes_before_the_download():
 def test_the_tap_receives_the_signed_formula_bytes(tmp_path):
     """K17: publish-homebrew reads the formula with the bytes the release signed."""
     job = load(SIGN)["jobs"][TAP_JOB]
+    # The formula comes from dist's artifacts; the verified build goes elsewhere.
     assert downloads(job) == [
-        {"pattern": "artifacts-*", "path": "artifacts", "merge-multiple": True}
+        {"pattern": "artifacts-*", "path": "artifacts", "merge-multiple": True},
+        {"name": "verified-run", "path": "verified"},
     ]
     publish = _tap_steps()[_publish_index(_tap_steps())]
     assert publish["with"]["kind"] == "formula"
     assert "template" not in publish["with"]
     assert formula_at_publish(tmp_path, _tap_steps(), SIGNED_FORMULA) == SIGNED_FORMULA
-    assert (tmp_path / "artifacts" / "SHA256SUMS").read_text() == f"{'ab' * 32}  {ARCHIVE}\n"
+    # The action reads the checksums the job collected, not its own default path.
+    assert (tmp_path / publish["with"]["checksums"]).read_text() == f"{'ab' * 32}  {ARCHIVE}\n"
 
 
 def test_a_formula_with_carriage_returns_is_refused_before_publish_homebrew(tmp_path):
@@ -457,28 +648,104 @@ def test_candidate_wheels_are_signed_before_the_pypi_upload():
     assert "publish" not in failed
 
 
-def test_stable_wheels_are_signed_before_the_pypi_upload():
-    """K18: a stable run signs no archive, so signing must not depend on one."""
+# A stable release is immutable once `announce` publishes it, so PyPI cannot wait for a signature
+# upload after it. release-sign.yml signs the wheels before `announce`; the stable PyPI run only
+# checks that the published release carries a valid signature of every wheel it uploads.
+RELEASE_SIGNATURES = "release-signatures"
+RELEASE_SIGNATURES_STEP = "Require the release's signature of every wheel"
+# A stand-in for gh on a published, immutable release. It serves `release view` and
+# `release download` from $FAKE_ASSETS, and refuses and records every other call: GitHub
+# refuses each write to an immutable release once it is published.
+FAKE_RELEASE_GH = r"""#!/usr/bin/env bash
+set -euo pipefail
+if [ "$1 $2" = "release view" ]; then
+  printf '%s\n' "$FAKE_DRAFT"
+elif [ "$1 $2" = "release download" ]; then
+  pattern= dir=.
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --pattern) pattern="$2"; shift ;;
+      --dir) dir="$2"; shift ;;
+    esac
+    shift
+  done
+  found=0
+  for asset in "$FAKE_ASSETS"/$pattern; do
+    [ -e "$asset" ] || continue
+    cp "$asset" "$dir/"
+    found=1
+  done
+  [ "$found" -eq 1 ] || { echo "no assets match the file pattern" >&2; exit 1; }
+else
+  printf '%s\n' "$*" >> "$WRITES"
+  echo "HTTP 422: Cannot modify an immutable release" >&2
+  exit 1
+fi
+"""
+
+
+def pypi_signature_check(
+    tmp_path: Path, assets: Path, *, draft: str = "false"
+) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    """Run the stable PyPI run's signature check against a release that holds ``assets``."""
+    root = job_dir(tmp_path, "pypi", {}, verified=True)
+    bin_dir = tmp_path / "pypi-bin"
+    bin_dir.mkdir()
+    _ = (bin_dir / "gh").write_text(FAKE_RELEASE_GH)
+    (bin_dir / "gh").chmod(0o755)
+    writes = tmp_path / "writes"
+    job = load(PYPI)["jobs"][RELEASE_SIGNATURES]
+    step = next(s for s in steps(job) if s.get("name") == RELEASE_SIGNATURES_STEP)
+    context: dict[str, object] = {"github.ref_name": "v3.0.0", "github.token": "token"}
+    environ = {
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "RUNNER_TEMP": str(tmp_path),
+        "GITHUB_REPOSITORY": "slopvac/slopvac",
+        "FAKE_ASSETS": str(assets),
+        "FAKE_DRAFT": draft,
+        "WRITES": str(writes),
+    }
+    done = run_step(step, root, context, environ)
+    return done, writes.read_text().splitlines() if writes.exists() else []
+
+
+def test_stable_pypi_upload_reads_the_wheel_signatures_the_release_published(tmp_path, release_run):
+    """K18: the release carries the wheel signatures from `announce`, and the stable PyPI run
+    verifies every wheel it uploads against them, writing nothing to the release."""
+    published = announced(tmp_path, release_run)
+    done, writes = pypi_signature_check(tmp_path, published)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert writes == []
+
+
+def test_a_release_without_a_wheel_s_signature_stops_the_pypi_upload(tmp_path, release_run):
+    published = announced(tmp_path, release_run)
+    (published / f"{WHEELS[0]}.minisig").unlink()
+    done, writes = pypi_signature_check(tmp_path, published)
+    assert done.returncode != 0
+    assert writes == []
+
+
+def test_a_draft_release_stops_the_pypi_upload(tmp_path, release_run):
+    published = announced(tmp_path, release_run)
+    done, _ = pypi_signature_check(tmp_path, published, draft="true")
+    assert done.returncode != 0
+
+
+def test_stable_wheels_reach_pypi_only_after_the_signature_check():
     jobs = load(PYPI)["jobs"]
     ran = run_jobs(jobs, {}, pypi_outputs(stable=True))
-    assert "archives" not in jobs, "the tag builds nothing: the merge queue built the files"
-    assert {"sign-stable", "stable-signatures", "publish"} <= ran, ran
+    assert {RELEASE_SIGNATURES, "publish"} <= ran, ran
     assert "sign" not in ran, "the candidate signer must not run for a stable tag"
-    assert downloads(jobs["sign-stable"])[0]["name"] == "verified-run"
-    failed = run_jobs(
-        jobs, {}, pypi_outputs(stable=True), fail=frozenset({"sign-stable"})
-    )
-    assert "publish" not in failed, "a failed signature must block the stable upload"
-    assert "stable-signatures" not in failed
-    # The signatures are release assets, uploaded to the release from the signer's artifact.
-    assert downloads(jobs["stable-signatures"])[0]["name"] == "signatures-stable"
-    assert any("gh release upload" in step.get("run", "") for step in steps(jobs["stable-signatures"]))
+    failed = run_jobs(jobs, {}, pypi_outputs(stable=True), fail=frozenset({RELEASE_SIGNATURES}))
+    assert "publish" not in failed, "a missing signature must block the stable upload"
+    assert downloads(jobs[RELEASE_SIGNATURES])[0]["name"] == "verified-run"
 
 
-def test_candidate_runs_skip_the_stable_signature_jobs():
+def test_candidate_runs_skip_the_stable_signature_check():
     jobs = load(PYPI)["jobs"]
     ran = run_jobs(jobs, {}, pypi_outputs(stable=False))
-    assert not {"sign-stable", "stable-signatures"} & ran
+    assert RELEASE_SIGNATURES not in ran
 
 
 # --- K19: the Action installs one exact, hash-checked slopvac -------------------------

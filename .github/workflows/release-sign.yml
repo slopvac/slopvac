@@ -56,13 +56,14 @@ jobs:
           path: artifacts
           merge-multiple: true
 
-      # The per-build manifests are no release assets; announce removes them too.
+      # announce removes the per-build manifests (`*-dist-manifest.json`) and publishes every
+      # other file, `host`'s dist-manifest.json included, so this job signs exactly that set.
       - name: Require every planned artifact
         env:
           PLAN: ${{ inputs.plan }}
         run: |
           set -euo pipefail
-          rm -f artifacts/*-dist-manifest.json artifacts/dist-manifest.json
+          rm -f artifacts/*-dist-manifest.json
           missing=0
           while IFS= read -r name; do
             if [ ! -f "artifacts/$name" ]; then
@@ -75,6 +76,21 @@ jobs:
       - name: Install minisign
         run: bash scripts/install_minisign.sh
 
+      # The wheels of the merge queue's release build of this commit, the bytes publish-pypi.yml
+      # uploads to PyPI after announce. The release is immutable once announce publishes it, so
+      # their signatures must be release assets from the start (K18); the wheels stay off it.
+      - name: Download the verified build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verified-run
+          path: verified
+
+      - name: Collect the verified wheels
+        run: |
+          set -euo pipefail
+          mkdir release-wheels
+          cp verified/release-dist/wheels/* release-wheels/
+
       - name: Sign the release artifacts
         env:
           MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
@@ -83,6 +99,8 @@ jobs:
           set -euo pipefail
           tag="$(jq -r '.announcement_tag' <<<"$PLAN")"
           python3 scripts/release_signing.py sign artifacts --version "${tag#v}"
+          python3 scripts/release_signing.py sign release-wheels --version "${tag#v}"
+          mv release-wheels/*.minisig artifacts/
 
       - name: Upload the signatures
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -111,15 +129,24 @@ jobs:
           path: artifacts
           merge-multiple: true
 
+      - name: Download the verified build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verified-run
+          path: verified
+
       - name: Install minisign
         run: bash scripts/install_minisign.sh
 
       # The formula on the tap must be the bytes the release key signed (K17), and every asset the
-      # release will carry must verify before the tap hears of it.
+      # release will carry must verify before the tap hears of it. The set is announce's own:
+      # every downloaded file but the per-build manifests. The wheels join it here only, so each
+      # wheel signature the release carries verifies against the bytes PyPI will receive.
       - name: Verify the signatures against the committed key
         run: |
           set -euo pipefail
-          rm -f artifacts/*-dist-manifest.json artifacts/dist-manifest.json
+          rm -f artifacts/*-dist-manifest.json
+          cp verified/release-dist/wheels/* artifacts/
           python3 scripts/release_signing.py verify-dir artifacts --list "$RUNNER_TEMP/upload-list"
 
       - name: Collect the archive checksums
@@ -148,6 +175,7 @@ jobs:
           kind: formula
           name: slopvac
           formula-file: artifacts/slopvac.rb
+          checksums: artifacts/SHA256SUMS
           tag: ${{ fromJson(inputs.plan).announcement_tag }}
           app-client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
           app-private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}

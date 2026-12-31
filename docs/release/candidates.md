@@ -140,7 +140,7 @@ To promote `X.Y.Z`:
 
    Then squash-merge the release PR through the merge queue. Its queue entry runs the release build (`release-build.yml`). Release-please creates no tag. On the push of the merge, the `stable-release` job of `release-please.yml` dispatches `release.yml` on `main` with `tag=vX.Y.Z`. Watch that run. It builds and tests nothing: it fetches the queue entry's release build of that commit, and creates the tag only after the fetch, dist's builds and every signature passed. Its last job dispatches `publish-pypi.yml` on the tag; approve its `pypi` deployment.
 
-   When the run fails before the `tag` job of `release-sign.yml`, no tag exists. Fix the cause and dispatch `release.yml` again on `main` with the same tag, as long as `main` still holds the merge commit. When only `announce` fails, the tag exists at the merge commit: rerun the failed jobs of the run, and `announce` attaches the release to that tag.
+   When the run fails before the `tag` job of `release-sign.yml`, no tag exists. Fix the cause and dispatch `release.yml` again on `main` with the same tag, as long as the merge commit is still the head of `main`. The hand-over refuses any other commit. When only `announce` fails, the tag exists at the merge commit: rerun the failed jobs of the run, and `announce` attaches the release to that tag.
 
 8. After the `vX.Y.Z` release publishes, test the Homebrew install before you announce the release. The `homebrew` job of `release-sign.yml` opened the `ciwf/slopvac-X.Y.Z` pull request on the tap before `announce`, and the tap serves the new version only once that pull request merges:
    1. Land the tap pull request with `delivery_land`, for a release the owner cut.
@@ -161,13 +161,14 @@ To cut candidates of a later version such as `3.1.0`, restore the candidate keys
 What stops a stable release, in `release.yml`:
 
 - Each of these skips `host`, and with it the sign, tap and `announce` jobs, so no tag and no GitHub Release exist:
+  - a dispatched commit that did not itself move the root version to the tag's version;
   - no successful merge-queue release build for the dispatched commit;
   - archives that do not match dist's plan;
   - a failed global build.
 - A failed signature, signature verification or tap job stops the `tag` job and `announce`.
 - The `tag` job of `release-sign.yml` creates the tag with the release App's token after the signatures and the tap pull request. It refuses unless the fetch of the verified build, dist's global build, the signatures and the tap job each succeeded. So a stable tag exists only once all of the above passed, and `announce` then creates the release on it.
 
-`release.yml` dispatches `publish-pypi.yml` on the tag. There, the `verified` job fetches the wheels of the merge queue's release build for the tag's commit. `provenance` runs the tag ruleset check, and `sign-stable` signs the wheels before the upload. A failure in any of them uploads nothing to PyPI. The upload does not skip an existing version, so a repeated run fails. The PyPI upload attaches PEP 740 attestations through Trusted Publishing, which `pypa/gh-action-pypi-publish` does by default.
+`release.yml` dispatches `publish-pypi.yml` on the tag. There, the `verified` job fetches the wheels of the merge queue's release build for the tag's commit. `provenance` runs the tag ruleset check, and `release-signatures` requires the release's signature of every wheel, which `release-sign.yml` made before `announce`. A failure in any of them uploads nothing to PyPI. The upload does not skip an existing version, so a repeated run fails. The PyPI upload attaches PEP 740 attestations through Trusted Publishing, which `pypa/gh-action-pypi-publish` does by default.
 
 ## Planning slices
 

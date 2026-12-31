@@ -22,7 +22,8 @@ repos:
       # ShellCheck pins live in mise.toml and mise.lock, and the wrapper fails when either is
       # missing, because actionlint skips its script checks without ShellCheck. zizmor installs from
       # scripts/zizmor-requirements.txt, which holds a sha256 for every wheel, because zizmor
-      # 1.6.0 publishes no release binary for mise to checksum. actionlint reads
+      # publishes no release binary for mise to checksum. The pin is the shared supply-chain
+      # action's 1.33.1, which parses release.yml's `uses: $/...` (1.6.0 does not). actionlint reads
       # .github/actionlint.yaml itself, and zizmor reads .github/zizmor.yml, which the shared
       # supply-chain workflow's zizmor reads too.
       - id: actionlint
@@ -37,10 +38,6 @@ repos:
         language: system
         types: [yaml]
         files: ^\.github/workflows/[^/]+\.yml$
-        # release.yml is cargo-dist 0.34 output, whose custom jobs call `uses: $/...`, GitHub's
-        # self-repository form. zizmor 1.6.0 cannot parse it and audits nothing; the shared
-        # supply-chain action's zizmor 1.33.1 audits release.yml with .github/zizmor.yml.
-        exclude: ^\.github/workflows/release\.yml$
       # The offline check that the fuzz crate step of test.yml fails when no unit test runs. It
       # reads parsed YAML and runs the step with a stub cargo, so the hook runs pytest through
       # uvx with the uv.lock pins and no build.

@@ -39,16 +39,21 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-pull-requests: write
 
+      # Only the release PR whose merge commit this run released: an earlier release that failed
+      # after its merge can leave another merged release PR pending.
       - name: Relabel the merged release PR
         env:
           GH_TOKEN: ${{ steps.release-token.outputs.token }}
           BRANCH: release-please--branches--main
+          RELEASE_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           prs="$(gh pr list --repo "$GITHUB_REPOSITORY" --state merged --head "$BRANCH" \
-            --label 'autorelease: pending' --json number --jq '.[].number')"
+            --label 'autorelease: pending' --json number,mergeCommit \
+            --jq ".[] | select(.mergeCommit.oid == \"$RELEASE_SHA\") | .number")"
           if [ "$(printf '%s\n' "$prs" | grep -c .)" -ne 1 ]; then
-            echo "::error::expected one merged release PR labelled 'autorelease: pending' on $BRANCH, found: ${prs:-none}"
+            echo "::error::expected one merged release PR labelled 'autorelease: pending' on $BRANCH" \
+              "with merge commit $RELEASE_SHA, found: ${prs:-none}"
             exit 1
           fi
           gh pr edit "$prs" --repo "$GITHUB_REPOSITORY" \

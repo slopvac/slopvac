@@ -12,9 +12,16 @@ creates the release on it, so "no release" means `announce` does not run.
 from __future__ import annotations
 
 import json
+import os
+import re
+import subprocess
+from pathlib import Path
 from typing import Any
 
-from tests.workflow_expr import run_jobs
+import pytest
+
+from tests.ci_plan_runner import WHOLE, run_plan
+from tests.workflow_expr import evaluate, render, run_jobs
 from tests.workflow_files import load
 
 JOBS: dict[str, Any] = load("release.yml")["jobs"]
@@ -46,15 +53,16 @@ def ran(tag: str, fail: frozenset[str] = frozenset(), **kwargs: bool) -> set[str
     return run_jobs(JOBS, {"inputs.tag": tag}, plan(tag, **kwargs), fail=fail)
 
 
+def assert_blocks(failed: str, blocked: set[str]) -> None:
+    """The jobs in ``blocked`` run for a stable tag, and none of them runs once ``failed`` fails."""
+    assert blocked <= ran("v3.0.0"), "the proof expects a clean run to run them"
+    assert blocked.isdisjoint(ran("v3.0.0", fail=frozenset({failed}))), failed
+
+
 def test_a_dry_run_fetches_the_verified_build_and_publishes_nothing():
     jobs = ran("dry-run")
     assert {"plan", VERIFIED, *BUILDS} <= jobs
     assert PUBLISHES.isdisjoint(jobs)
-
-
-def test_a_stable_tag_runs_every_phase_with_the_tag_last():
-    jobs = ran("v3.0.0")
-    assert {"plan", VERIFIED, *BUILDS, *PUBLISHES} <= jobs
 
 
 def test_the_dist_run_builds_no_archive_of_its_own():
@@ -62,12 +70,11 @@ def test_the_dist_run_builds_no_archive_of_its_own():
     sha256.sum) waits for the hand-over of the merge queue's archives."""
     assert "build-local-artifacts" not in JOBS
     assert VERIFIED in JOBS["build-global-artifacts"]["needs"]
-    assert "build-global-artifacts" not in ran("v3.0.0", fail=frozenset({VERIFIED}))
+    assert_blocks(VERIFIED, {"build-global-artifacts"})
 
 
 def test_a_failed_fetch_of_the_verified_build_creates_no_tag_and_no_release():
-    jobs = ran("v3.0.0", fail=frozenset({VERIFIED}))
-    assert PUBLISHES.isdisjoint(jobs)
+    assert_blocks(VERIFIED, PUBLISHES)
 
 
 def test_host_never_runs_after_a_skipped_fetch():
@@ -82,43 +89,16 @@ def test_host_never_runs_after_a_skipped_fetch():
 
 def test_a_failed_build_creates_no_tag_and_no_release():
     for build in BUILDS:
-        assert PUBLISHES.isdisjoint(ran("v3.0.0", fail=frozenset({build}))), build
+        assert_blocks(build, PUBLISHES)
 
 
 def test_a_failed_sign_job_creates_no_tag_and_no_release():
-    jobs = ran("v3.0.0", fail=frozenset({"custom-release-sign"}))
-    assert {"announce", "custom-release-after"}.isdisjoint(jobs)
+    assert_blocks("custom-release-sign", {"announce", "custom-release-after"})
 
 
 def test_dist_runs_the_sign_job_for_a_prerelease_too():
     """With `publish-prereleases`, a prerelease cannot skip the sign job and announce unsigned."""
     assert "custom-release-sign" in ran("v3.0.0-rc.1", prerelease=True)
-
-
-def test_a_plan_job_would_not_stop_the_release():
-    """Why the fetch is a local-artifacts job: dist's `host` and `announce` ignore plan jobs.
-
-    With the fetch as a plan job, a failed fetch skips the global build, `host` still runs, the
-    sign job is skipped, and `announce` accepts the skip and runs.
-    """
-    jobs: dict[str, dict[str, Any]] = {
-        name: {**job, "needs": [n for n in job.get("needs", []) if n != VERIFIED]}
-        for name, job in JOBS.items()
-        if name != VERIFIED
-    }
-    jobs["custom-plan-verified"] = {"needs": ["plan"]}
-    build = jobs["build-global-artifacts"]
-    build["needs"] = [*build["needs"], "custom-plan-verified"]
-    jobs["host"]["if"] = jobs["host"]["if"].replace(
-        f" && (needs.{VERIFIED}.result == 'skipped' || needs.{VERIFIED}.result == 'success')",
-        "",
-    )
-    assert VERIFIED not in jobs["host"]["if"]
-    tag = "v3.0.0"
-    after = run_jobs(
-        jobs, {"inputs.tag": tag}, plan(tag), fail=frozenset({"custom-plan-verified"})
-    )
-    assert "announce" in after
 
 
 SIGN_JOBS: dict[str, Any] = load("release-sign.yml")["jobs"]
@@ -166,3 +146,230 @@ def test_the_verified_build_is_the_merge_queue_release_build_of_this_commit():
         "sjors-agentic/ci-workflows/.github/workflows/release-verified-run.yml@"
     )
     assert fetch["with"] == {"workflow": "test.yml", "name": "release-dist"}
+
+
+# --- The relabel picks the release PR of the released commit ----------------------------
+
+AFTER_JOBS: dict[str, Any] = load("release-after.yml")["jobs"]
+RELABEL_STEP = "Relabel the merged release PR"
+# A `gh` stand-in: `pr list` prints $FAKE_PRS through its --jq filter, as gh does, and
+# `pr edit` records its arguments.
+FAKE_GH = """#!/usr/bin/env bash
+set -euo pipefail
+if [ "$1 $2" = "pr list" ]; then
+  jq_filter=.
+  while [ $# -gt 0 ]; do
+    if [ "$1" = --jq ]; then jq_filter="$2"; fi
+    shift
+  done
+  jq -r "$jq_filter" <<<"$FAKE_PRS"
+elif [ "$1 $2" = "pr edit" ]; then
+  printf '%s\\n' "$*" >> "$EDITS"
+else
+  exit 2
+fi
+"""
+
+
+def relabel(tmp_path: Path, prs: list[dict[str, object]], sha: str) -> tuple[int, list[str]]:
+    """Run the relabel step for the run of ``sha``; return its exit status and the PR edits."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _ = (bin_dir / "gh").write_text(FAKE_GH)
+    (bin_dir / "gh").chmod(0o755)
+    edits = tmp_path / "edits"
+    step = next(s for s in AFTER_JOBS["tagged"]["steps"] if s.get("name") == RELABEL_STEP)
+    env = {key: render(value, {"github.sha": sha}) for key, value in step["env"].items()}
+    done = subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        env={
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "GITHUB_REPOSITORY": "slopvac/slopvac",
+            "GITHUB_SHA": sha,
+            "FAKE_PRS": json.dumps(prs),
+            "EDITS": str(edits),
+            **env,
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return done.returncode, edits.read_text().splitlines() if edits.exists() else []
+
+
+def pending(number: int, sha: str) -> dict[str, object]:
+    return {"number": number, "mergeCommit": {"oid": sha}}
+
+
+def test_the_relabel_marks_the_release_pr_whose_merge_was_released(tmp_path):
+    """A merged release PR from an earlier failed release can still be pending; only the PR
+    whose merge commit this run released is marked tagged."""
+    status, edits = relabel(tmp_path, [pending(7, "a" * 40), pending(9, "b" * 40)], "b" * 40)
+    assert status == 0
+    assert [e.split()[2] for e in edits] == ["9"]
+
+
+def test_the_relabel_touches_no_pr_for_a_commit_no_release_pr_merged(tmp_path):
+    status, edits = relabel(tmp_path, [pending(9, "b" * 40)], "c" * 40)
+    assert status != 0
+    assert edits == []
+
+
+# --- The run releases the commit that moved the version, and no later one --------------
+
+BUMP_STEP = "Require the commit that moved the version to the tag"
+GIT_ENV = {
+    "GIT_CONFIG_GLOBAL": os.devnull,
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "GIT_AUTHOR_NAME": "t",
+    "GIT_AUTHOR_EMAIL": "t@example.invalid",
+    "GIT_COMMITTER_NAME": "t",
+    "GIT_COMMITTER_EMAIL": "t@example.invalid",
+}
+
+
+def git(repo: Path, *args: str) -> str:
+    done = subprocess.run(
+        ["git", "-C", str(repo), *args],
+        env={"PATH": os.environ["PATH"], **GIT_ENV},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return done.stdout.strip()
+
+
+@pytest.fixture
+def history(tmp_path: Path) -> tuple[Path, dict[str, str]]:
+    """main after a release PR: the last candidate, the merge that moved the root package to
+    3.0.0, then a later merge that keeps 3.0.0."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _ = git(repo, "init", "-q", "-b", "main")
+    commits: dict[str, str] = {}
+    for name, version in (("rc", "3.0.0-rc.16"), ("bump", "3.0.0"), ("later", "3.0.0")):
+        manifest = {".": version, "packages/slopvac-plugin": "0.2.1"}
+        _ = (repo / ".release-please-manifest.json").write_text(json.dumps(manifest))
+        _ = (repo / "README.md").write_text(name)
+        _ = git(repo, "add", "-A")
+        _ = git(repo, "commit", "-q", "-m", name)
+        commits[name] = git(repo, "rev-parse", "HEAD")
+    return repo, commits
+
+
+def bump_check(repo: Path, sha: str, tag: str) -> subprocess.CompletedProcess[str]:
+    """Run the hand-over's commit check at ``sha`` for a dispatch with ``tag``, as dist plans it."""
+    _ = git(repo, "checkout", "-q", "--detach", sha)
+    step = next(s for s in VERIFIED_JOBS["archives"]["steps"] if s.get("name") == BUMP_STEP)
+    # A dry run plans the version in Cargo.toml, so its plan still names a tag.
+    announced = "v3.0.0" if tag == "dry-run" else tag
+    context = {
+        "inputs.plan": json.dumps({"announcement_tag": announced}),
+        "github.event.inputs.tag": tag,
+    }
+    env = {key: render(value, context) for key, value in step["env"].items()}
+    return subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        cwd=repo,
+        env={"PATH": os.environ["PATH"], **GIT_ENV, **env},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_the_run_releases_the_merge_that_moved_the_version(history):
+    repo, commits = history
+    done = bump_check(repo, commits["bump"], "v3.0.0")
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+def test_a_later_merge_of_the_same_version_is_never_released(history):
+    """A merge after the release PR's, dispatched or rerun on main, holds the same version and
+    may have its own queue build; the hand-over refuses it, so host, the tap pull request, the
+    tag, the release and the relabel never run for it."""
+    repo, commits = history
+    done = bump_check(repo, commits["later"], "v3.0.0")
+    assert done.returncode != 0
+    assert commits["later"] in done.stdout
+    assert_blocks(VERIFIED, PUBLISHES)
+
+
+def test_a_tag_the_merge_did_not_move_to_is_refused(history):
+    repo, commits = history
+    assert bump_check(repo, commits["bump"], "v3.0.1").returncode != 0
+
+
+def test_a_dry_run_hands_over_any_commit(history):
+    repo, commits = history
+    done = bump_check(repo, commits["later"], "dry-run")
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+def test_the_hand_over_checks_out_the_parent_commit_too():
+    """Structural: the check reads the version at the parent, which a depth-1 checkout lacks."""
+    checkout = VERIFIED_JOBS["archives"]["steps"][0]
+    assert checkout["uses"].startswith("actions/checkout@")
+    assert checkout["with"]["fetch-depth"] == "2"
+    names = [s.get("name") for s in VERIFIED_JOBS["archives"]["steps"]]
+    assert names.index(BUMP_STEP) < names.index("Attest build provenance")
+
+
+# --- Every pull request runs `dist plan`, and ci-gate fails with it ---------------------
+
+TEST_JOBS: dict[str, Any] = load("test.yml")["jobs"]
+DIST_PLAN_STEP = "release-workflow: dist plan"
+STATUS_FUNCTION = re.compile(r"\b(?:always|cancelled|success|failure)\(\)")
+
+
+DIST_STEPS = ("release-workflow: install dist", DIST_PLAN_STEP)
+
+
+def dist_steps_on_an_unrelated_pr(fail: frozenset[str] = frozenset()) -> tuple[str, set[str]]:
+    """Run the conditions of the `dist` steps of `fast-checks` for a pull request that no path
+    class matched, after the checkout and the setup steps succeeded.
+
+    Every `needs.changes.outputs` key reads as null, as for a change to an unrelated file. A
+    step named in ``fail`` fails, and the job's status follows it.
+    """
+    context: dict[str, object] = {
+        "github.event_name": "pull_request",
+        **{f"steps.{id_}.outcome": "success" for id_ in ("checkout", "rust", "uv")},
+    }
+    by_name = {s.get("name"): s for s in TEST_JOBS["fast-checks"]["steps"]}
+    status, ran = "success", set()
+    for name in DIST_STEPS:
+        step = by_name[name]
+        condition = str(step.get("if", "success()")).strip()
+        if not STATUS_FUNCTION.search(condition):
+            bare = condition.removeprefix("${{").removesuffix("}}")
+            condition = f"success() && ({bare})"
+        outcome = "skipped"
+        if evaluate(condition, context, status=status):
+            ran.add(name)
+            outcome = "failure" if name in fail else "success"
+            if outcome == "failure" and step.get("continue-on-error", "false") != "true":
+                status = "failure"
+        if "id" in step:
+            context[f"steps.{step['id']}.outcome"] = outcome
+    return status, ran
+
+
+def test_every_pull_request_runs_dist_plan():
+    """The owner's rule: `dist plan` checks dist's config on every pull request, not only on
+    a change to the release workflow."""
+    status, ran = dist_steps_on_an_unrelated_pr()
+    assert status == "success"
+    assert set(DIST_STEPS) <= ran
+    step = next(s for s in TEST_JOBS["fast-checks"]["steps"] if s.get("name") == DIST_PLAN_STEP)
+    assert step["run"].split()[:2] == ["dist", "plan"]
+
+
+def test_a_failed_dist_plan_fails_the_ci_gate_verdict():
+    """`fast-checks` is in every plan, so ci-gate / verdict requires it to succeed."""
+    status, _ = dist_steps_on_an_unrelated_pr(frozenset({DIST_PLAN_STEP}))
+    assert status == "failure"
+    assert "fast-checks" in TEST_JOBS["ci-gate"]["needs"]
+    plan, printed = run_plan({"EVENT_NAME": "pull_request", **WHOLE})
+    assert plan is not None, printed
+    assert plan["fast-checks"] is True

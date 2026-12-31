@@ -48,6 +48,39 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
+
+      # release-please.yml dispatches this run on main, and the run releases main's head when it
+      # starts, so a later merge that landed first, or a dispatch by hand, would release another
+      # commit. That commit holds the same version and may have its own queue build. Release only
+      # the commit whose own change moved the root package to the tag's version, the commit the
+      # dispatcher saw. A dry run releases nothing; dist plans it without the tag input.
+      - name: Require the commit that moved the version to the tag
+        env:
+          PLAN: ${{ inputs.plan }}
+          DISPATCHED_TAG: ${{ github.event.inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ "$DISPATCHED_TAG" = dry-run ]; then
+            echo "a dry run releases nothing; any commit may hand over its archives"
+            exit 0
+          fi
+          tag="$(jq -r '.announcement_tag' <<<"$PLAN")"
+          commit="$(git rev-parse HEAD)"
+          git rev-parse -q --verify 'HEAD^' >/dev/null || {
+            echo "::error::the parent of $commit is not in the checkout"
+            exit 1
+          }
+          version() { git show "$1:.release-please-manifest.json" | jq -r '.["."] // ""'; }
+          new="$(version HEAD)"
+          old="$(version HEAD^)"
+          if [ "v$new" != "$tag" ] || [ "$new" = "$old" ]; then
+            echo "::error::$commit did not move the root version to ${tag#v}" \
+              "(its parent holds ${old:-none}, it holds ${new:-none});" \
+              "dispatch release.yml while the release PR's merge is the head of main"
+            exit 1
+          fi
+          echo "$commit moved the root version from $old to $new"
 
       - name: Download the verified build
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

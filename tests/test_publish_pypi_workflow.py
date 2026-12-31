@@ -52,8 +52,7 @@ def test_each_job_asks_for_the_least_it_needs():
         "verified": {"actions": "read"},
         "dist-check": {"contents": "read"},
         "sign": {"contents": "read"},
-        "sign-stable": {"contents": "read"},
-        "stable-signatures": {"contents": "read"},
+        "release-signatures": {"contents": "read"},
         "provenance": {"contents": "read", "actions": "read"},
         "publish": {"contents": "read", "id-token": "write"},
         "prerelease": {
@@ -96,13 +95,13 @@ def publish_runs(tag: str, results: dict[str, str]) -> bool:
 
 
 def test_with_every_candidate_prerequisite_green_the_upload_starts():
-    assert publish_runs(CANDIDATE_TAG, {"sign-stable": "skipped", "provenance": "skipped"})
+    assert publish_runs(CANDIDATE_TAG, {"release-signatures": "skipped", "provenance": "skipped"})
 
 
 @pytest.mark.parametrize("job", sorted(VERIFIED))
 @pytest.mark.parametrize("result", ["failure", "skipped", "cancelled"])
 def test_an_upload_needs_the_verified_build_and_its_check_to_succeed(job, result):
-    skipped = {"sign-stable": "skipped", "provenance": "skipped"}
+    skipped = {"release-signatures": "skipped", "provenance": "skipped"}
     assert not publish_runs(CANDIDATE_TAG, {**skipped, job: result})
     stable = {"sign": "skipped"}
     assert publish_runs("v3.0.0", stable)
@@ -526,9 +525,9 @@ def test_an_already_published_release_is_not_touched(tmp_path):
 
 def test_the_signing_secret_is_in_the_candidate_signing_step_env_only():
     text = WORKFLOW.read_text(encoding="utf-8")
-    # One read per signing job: `sign` for candidates, `sign-stable` for stable wheels.
-    assert text.count("secrets.MINISIGN_SECRET_KEY") == 2
-    for job in ("sign", "sign-stable"):
+    # Only the candidate signer reads it: release-sign.yml signs the stable wheels.
+    assert text.count("secrets.MINISIGN_SECRET_KEY") == 1
+    for job in ("sign",):
         holders = [
             s["name"] for s in JOBS[job]["steps"] if "MINISIGN_SECRET_KEY" in str(s)
         ]

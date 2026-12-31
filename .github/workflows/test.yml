@@ -963,18 +963,21 @@ jobs:
           steps.ts-generator.outcome == 'success' }}
         run: python3 scripts/generated.py
 
-      # release.yml is `dist generate` output, committed unedited. `dist generate --check` fails
-      # on a hand edit and on a config change that was not regenerated. The installer checks
-      # dist's sha256; the job holds contents: read and no secret.
+      # release.yml is `dist generate` output, committed unedited. `dist plan` runs on every pull
+      # request, queue entry and dispatch, whatever the change touched: it fails on a dist config
+      # that a later release could not plan (the owner's rule), and ci-gate requires this job. The
+      # installer checks dist's sha256; the job holds contents: read and no secret.
       - name: "release-workflow: install dist"
         id: dist
-        if: >-
-          ${{ !cancelled() && (
-          needs.changes.outputs.force_all == 'true' || needs.changes.outputs['release-workflow'] == 'true') &&
-          steps.checkout.outcome == 'success' && steps.rust.outcome == 'success' &&
-          steps.uv.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.rust.outcome == 'success' }}
         run: bash scripts/install_cargo_dist.sh
 
+      - name: "release-workflow: dist plan"
+        if: ${{ !cancelled() && steps.dist.outcome == 'success' }}
+        run: dist plan
+
+      # `dist generate --check` fails on a hand edit of release.yml and on a config change that
+      # was not regenerated.
       - name: "release-workflow: regenerate and compare"
         if: >-
           ${{ !cancelled() && (
