@@ -58,9 +58,6 @@ struct Fixture {
     git_launcher: Option<PathBuf>,
     /// Applied to the store of `add`.
     add_store: Option<AddStore>,
-    /// Run without checking the trust store's pins again before a publication, for a test
-    /// whose [`Remote::policy`] has no trust store behind it.
-    without_live_pins: bool,
 }
 
 /// What a test applies to the store of `add`.
@@ -116,7 +113,6 @@ impl Fixture {
             git_from: None,
             git_launcher: None,
             add_store: None,
-            without_live_pins: false,
         };
         fs::create_dir_all(fixture.project()).unwrap();
         fixture
@@ -150,13 +146,6 @@ impl Fixture {
     /// The fixture with `key` as the plugins key that the default index verifies against.
     fn with_index_key(mut self, key: IndexKey) -> Self {
         self.index_key = Some(key);
-        self
-    }
-
-    /// The fixture whose runs publish what [`Remote::policy`] verified without checking the
-    /// trust store's pins again.
-    fn without_live_pins(mut self) -> Self {
-        self.without_live_pins = true;
         self
     }
 
@@ -300,9 +289,6 @@ impl Fixture {
         }
         if let Some(hook) = &self.add_store {
             runner = runner.with_add_store_for_tests(Arc::clone(hook));
-        }
-        if self.without_live_pins {
-            runner = runner.without_live_pins_for_tests();
         }
         runner = match config {
             Config::Missing => runner,
@@ -2547,17 +2533,24 @@ fn an_add_whose_lock_write_fails_leaves_no_floor_and_a_later_add_from_another_or
 #[cfg(unix)]
 #[test]
 fn an_add_whose_floor_cleanup_fails_after_the_lock_write_keeps_the_config_and_the_lock() {
-    let f = Fixture::new().without_live_pins();
+    let f = Fixture::new();
     f.write_config(CONFIG);
     let p = style(DATA_TYPE, "2.0.0");
     let server = style_registry(TAGS, "2.0.0", &p);
     let source = format!("oci://{}/acme/style", server.registry());
     let client = client();
+    let state = f.base.path().join("state");
+    // The sync at the end publishes what the pin verified, so the pin is in the trust store.
     let remote = Remote {
         client: Some(&client),
-        policy: pinned(&server.registry(), &Key::primary()),
+        policy: common::pinned_in_store(
+            &state,
+            &[(
+                PinScope::new(&server.registry(), "acme"),
+                Key::primary().public(),
+            )],
+        ),
     };
-    let state = f.base.path().join("state");
     let frozen = state.clone();
     let hooks = ProvenanceHooks {
         clearing: Some(std::sync::Arc::new(move || set_mode(&frozen, 0o500))),
@@ -2669,6 +2662,47 @@ impl Rebuilt {
 
     fn rebuild(&self, entries: Vec<IndexEntry>) {
         *self.body.lock().unwrap() = Index::new(entries).unwrap().to_json().into_bytes();
+    }
+}
+
+/// The publisher key that an index lists is a display claim, and verification never reads it
+/// (threat-model.md, section 5.2): `add` locks and installs an artifact signed by the pinned key
+/// although the index lists another key, and refuses one signed by another key although the
+/// index lists the pinned key, with the config and the lock left as they were.
+#[rstest::rstest]
+#[case::listing_another_key(true)]
+#[case::listing_the_pinned_key(false)]
+fn the_key_that_an_index_lists_decides_nothing_at_add(#[case] signed_by_the_pin: bool) {
+    let (signer, listed) = if signed_by_the_pin {
+        (Key::primary(), Key::secondary())
+    } else {
+        (Key::secondary(), Key::primary())
+    };
+    let p = signed_plugin(&signer, "acme", "style");
+    let registry = style_registry(TAGS, "2.0.0", &p);
+    let source = format!("oci://{}/acme/style", registry.registry());
+    let mut entry = listing("acme", &source);
+    entry.publisher_key = publisher_key_of(&listed);
+    let server = index_server(vec![("acme", vec![entry])]);
+    let f = Fixture::new().with_indexes(vec![index_spec(&server, "acme")]);
+    f.write_config(CONFIG);
+    let client = client();
+    let remote = Remote {
+        client: Some(&client),
+        policy: pinned(&registry.registry(), &Key::primary()),
+    };
+
+    let ran = f.add_with(&["style"], &["first"], &Config::Own, &remote);
+
+    if signed_by_the_pin {
+        assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+        assert_eq!(ran.out, ADDED);
+        assert!(added_from(&f, &source), "{}", f.config());
+    } else {
+        let (code, message) = refusal(&ran);
+        assert_eq!(code, "signature-invalid", "{message}");
+        assert_eq!(f.config(), CONFIG);
+        assert!(!f.lock_path().exists(), "the refused add wrote a lock");
     }
 }
 

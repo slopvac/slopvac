@@ -2590,7 +2590,8 @@ fn only_an_absent_revocation_cache_reads_as_never_fetched(#[case] what: AtCacheP
             std::os::unix::fs::symlink(env.state.path().join("gone.json"), &cache).unwrap();
         }
         AtCachePath::Unreadable => {
-            fs::write(&cache, "{}").unwrap();
+            // A valid cache, so only the failed read can refuse it.
+            env.warm(env.list(ISSUED, EXPIRES, &[], &[]));
             fs::set_permissions(&cache, fs::Permissions::from_mode(0o000)).unwrap();
         }
         AtCachePath::Malformed => fs::write(&cache, "{not json").unwrap(),

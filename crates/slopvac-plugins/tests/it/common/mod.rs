@@ -62,6 +62,26 @@ impl slopvac_plugins::pyenv::ManifestReader for FixtureManifests {
 /// A manifest for a native code plugin whose tree has none on disk.
 pub const NATIVE_MANIFEST: &str = "schema_version = 3\nid = \"fake\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"code\"\n\n[plugin]\ncommand = \"plugin.py\"\nnetwork = false\nhooks = []\nfeatures = { required = [], optional = [] }\n";
 
+/// Pin each key of `pins` in the trust store in the state directory `state`, as `plugins pin`
+/// records it, and return the key policy that a run reads from that store. A run checks the
+/// store's pins again before it publishes, so a fixture's policy comes from the store.
+pub fn pinned_in_store(
+    state: &Path,
+    pins: &[(
+        slopvac_plugins::sign::PinScope,
+        slopvac_plugins::sign::PublicKey,
+    )],
+) -> slopvac_plugins::sign::KeyPolicy {
+    let store = slopvac_plugins::trust::TrustStore::open(state);
+    for (scope, key) in pins {
+        store.pin_key(scope, key, "2026-11-01T00:00:00Z").unwrap();
+    }
+    slopvac_plugins::sign::KeyPolicy {
+        pinned: store.pinned_map().unwrap(),
+        ..slopvac_plugins::sign::KeyPolicy::default()
+    }
+}
+
 /// The manifest bytes of the fixture tree at `root`: the file when it exists, a native manifest
 /// when it is absent, and a failed setup for any other error.
 pub fn manifest_of(root: &Path) -> Vec<u8> {

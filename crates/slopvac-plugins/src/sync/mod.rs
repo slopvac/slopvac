@@ -847,13 +847,28 @@ pub(crate) struct Prepared<'s, 'a, 'l> {
     notices: Vec<RevocationNotice>,
 }
 
+/// Where [`Prepared::publish`] is in the publication of one entry, for its caller's step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PublishStep {
+    /// The entry is about to be installed: nothing of it is published yet.
+    Installing,
+    /// The entry is installed and its Python environment built: its publication is complete.
+    Installed,
+}
+
 impl Prepared<'_, '_, '_> {
     /// The second part of [`Syncer::sync_noting`]: install each acquired entry, build its
-    /// Python environment, and report what changed.
+    /// Python environment, and report what changed. `step` runs for each entry right before its
+    /// install and right after its publication completes, so a caller can keep a record in step
+    /// with what is published, entry by entry.
     ///
     /// # Errors
-    /// The first [`SyncError`] of an install or an environment build.
-    pub(crate) fn publish(self) -> Result<SyncReport, SyncError> {
+    /// The first [`SyncError`] of an install or an environment build, or the first error of
+    /// `step`, which stops the publication there.
+    pub(crate) fn publish<E: From<SyncError>>(
+        self,
+        mut step: impl FnMut(&LockedPlugin, PublishStep) -> Result<(), E>,
+    ) -> Result<SyncReport, E> {
         let Self {
             syncer,
             store_lock,
@@ -870,6 +885,7 @@ impl Prepared<'_, '_, '_> {
             // read in place only when sync accepted it in place, so a swap after that cannot
             // change what the environment build verifies.
             let exec = exec_source_of(plugin.source.kind(), matches!(how, Acquired::InPlace(..)));
+            step(plugin, PublishStep::Installing)?;
             let (mut outcome, accepted) = syncer.install(&store_lock, plugin, how, &before)?;
             // The install went through the handles of the locked root: a store path that no
             // longer names it does not hold the tree, so the sync fails instead of reporting it.
@@ -878,12 +894,13 @@ impl Prepared<'_, '_, '_> {
                 Ok(key) => key,
                 Err(e) => {
                     syncer.withdraw(&store_lock, &outcome)?;
-                    return Err(e);
+                    return Err(e.into());
                 }
             };
             outcome.repaired = syncer.store.take_repaired(&plugin.id);
             // A modified tree too large to delete was moved aside; keep reporting it.
             outcome.quarantined = outcome.quarantined.or(aside);
+            step(plugin, PublishStep::Installed)?;
             report.plugins.push(outcome);
         }
         syncer.store.check_unmoved(&store_lock)?;
@@ -997,7 +1014,8 @@ impl<'a> Syncer<'a> {
         raised: &mut Vec<RevocationNotice>,
         fetched: Option<Fetched>,
     ) -> Result<SyncReport, SyncError> {
-        self.prepare(lock, raised, fetched)?.publish()
+        self.prepare(lock, raised, fetched)?
+            .publish(|_, _| Ok::<(), SyncError>(()))
     }
 
     /// The first part of [`Syncer::sync_noting`]: under the store lock, acquire every entry of

@@ -89,12 +89,9 @@ impl Fixture {
         let revocations = self.revocations();
         let c = Client::with_loopback_http_for_tests(Box::new(RefusedHelper("<external>/bin")));
         let dirs = Dirs::new(self.project(), self.cache(), self.state());
-        let mut runner = Runner::new(dirs, Network::Online(&c), &policy, &revocations, NOW)
+        let runner = Runner::new(dirs, Network::Online(&c), &policy, &revocations, NOW)
             .with_configured_plugins(setup.plugins)
             .with_core_version("3.0.0");
-        if setup.without_live_pins {
-            runner = runner.without_live_pins_for_tests();
-        }
         let words = std::iter::once("plugins").chain(args.iter().copied());
         let matches = command().try_get_matches_from(words).unwrap();
         let mut out = Vec::new();
@@ -119,12 +116,9 @@ impl Fixture {
         let revocations = self.revocations();
         let c = Client::with_loopback_http_for_tests(Box::new(helper));
         let dirs = Dirs::new(self.project(), self.cache(), self.state());
-        let mut runner = Runner::new(dirs, Network::Online(&c), &policy, &revocations, NOW)
+        let runner = Runner::new(dirs, Network::Online(&c), &policy, &revocations, NOW)
             .with_configured_plugins(setup.plugins)
             .with_core_version("3.0.0");
-        if setup.without_live_pins {
-            runner = runner.without_live_pins_for_tests();
-        }
         let words = std::iter::once("plugins").chain(args.iter().copied());
         let matches = command().try_get_matches_from(words).unwrap();
         let mut out = Vec::new();
@@ -269,9 +263,6 @@ impl Fixture {
             runner = runner.with_index_cache_unavailable(detail);
         }
         runner = runner.with_locked(setup.locked);
-        if setup.without_live_pins {
-            runner = runner.without_live_pins_for_tests();
-        }
         if let Some(api) = setup.host_api {
             runner = runner.with_host_api(api);
         }
@@ -307,7 +298,6 @@ struct Setup<'a> {
     provenance_hooks: Option<slopvac_plugins::provenance::ProvenanceHooks>,
     index_cache_unavailable: Option<&'static str>,
     status_observer: Option<StatusObserver>,
-    without_live_pins: bool,
 }
 
 /// What `status` calls with each tree right after it inspected it.
@@ -371,13 +361,6 @@ impl<'a> Setup<'a> {
 
     fn policy(mut self, policy: KeyPolicy) -> Self {
         self.policy = Some(policy);
-        self
-    }
-
-    /// Publish what `policy` verified without checking the trust store's pins again, for a
-    /// test whose `policy` has no trust store behind it.
-    fn without_live_pins(mut self) -> Self {
-        self.without_live_pins = true;
         self
     }
 
@@ -2469,11 +2452,12 @@ fn style_130() -> (signed_fixture::Key, signed_fixture::Published) {
     (key, p)
 }
 
-fn pinned(registry: &str, key: &signed_fixture::Key) -> KeyPolicy {
-    KeyPolicy {
-        pinned: BTreeMap::from([(PinScope::new(registry, "acme"), vec![key.public()])]),
-        ..KeyPolicy::default()
-    }
+/// The policy that pins `key` for `acme` on `registry`, from the fixture's trust store.
+fn pinned(f: &Fixture, registry: &str, key: &signed_fixture::Key) -> KeyPolicy {
+    common::pinned_in_store(
+        &f.state(),
+        &[(PinScope::new(registry, "acme"), key.public())],
+    )
 }
 
 #[test]
@@ -2488,13 +2472,10 @@ fn update_names_the_extension_api_and_requires_changes_of_the_new_version() {
         &server.registry(),
         OTHER_HASH,
     )]);
-    let policy = pinned(&server.registry(), &key);
+    let policy = pinned(&f, &server.registry(), &key);
 
     let ran = f.run(&["update"], true, |s| {
-        s.range("style", "^1.2")
-            .policy(policy)
-            .without_live_pins()
-            .host_api(2)
+        s.range("style", "^1.2").policy(policy).host_api(2)
     });
 
     assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
@@ -2544,10 +2525,10 @@ fn update_requires(locked: &[&str], requires: &[&str]) -> (u8, String, String) {
         &format!("slopvac_api = 1\nrequires = [{}]\n", ids.join(", ")),
     );
     f.write_lock(&[entry]);
-    let policy = pinned(&server.registry(), &key);
+    let policy = pinned(&f, &server.registry(), &key);
 
     let ran = f.run(&["update"], true, |s| {
-        s.range("style", "^1.2").policy(policy).without_live_pins()
+        s.range("style", "^1.2").policy(policy)
     });
 
     let lock = fs::read_to_string(f.project().join(".slopvac/plugins.lock")).unwrap();
@@ -2612,7 +2593,7 @@ fn outdated_leaves_the_plugin_store_unchanged() {
         &server.registry(),
         OTHER_HASH,
     )]);
-    let policy = pinned(&server.registry(), &key);
+    let policy = pinned(&f, &server.registry(), &key);
     assert!(!f.cache().exists());
 
     let ran = f.run(&["outdated"], true, |s| {
@@ -4092,8 +4073,9 @@ mod native_archive {
         }
     }
 
-    /// The lock text and the key policy for `artifact`, served by `server`.
-    fn signed_style(a: &Artifact, server: &Server) -> (String, KeyPolicy) {
+    /// The lock text for `artifact`, served by `server`, and the key policy that pins its key in
+    /// the fixture's trust store.
+    fn signed_style(f: &Fixture, a: &Artifact, server: &Server) -> (String, KeyPolicy) {
         let entry = format!(
             "\n[[plugins]]\nid = \"style\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
              source = \"oci://{}/acme/style:1.0.0\"\ndigest = \"{}\"\n\n\
@@ -4102,13 +4084,10 @@ mod native_archive {
             a.digest,
             a.key_id
         );
-        let policy = KeyPolicy {
-            pinned: BTreeMap::from([(
-                PinScope::new(&server.registry(), "acme"),
-                vec![a.public.clone()],
-            )]),
-            ..KeyPolicy::default()
-        };
+        let policy = common::pinned_in_store(
+            &f.state(),
+            &[(PinScope::new(&server.registry(), "acme"), a.public.clone())],
+        );
         (entry, policy)
     }
 
@@ -4120,11 +4099,11 @@ mod native_archive {
         let big = vec![b'#'; (1 << 20) + 1];
         let a = artifact_of(&[("slopvac-plugin.toml", &big), ("plugin", b"#!/bin/sh\n")]);
         let server = serve(&a);
-        let (entry, policy) = signed_style(&a, &server);
+        let (entry, policy) = signed_style(&f, &a, &server);
         f.write_lock(&[entry]);
 
         let err = f
-            .run(&["sync"], true, |s| s.policy(policy).without_live_pins())
+            .run(&["sync"], true, |s| s.policy(policy))
             .result
             .unwrap_err();
 
@@ -4154,11 +4133,9 @@ mod native_archive {
             ("plugin", b"#!/bin/sh\n"),
         ]);
         let server = serve(&a);
-        let (entry, policy) = signed_style(&a, &server);
+        let (entry, policy) = signed_style(&f, &a, &server);
         f.write_lock(&[entry]);
-        let synced = f.run(&["sync"], true, |s| {
-            s.policy(policy.clone()).without_live_pins()
-        });
+        let synced = f.run(&["sync"], true, |s| s.policy(policy.clone()));
         assert_eq!(synced.result.unwrap(), 0, "{}", synced.out);
         let tree = fs::read_dir(f.cache().join("trees"))
             .unwrap()
@@ -4191,15 +4168,12 @@ mod native_archive {
             a.digest,
             a.key_id
         )]);
-        let policy = KeyPolicy {
-            pinned: BTreeMap::from([(
-                PinScope::new(&server.registry(), "acme"),
-                vec![a.public.clone()],
-            )]),
-            ..KeyPolicy::default()
-        };
+        let policy = common::pinned_in_store(
+            &f.state(),
+            &[(PinScope::new(&server.registry(), "acme"), a.public.clone())],
+        );
         // The archive's own manifest names `plugin` as its native command.
-        let ran = f.run(&["sync"], true, |s| s.policy(policy).without_live_pins());
+        let ran = f.run(&["sync"], true, |s| s.policy(policy));
         assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
         assert!(
             ran.out.starts_with("style 1.0.0: installed\n"),
@@ -4226,10 +4200,10 @@ mod native_archive {
         let f = Fixture::new();
         let a = artifact();
         let server = Server::start(oci_server::with_auth("reg", None, handler(&a)));
-        let (entry, policy) = signed_style(&a, &server);
+        let (entry, policy) = signed_style(&f, &a, &server);
         f.write_lock(&[entry]);
 
-        let ran = f.run_refused_json(&["sync"], |s| s.policy(policy).without_live_pins());
+        let ran = f.run_refused_json(&["sync"], |s| s.policy(policy));
 
         assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
         assert!(!ran.out.contains("notice["), "{}", ran.out);
@@ -4266,10 +4240,10 @@ mod native_archive {
         let big = vec![b'#'; (1 << 20) + 1];
         let a = artifact_of(&[("slopvac-plugin.toml", &big), ("plugin", b"#!/bin/sh\n")]);
         let server = Server::start(oci_server::with_auth("reg", None, handler(&a)));
-        let (entry, policy) = signed_style(&a, &server);
+        let (entry, policy) = signed_style(&f, &a, &server);
         f.write_lock(&[entry]);
 
-        let ran = f.run_refused_json(&["sync"], |s| s.policy(policy).without_live_pins());
+        let ran = f.run_refused_json(&["sync"], |s| s.policy(policy));
 
         let err = ran.result.unwrap_err();
         assert_eq!((err.code(), err.exit_code()), ("sync-failed", 2));
@@ -4598,16 +4572,13 @@ mod conformance {
             old.digest,
             old.key_id
         )]);
-        let policy = KeyPolicy {
-            pinned: BTreeMap::from([(
-                PinScope::new(&server.registry(), "acme"),
-                vec![key.public()],
-            )]),
-            ..KeyPolicy::default()
-        };
+        let policy = common::pinned_in_store(
+            &f.state(),
+            &[(PinScope::new(&server.registry(), "acme"), key.public())],
+        );
 
         let ran = f.run(&["update"], true, |s| {
-            s.range("style", "^1.0").policy(policy).without_live_pins()
+            s.range("style", "^1.0").policy(policy)
         });
 
         assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);

@@ -657,13 +657,15 @@ pub fn data_state(
     ))
 }
 
-impl TrustStore {
+impl HeldPins {
     /// Record trust in the data plugin `name`, version `version`, from `source`, under the store
-    /// hash of `key` ([`DataKey::store_hash`]). Only `slopvac plugins trust` calls this. A data
-    /// plugin declares no hook, no network use and no feature.
+    /// hash of `key` ([`DataKey::store_hash`]), under the lock that this guard holds. So the
+    /// pins that the caller checked the plugin's signature against are the store's pins when
+    /// the record is written. Only `slopvac plugins trust` calls this. A data plugin declares no
+    /// hook, no network use and no feature.
     ///
     /// # Errors
-    /// Lock, read or write failures, and the errors of [`DataKey::store_hash`].
+    /// Read or write failures, and the errors of [`DataKey::store_hash`].
     pub fn record_data(
         &self,
         name: &str,
@@ -673,7 +675,7 @@ impl TrustStore {
         now: &str,
     ) -> Result<TrustRecord, TrustError> {
         let hash = key.store_hash(name)?;
-        self.record_with_key(|key| {
+        self.store.record_with_key_held(&self.lock, |key| {
             Ok(TrustRecord {
                 hash: hash.to_string(),
                 name: name.to_owned(),
@@ -1102,7 +1104,8 @@ pub fn parse_store(raw: &[u8], path: &Path) -> Result<TrustSnapshot, TrustError>
 /// ([`TrustStore::hold_pins`]).
 #[derive(Debug)]
 pub struct HeldPins {
-    _lock: File,
+    store: TrustStore,
+    lock: File,
     pinned: BTreeMap<PinScope, Vec<PublicKey>>,
 }
 
@@ -1521,8 +1524,9 @@ impl TrustStore {
     }
 
     /// Take the store's lock and read every pin under it, for a command that publishes what an
-    /// earlier snapshot of the pins verified. A `pin` or `rotate` waits until the guard drops,
-    /// so the pins it holds stay the store's pins until then.
+    /// earlier snapshot of the pins verified, or that checks a signature against the pins and
+    /// records trust under the same lock ([`HeldPins::record_data`]). A `pin` or `rotate` waits
+    /// until the guard drops, so the pins it holds stay the store's pins until then.
     ///
     /// # Errors
     /// As [`Self::pinned_map`], and [`TrustError::Io`] when the lock cannot be taken.
@@ -1530,7 +1534,8 @@ impl TrustStore {
         let lock = self.lock()?;
         let pinned = self.pinned_map()?;
         Ok(HeldPins {
-            _lock: lock,
+            store: self.clone(),
+            lock,
             pinned,
         })
     }

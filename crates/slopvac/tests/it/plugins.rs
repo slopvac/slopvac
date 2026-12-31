@@ -3403,10 +3403,14 @@ mod conformance {
         assert_eq!(stderr_code(&out), "plugins-store-failed");
         assert_eq!(fs::read_to_string(&file).unwrap(), before);
         let trees = plugin_store(&sandbox).join("trees");
-        assert!(
-            fs::read_dir(&trees).map_or(true, |mut d| d.next().is_none()),
-            "sync installed a tree under the damaged pin"
-        );
+        // Only an absent directory or an empty one holds no tree; any other failure to read it
+        // fails the test.
+        let installed = match fs::read_dir(&trees) {
+            Ok(dir) => dir.count(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,
+            Err(e) => panic!("the tree directory cannot be read: {e}"),
+        };
+        assert_eq!(installed, 0, "sync installed a tree under the damaged pin");
     }
 
     /// Replace the pin of `old` for `acme` on [`SIGNED_REGISTRY`] with `new`, by the rotation that

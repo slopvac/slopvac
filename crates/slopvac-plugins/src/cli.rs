@@ -39,9 +39,9 @@ use crate::pyenv::{EnvStore, ManifestReader};
 use crate::revoke::{RevocationError, RevocationNotice, Revocations};
 use crate::sign::{DEFAULT_REGISTRY, KeyPolicy, PinScope};
 use crate::sync::{
-    Change, InspectedDir, Network, PluginState, PluginStatus, PythonBuild, PythonState, Store,
-    SyncError, SyncReport, Syncer, coded_update_notices, plugin_notices, status, status_each,
-    status_with_python,
+    Change, InspectedDir, Network, PluginState, PluginStatus, PublishStep, PythonBuild,
+    PythonState, Store, SyncError, SyncReport, Syncer, coded_update_notices, plugin_notices,
+    status, status_each, status_with_python,
 };
 use crate::trust::{
     DataKey, NamedFile, RotationFiles, TrustEnv, TrustError, TrustGate, TrustState, TrustStore,
@@ -348,9 +348,6 @@ pub struct Runner<'a> {
     python: Option<PythonBuild<'a>>,
     envs: Option<(&'a EnvStore, &'a dyn ManifestReader)>,
     locked: bool,
-    /// Whether `sync` and `update` check the pins again, under the trust store's lock, before
-    /// they publish what the snapshot in `policy` verified. On unless a test turns it off.
-    live_pins: bool,
     indexes: Vec<IndexSpec>,
     /// The index cache, or why the binary could not resolve its directory.
     index_cache: Option<Result<IndexCache, String>>,
@@ -414,7 +411,6 @@ impl<'a> Runner<'a> {
             python: None,
             envs: None,
             locked: false,
-            live_pins: true,
             indexes: vec![IndexSpec::default_index()],
             index_cache: None,
             project_config: None,
@@ -567,17 +563,6 @@ impl<'a> Runner<'a> {
         self
     }
 
-    /// Test seam: `sync` and `update` publish what the snapshot in `policy` verified without
-    /// checking the trust store's pins again, for a test that hands the runner a policy with no
-    /// trust store behind it. Every other runner checks them. Not part of the supported API.
-    #[doc(hidden)]
-    #[must_use]
-    #[cfg(feature = "test-support")]
-    pub fn without_live_pins_for_tests(mut self) -> Self {
-        self.live_pins = false;
-        self
-    }
-
     /// Test seam: `update` takes `api` as the highest extension API this build implements
     /// ([`Updater::with_host_api`]). Not part of the supported API.
     #[doc(hidden)]
@@ -677,7 +662,8 @@ impl<'a> Runner<'a> {
     /// `plugins` against the snapshot in `policy` is still the key pinned for its pair. `policy`
     /// is a snapshot taken when the run started; the guard keeps a `pin` or `rotate` waiting
     /// until the caller has published, so a rotation that returned before this check takes
-    /// effect at once. `None` when a test turned the check off.
+    /// effect at once. Only a pin can change under the run, so `None`, with no lock taken, when
+    /// no entry of `plugins` was verified by a pinned key: the compiled first-party key cannot.
     ///
     /// # Errors
     /// `signature-invalid` for an entry whose key is no longer pinned for its pair, and
@@ -686,10 +672,22 @@ impl<'a> Runner<'a> {
         &self,
         plugins: impl IntoIterator<Item = &'p LockedPlugin>,
     ) -> Result<Option<crate::trust::HeldPins>, RunError> {
-        if !self.live_pins {
+        let root = &self.dirs.project_root;
+        let refused = |e: &SyncError| RunError::Failed {
+            source: cause::sync(root, e),
+        };
+        let mut verified_by_a_pin = Vec::new();
+        for plugin in plugins {
+            if let Some(then) =
+                crate::sync::pinned_signer(plugin, self.policy).map_err(|e| refused(&e))?
+                && !self.policy.is_first_party(&namespace_of(plugin))
+            {
+                verified_by_a_pin.push((plugin, then));
+            }
+        }
+        if verified_by_a_pin.is_empty() {
             return Ok(None);
         }
-        let root = &self.dirs.project_root;
         let held = self
             .trust_store()
             .hold_pins()
@@ -698,15 +696,7 @@ impl<'a> Runner<'a> {
             pinned: held.pinned().clone(),
             ..self.policy.clone()
         };
-        for plugin in plugins {
-            let refused = |e: &SyncError| RunError::Failed {
-                source: cause::sync(root, e),
-            };
-            let Some(then) =
-                crate::sync::pinned_signer(plugin, self.policy).map_err(|e| refused(&e))?
-            else {
-                continue;
-            };
+        for (plugin, then) in verified_by_a_pin {
             let now = crate::sync::pinned_signer(plugin, &live).map_err(|e| refused(&e))?;
             // A key id is a claim that any key can make, so the key itself must be the same.
             if now.map(crate::sign::PublicKey::fingerprint) != Some(then.fingerprint()) {
@@ -1729,6 +1719,19 @@ fn sync_provenance_failed(e: &ProvenanceError) -> RunError {
             detail: line(&e.at_sync()),
         },
         _ => provenance_failed(e),
+    }
+}
+
+/// Why the publication of a `plugins sync` stopped: an install, or a floor that could not be
+/// recorded.
+enum SyncPublish {
+    Sync(SyncError),
+    Floor(ProvenanceError),
+}
+
+impl From<SyncError> for SyncPublish {
+    fn from(e: SyncError) -> Self {
+        Self::Sync(e)
     }
 }
 
@@ -3164,13 +3167,24 @@ fn run_sync(
         sink.revocation_notices_of_a_failure(&raised);
     })?;
     // The preparation verified the signature of every OCI entry, so each one sets its floor.
-    // The floors are recorded before any tree is published, so no install is visible without
-    // the floor that its verified entry sets (threat model K15).
-    if let Err(e) = held.record(root, lock.plugins(), allow_downgrade, false) {
-        sink.revocation_notices_of_a_failure(&raised);
-        return Err(sync_provenance_failed(&e));
-    }
-    let report = prepared.publish().map_err(|e| failed(sink, &raised, &e))?;
+    // Entry by entry, an id with no floor gets it before its tree is installed, so no install
+    // is visible without a floor (threat model K15). The floor that an id has moves only once
+    // its new entry is installed: until then the previous floor refuses a moved entry at load,
+    // and a sync that fails or stops first leaves the floor as it was.
+    let published = prepared.publish(|plugin, step| {
+        match step {
+            PublishStep::Installing => held.establish(root, plugin),
+            PublishStep::Installed => held.record(root, [plugin], allow_downgrade, false),
+        }
+        .map_err(SyncPublish::Floor)
+    });
+    let report = published.map_err(|e| match e {
+        SyncPublish::Sync(e) => failed(sink, &raised, &e),
+        SyncPublish::Floor(e) => {
+            sink.revocation_notices_of_a_failure(&raised);
+            sync_provenance_failed(&e)
+        }
+    })?;
     drop(pins);
     drop(held);
     let result = say_sync(sink, &report)?;
@@ -3634,9 +3648,6 @@ fn run_trust_data(
     if revoked(&plugin, &current.list, tree.opened.is_some()) {
         return Err(RunError::Revoked { id: line(id) });
     }
-    // The signature is checked as a load checks it, from the cached files and the pins as they
-    // are now, so an entry that no pinned key verifies gets no approval (threat model E8).
-    verify_data_signature(runner, &plugin)?;
     // A project directory read in place pins no content, so what the store would record is a
     // location whatever the tree holds: the tree is checked as a load checks it first, so no
     // trust is recorded for a manifest the load refuses (cli.md, `plugins trust`).
@@ -3649,9 +3660,19 @@ fn run_trust_data(
             .check_data(&plugin, &tree)
             .map_err(|e| load_refusal(id, e))?;
     }
-    let (kind, source) = provenance(&runner.dirs.project_root, &plugin);
-    let record = runner
+    // The signature is checked as a load checks it, from the cached files and the pins as they
+    // are now, so an entry that no pinned key verifies gets no approval (threat model E8). The
+    // store's lock is held from that check to the record, so a rotation that returns in
+    // between cannot leave an approval that its new pin does not verify. A directory read in
+    // place, the only tree checked above, has no signature, so the order of the two checks
+    // decides no refusal.
+    let pins = runner
         .trust_store()
+        .hold_pins()
+        .map_err(|e| store_failed(&runner.dirs.project_root, &e))?;
+    verify_data_signature(runner, &plugin, &pins)?;
+    let (kind, source) = provenance(&runner.dirs.project_root, &plugin);
+    let record = pins
         .record_data(
             plugin.id.as_str(),
             &plugin.version.to_string(),
@@ -3660,6 +3681,7 @@ fn run_trust_data(
             &runner.now,
         )
         .map_err(|e| store_failed(&runner.dirs.project_root, &e))?;
+    drop(pins);
     drop(held);
     say(
         out,
@@ -3694,17 +3716,26 @@ fn run_trust_data(
 }
 
 /// Check the signature of the data plugin `plugin` as a load checks it
-/// ([`crate::sync::verified_signer`]): an OCI entry needs a signature that a key pinned for its
-/// pair, or the compiled key of the first-party namespace, verifies from the cached files. Any
-/// other source has no signature to check.
+/// ([`crate::sync::verified_signer`]), against the pins that `pins` read under the store's lock:
+/// an OCI entry needs a signature that a key pinned for its pair, or the compiled key of the
+/// first-party namespace, verifies from the cached files. Any other source has no signature to
+/// check.
 ///
 /// # Errors
 /// The load's signature refusal with its own code, such as `signature-invalid` or
 /// `sync-unsigned`. `plugins-trust-inputs` when a cached file is not what its name says, and
 /// the sync failure when the store cannot be read.
-fn verify_data_signature(runner: &Runner<'_>, plugin: &LockedPlugin) -> Result<(), RunError> {
+fn verify_data_signature(
+    runner: &Runner<'_>,
+    plugin: &LockedPlugin,
+    pins: &crate::trust::HeldPins,
+) -> Result<(), RunError> {
     let store = Store::new(&runner.dirs.data_dir);
-    match crate::sync::verified_signer(plugin, &store, runner.policy) {
+    let live = KeyPolicy {
+        pinned: pins.pinned().clone(),
+        ..runner.policy.clone()
+    };
+    match crate::sync::verified_signer(plugin, &store, &live) {
         Ok(_) => Ok(()),
         Err(
             e @ (SyncError::Unsigned { .. }

@@ -91,13 +91,10 @@ impl DriftedStyle {
             old.digest,
             old.key_id
         );
-        let policy = KeyPolicy {
-            pinned: BTreeMap::from([(
-                PinScope::new(&server.registry(), "acme"),
-                vec![key.public()],
-            )]),
-            ..KeyPolicy::default()
-        };
+        let policy = common::pinned_in_store(
+            &f.state(),
+            &[(PinScope::new(&server.registry(), "acme"), key.public())],
+        );
         f.write_lock(&[entry]);
         Self {
             _server: server,
@@ -124,7 +121,7 @@ impl DriftedStyle {
     fn update(&self, f: &Fixture, fault: bool) -> Ran {
         let policy = self.policy.clone();
         f.run(&["update"], true, move |s| {
-            let s = s.range("style", "^1.0").policy(policy).without_live_pins();
+            let s = s.range("style", "^1.0").policy(policy);
             if fault { s.lock_write_fault() } else { s }
         })
     }
@@ -280,9 +277,10 @@ const STORE_WITHOUT_FORMATS: &str = r#"{
 #[test]
 fn update_says_once_that_a_record_without_formats_cannot_show_format_changes() {
     let f = Fixture::new();
-    let style = DriftedStyle::with_new_format(&f);
+    // The store is written before the fixture pins its key into it.
     fs::create_dir_all(f.state()).unwrap();
     fs::write(f.state().join("trust.json"), STORE_WITHOUT_FORMATS).unwrap();
+    let style = DriftedStyle::with_new_format(&f);
     let records = TrustStore::open(f.state()).records().unwrap();
     assert_eq!(records[0].declaration.hook_formats, None);
 
