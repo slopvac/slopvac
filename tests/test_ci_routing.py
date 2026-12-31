@@ -336,7 +336,13 @@ def test_the_plan_names_every_gated_job():
 
 
 @pytest.mark.parametrize(
-    "path", ["examples/github-workflow-lint.yml", "examples/github-workflow-reviewdog.yml"]
+    "path",
+    [
+        "examples/github-workflow-fork-comment.yml",
+        "examples/github-workflow-fork-lint.yml",
+        "examples/github-workflow-lint.yml",
+        "examples/github-workflow-reviewdog.yml",
+    ],
 )
 def test_an_example_workflow_alone_selects_the_docs_site_build(path):
     assert "docs-site" in selected(classes_of([path]))

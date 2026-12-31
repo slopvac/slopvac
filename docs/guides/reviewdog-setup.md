@@ -25,7 +25,7 @@ In every setup, posting the findings does not decide the job result. The job fai
 When all pull requests come from the same repository, one workflow lints and posts the review:
 <!-- embed: file/workflow-reviewdog -->
 
-Both workflows on this page are templates: replace the SHA placeholder with the commit SHA of the `v3.0.0` tag, which `gh api repos/slopvac/slopvac/commits/v3.0.0 --jq .sha` prints. [github-action.md](../ci/github-action.md) gives the `git ls-remote` form. They set the `version` input to the CLI version to install. An empty `version` installs the latest stable release, and the action refuses one older than 3.0.
+Both workflows on this page are templates: replace each placeholder with what the command in its comments prints. Neither sets the `version` input, so the action installs the latest stable release and verifies its PyPI hashes. Set `version` to keep one release. The action refuses one older than 3.0.
 
 The gate lints only the changed prose files (`.md`, `.mdx`, `.markdown`, `.txt`, `.rst` and `.html`), because `changed-files-only: true` overrides `paths`. When none changed, the job passes with zero documents. Pin the action to a full commit SHA, so that a moved tag cannot change the code your workflow runs.
 
@@ -37,38 +37,7 @@ The action picks the reporter from the pull request, and the token it receives d
 
 A fork pull request needs two workflows, because the code that lints it must not hold a token that can write. The first workflow runs on `pull_request` with read-only permissions. It lints, turns off the action's own reporting, and uploads the findings as an artifact. It checks out and runs the code of the pull request, so it must hold no secret.
 
-```yaml
-# .github/workflows/slopvac.yml
-name: slopvac
-on: pull_request
-permissions:
-  contents: read
-jobs:
-  lint:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-      - uses: slopvac/slopvac@<full commit SHA of the v3.0.0 tag> # v3.0.0
-        with:
-          version: "3.0.0" # the CLI version to install
-          reporter: none
-          sarif: false
-          rdjsonl-file: findings/findings.rdjsonl
-      # A finding fails the action, so the steps below need !cancelled().
-      - if: ${{ !cancelled() }}
-        env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          mkdir -p findings
-          printf '%s\n' "$PR_NUMBER" > findings/pr-number
-          printf '%s\n' "$HEAD_SHA" > findings/head-sha
-      - if: ${{ !cancelled() && hashFiles('findings/findings.rdjsonl') != '' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: slopvac-findings
-          path: findings
-```
+<!-- embed: file/workflow-fork-lint -->
 
 The second workflow runs from the default branch with write access. It checks out only the default branch, never the pull request. Treat the artifact as input from an attacker: validate it, post it, and run nothing from it.
 

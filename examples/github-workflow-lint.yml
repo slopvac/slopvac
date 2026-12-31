@@ -1,7 +1,9 @@
 # Lint the files that a pull request changes. `paths` is ignored when
 # `changed-files-only` is true, so this workflow sets only the latter.
-# Template: replace <full commit SHA of the v3.0.0 tag> with the commit that
-# `gh api repos/slopvac/slopvac/commits/v3.0.0 --jq .sha` prints.
+# Template: replace each placeholder with what its command prints.
+#   <release tag>: gh release view -R slopvac/slopvac --json tagName -q .tagName
+#   <commit SHA of the release tag>: gh api repos/slopvac/slopvac/commits/<release tag> -q .sha
+#   <checkout tag>: gh release view -R actions/checkout --json tagName -q .tagName
 name: slopvac
 on: pull_request
 permissions:
@@ -10,12 +12,11 @@ jobs:
   slopvac:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@<checkout tag>
         with:
           fetch-depth: 0
-      - uses: slopvac/slopvac@<full commit SHA of the v3.0.0 tag> # v3.0.0
+      - uses: slopvac/slopvac@<commit SHA of the release tag> # <release tag>
         with:
-          version: "3.0.0"
           changed-files-only: true
           reporter: annotations
           sarif: false

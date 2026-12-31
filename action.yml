@@ -92,7 +92,8 @@ inputs:
     default: "true"
   version:
     description: >-
-      slopvac version to install, for example "3.0.0".
+      slopvac version to install, without a leading v. `gh release view -R slopvac/slopvac
+      --json tagName -q '.tagName[1:]'` prints the latest one.
       An empty value installs the latest stable release, pinned to its exact version
       and PyPI sha256 hashes (the log shows both). The Action refuses a slopvac
       older than 3.0.

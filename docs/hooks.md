@@ -8,7 +8,7 @@ Put `slopvac` on `PATH` before the first commit. Any install method works:
 
 ```sh
 brew install slopvac/tap/slopvac
-uv tool install slopvac==3.0.0
+uv tool install slopvac
 mise use pipx:slopvac
 ```
 
@@ -21,7 +21,7 @@ Linting `.rst` files also needs a trusted Python interpreter that can import doc
 ```yaml
 repos:
   - repo: https://github.com/slopvac/slopvac
-    rev: v3.0.0
+    rev: <release tag> # gh release view -R slopvac/slopvac --json tagName -q .tagName
     hooks:
       - id: slopvac
 ```
@@ -65,7 +65,9 @@ pre-commit:
 ## hk
 
 ```pkl
-amends "package://github.com/jdx/hk/releases/download/v2.12.0/hk@2.12.0#/Config.pkl"
+// <hk tag>: gh release view -R jdx/hk --json tagName -q .tagName
+// <hk version>: gh release view -R jdx/hk --json tagName -q '.tagName[1:]'
+amends "package://github.com/jdx/hk/releases/download/<hk tag>/hk@<hk version>#/Config.pkl"
 
 steps {
   ["slopvac"] {

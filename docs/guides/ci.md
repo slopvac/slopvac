@@ -9,11 +9,11 @@ Running slopvac in CI checks each pull request that the workflow runs on with th
 
 ## A minimal workflow
 
-The workflow below lints only the files that a pull request changes, and it reports the findings as annotations. It sets `changed-files-only` to true and does not set `paths`, because `paths` is ignored in that mode. That mode needs a pull request event, and it lints the changed `.md`, `.mdx`, `.markdown`, `.txt`, `.rst` and `.html` files. When none changed, the job passes with zero documents, so name other inputs in `paths` without that mode. The clone must hold the base commit, the head and their merge base, and `fetch-depth: 0` is the simple way to get them. Pin the action to a full commit SHA, with the version as a trailing comment, so that a moved tag cannot change the code your CI runs. The workflow is a template: replace the placeholder with the commit SHA of the `v3.0.0` tag, which `gh api repos/slopvac/slopvac/commits/v3.0.0 --jq .sha` prints.
+The workflow below lints only the files that a pull request changes, and it reports the findings as annotations. It sets `changed-files-only` to true and does not set `paths`, because `paths` is ignored in that mode. That mode needs a pull request event, and it lints the changed `.md`, `.mdx`, `.markdown`, `.txt`, `.rst` and `.html` files. When none changed, the job passes with zero documents, so name other inputs in `paths` without that mode. The clone must hold the base commit, the head and their merge base, and `fetch-depth: 0` is the simple way to get them. Pin the action to a full commit SHA, with the release tag as a trailing comment, so that a moved tag cannot change the code your CI runs. The workflow is a template: replace each placeholder with what the command in its header comment prints.
 
 <!-- embed: file/workflow-lint -->
 
-The file is a template. Copy it into `.github/workflows/`, replace the SHA placeholder with the commit of the `v3.0.0` tag, and adjust the inputs to your project. [Report through reviewdog](reviewdog-setup.md), [github-action.md](../ci/github-action.md), [MegaLinter and Trunk](../ci/megalinter-trunk.md) and [pre-commit hooks](../hooks.md) cover the other integrations.
+The file is a template. Copy it into `.github/workflows/`, replace the placeholders, and adjust the inputs to your project. [Report through reviewdog](reviewdog-setup.md), [github-action.md](../ci/github-action.md), [MegaLinter and Trunk](../ci/megalinter-trunk.md) and [pre-commit hooks](../hooks.md) cover the other integrations.
 
 ## Plugins need trust
 

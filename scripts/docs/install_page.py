@@ -1,8 +1,7 @@
 """The ``guides/install.md`` page: the README's install section, published as is.
 
-The README owns the install channels and the pinned candidate version, and the release
-tooling moves that pin (``scripts/release_provenance.py``). The page copies the section,
-so it never drifts from the README. It refuses a relative link, which would not resolve
+The README owns the install channels. The page copies the section, so it never drifts from
+the README. It refuses a relative link, which would not resolve
 from the page, and a hand-written fenced block, which the guides' provenance gate forbids.
 """
 

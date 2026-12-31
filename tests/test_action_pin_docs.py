@@ -12,8 +12,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# The marker stands in for the SHA of the v3.0.0 tag until that tag exists.
-PLACEHOLDER = "<full commit SHA of the v3.0.0 tag>"
+# Docs name no release, so a reference is a placeholder and its comment names the tag placeholder.
+PLACEHOLDER = "<commit SHA of the release tag>"
 
 _USES = re.compile(
     r"""uses:\s*["']?slopvac/slopvac(?:/[^@\s"']*)?@(?P<ref><[^>]+>|[^\s#"']+)["']?(?P<rest>[^\n]*)"""
@@ -21,7 +21,7 @@ _USES = re.compile(
 # The 2.x surface (README.md until the 3.0 cutover) still names its release tag.
 _LEGACY = re.compile(r"v[12]\.\d+\.\d+")
 _SHA = re.compile(r"[0-9a-f]{40}")
-_VERSION_COMMENT = re.compile(r"\s+# v\d+\.\d+\.\d+\s*$")
+_VERSION_COMMENT = re.compile(r"\s+# (v\d+\.\d+\.\d+|<release tag>)\s*$")
 
 # Repository-relative roots that hold generated output or sample input text,
 # which may quote a floating reference on purpose. A directory that merely has
