@@ -386,6 +386,15 @@ fn refusal(ran: &Ran) -> (&'static str, String) {
     (err.code(), err.to_string())
 }
 
+/// `error.code` and `error.message` of the JSON document that a refused run printed.
+fn refusal_document(ran: &Ran) -> (String, String) {
+    let err = ran.result.as_ref().expect_err("the run was refused");
+    assert_eq!(err.exit_code(), 2);
+    let doc = plugins_output::document(&ran.out);
+    let field = |name: &str| doc["error"][name].as_str().unwrap().to_owned();
+    (field("code"), field("message"))
+}
+
 fn client() -> Client {
     Client::with_loopback_http_for_tests(Box::new(Anonymous))
 }
@@ -2718,12 +2727,17 @@ fn first_use_refusal(id: &str, signer: &Key, host: &str, listed: bool) -> String
     if listed {
         format!(
             "{refused}; an index lists fingerprint {} for it, but an index is not an authority \
-             for keys: compare it with the fingerprint that the publisher gives on its own \
-             channel, then pin it with {pin}",
+             for keys: get the key and its fingerprint from the intended publisher's own \
+             channel, and compare the two fingerprints; if they differ, do not pin; if they \
+             match, pin that key with {pin}",
             signer.fingerprint()
         )
     } else {
-        format!("{refused}; pin it with {pin}")
+        format!(
+            "{refused}; only the artifact names this key id, and nothing has verified it: get \
+             the key and its fingerprint from the intended publisher's own channel, and pin only \
+             that key, with {pin}"
+        )
     }
 }
 
@@ -2756,7 +2770,8 @@ fn a_first_use_add_shows_the_listed_fingerprint_only_for_the_statements_key_id(
     let f = match &server {
         Some(server) => Fixture::new().with_indexes(vec![index_spec(server, "acme")]),
         None => Fixture::new(),
-    };
+    }
+    .json();
     f.write_config(CONFIG);
     let client = client();
     let remote = Remote {
@@ -2775,7 +2790,7 @@ fn a_first_use_add_shows_the_listed_fingerprint_only_for_the_statements_key_id(
 
     let ran = f.add_with(args, &["first"], &Config::Own, &remote);
 
-    let (code, message) = refusal(&ran);
+    let (code, message) = refusal_document(&ran);
     assert_eq!(code, "signature-invalid", "{message}");
     let expected = match shown {
         Shown::Fingerprint => first_use_refusal("style", &Key::secondary(), &host, true),
@@ -2814,6 +2829,7 @@ fn a_first_use_sync_names_the_key_and_the_pin_command() {
         client: Some(&client),
         policy: KeyPolicy::default(),
     };
+    let f = f.json();
 
     let ran = f.run_words(
         &["plugins", "sync"],
@@ -2822,7 +2838,7 @@ fn a_first_use_sync_names_the_key_and_the_pin_command() {
         &unpinned,
     );
 
-    let (code, message) = refusal(&ran);
+    let (code, message) = refusal_document(&ran);
     assert_eq!(code, "signature-invalid", "{message}");
     assert_eq!(
         message,
@@ -2930,9 +2946,10 @@ fn tm22_a_rebuilt_index_that_swaps_the_key_and_source_installs_nothing(
         (config, lock)
     };
     index.rebuild(listed);
+    let f = f.json();
     let ran = f.add_with(&[id], configured, &Config::Own, &remote);
 
-    let (code, message) = refusal(&ran);
+    let (code, message) = refusal_document(&ran);
     assert_eq!(code, "signature-invalid", "{message}");
     let expected = if host_pinned {
         SIGNATURE_REFUSED.to_owned()

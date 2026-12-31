@@ -652,12 +652,30 @@ pub(crate) enum SignText {
         namespace: String,
         registry: String,
     },
-    /// As [`Self::KeyNotPinned`], when an index lists the key id of the statement with
+    /// As [`Self::KeyNotPinned`], for `plugins sync` and `plugins add`, whose key id comes from
+    /// the unverified statement. The text sends the user to the publisher for the key.
+    #[code("plugins-sign-key-not-pinned-first-use")]
+    #[text(
+        "key {key_id} is not pinned for namespace `{namespace}`; only the artifact names this key id, and nothing has verified it: get the key and its fingerprint from the intended publisher's own channel, and pin only that key, with `slopvac plugins pin {namespace} <fingerprint> --key <file>`"
+    )]
+    KeyNotPinnedFirstUse { key_id: String, namespace: String },
+    /// As [`Self::KeyNotPinnedFirstUse`], for an artifact on a registry other than the default
+    /// host.
+    #[code("plugins-sign-key-not-pinned-first-use-registry")]
+    #[text(
+        "key {key_id} is not pinned for namespace `{namespace}`; only the artifact names this key id, and nothing has verified it: get the key and its fingerprint from the intended publisher's own channel, and pin only that key, with `slopvac plugins pin {namespace} <fingerprint> --key <file> --registry {registry}`"
+    )]
+    KeyNotPinnedFirstUseOn {
+        key_id: String,
+        namespace: String,
+        registry: String,
+    },
+    /// As [`Self::KeyNotPinnedFirstUse`], when an index lists the key id of the statement with
     /// `fingerprint`. The index is not an authority for keys, so the text sends the user to the
     /// publisher to check it.
     #[code("plugins-sign-key-not-pinned-listed")]
     #[text(
-        "key {key_id} is not pinned for namespace `{namespace}`; an index lists fingerprint {fingerprint} for it, but an index is not an authority for keys: compare it with the fingerprint that the publisher gives on its own channel, then pin it with `slopvac plugins pin {namespace} <fingerprint> --key <file>`"
+        "key {key_id} is not pinned for namespace `{namespace}`; an index lists fingerprint {fingerprint} for it, but an index is not an authority for keys: get the key and its fingerprint from the intended publisher's own channel, and compare the two fingerprints; if they differ, do not pin; if they match, pin that key with `slopvac plugins pin {namespace} <fingerprint> --key <file>`"
     )]
     KeyNotPinnedListed {
         key_id: String,
@@ -667,7 +685,7 @@ pub(crate) enum SignText {
     /// As [`Self::KeyNotPinnedListed`], for an artifact on a registry other than the default host.
     #[code("plugins-sign-key-not-pinned-listed-registry")]
     #[text(
-        "key {key_id} is not pinned for namespace `{namespace}`; an index lists fingerprint {fingerprint} for it, but an index is not an authority for keys: compare it with the fingerprint that the publisher gives on its own channel, then pin it with `slopvac plugins pin {namespace} <fingerprint> --key <file> --registry {registry}`"
+        "key {key_id} is not pinned for namespace `{namespace}`; an index lists fingerprint {fingerprint} for it, but an index is not an authority for keys: get the key and its fingerprint from the intended publisher's own channel, and compare the two fingerprints; if they differ, do not pin; if they match, pin that key with `slopvac plugins pin {namespace} <fingerprint> --key <file> --registry {registry}`"
     )]
     KeyNotPinnedListedOn {
         key_id: String,
@@ -1426,28 +1444,34 @@ pub(crate) fn key_not_pinned(key_id: &str, namespace: &str, registry: &str) -> S
     .to_string()
 }
 
-/// The text of [`crate::sign::SignError::KeyNotPinned`] with `fingerprint`, the one that an index
-/// lists for `key_id`.
-pub(crate) fn key_not_pinned_listed(
+/// The text of [`crate::sign::SignError::KeyNotPinned`] for a first use by `plugins sync` or
+/// `plugins add`, with `fingerprint`, the one that an index lists for `key_id`, when there is one.
+pub(crate) fn key_not_pinned_first_use(
     key_id: &str,
     namespace: &str,
     registry: &str,
-    fingerprint: &str,
+    fingerprint: Option<&str>,
 ) -> String {
-    let (key_id, namespace, fingerprint) = (esc(key_id), esc(namespace), esc(fingerprint));
-    if registry == crate::sign::DEFAULT_REGISTRY {
-        SignText::KeyNotPinnedListed {
+    let (key_id, namespace) = (esc(key_id), esc(namespace));
+    let registry = (registry != crate::sign::DEFAULT_REGISTRY).then(|| esc(registry));
+    match (fingerprint.map(esc), registry) {
+        (None, None) => SignText::KeyNotPinnedFirstUse { key_id, namespace },
+        (None, Some(registry)) => SignText::KeyNotPinnedFirstUseOn {
+            key_id,
+            namespace,
+            registry,
+        },
+        (Some(fingerprint), None) => SignText::KeyNotPinnedListed {
             key_id,
             namespace,
             fingerprint,
-        }
-    } else {
-        SignText::KeyNotPinnedListedOn {
+        },
+        (Some(fingerprint), Some(registry)) => SignText::KeyNotPinnedListedOn {
             key_id,
             namespace,
             fingerprint,
-            registry: esc(registry),
-        }
+            registry,
+        },
     }
     .to_string()
 }

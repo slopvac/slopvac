@@ -19,7 +19,7 @@ use crate::messages::sync::{
     store_moved, update_busy,
 };
 use crate::messages::trust::{
-    TrustPhrase, key_not_pinned_listed, program_refused, store_damaged, trust_env_invalid,
+    TrustPhrase, key_not_pinned_first_use, program_refused, store_damaged, trust_env_invalid,
 };
 use crate::pyenv::PyEnvError;
 use crate::revoke::RevocationError;
@@ -406,7 +406,8 @@ pub(crate) fn signature(e: &SyncError) -> Reported {
 /// [`signature`], and it also shows a key that its pair never pinned when the key id is
 /// well formed and its namespace is one `plugins pin` accepts (valid and not reserved), because that key id comes from
 /// the lock and the text names the next step. Sync
-/// and add keep [`signature`], because the key id they can refuse comes from the statement.
+/// and add use [`sync_first_use`], whose text says that the key id is not verified, because
+/// their key id comes from the statement.
 pub(crate) fn load_signature(e: &SyncError) -> Reported {
     match e {
         SyncError::Sign {
@@ -431,10 +432,7 @@ pub(crate) fn load_signature(e: &SyncError) -> Reported {
 /// entry's own. A pair that holds a key, pinned or first-party, keeps the refusal withheld,
 /// because the statement names another key and `plugins pin` cannot fix that.
 pub(crate) fn sync_first_use(root: &Path, e: &SyncError, policy: &KeyPolicy) -> Reported {
-    if first_use(e, policy).is_some() {
-        return Reported::new(e.code(), e.to_string());
-    }
-    sync(root, e)
+    add_refusal(root, e, policy, None)
 }
 
 /// The key id, namespace and registry host of a first-use refusal (see [`sync_first_use`]).
@@ -470,14 +468,16 @@ pub(crate) fn add_refusal(
     policy: &KeyPolicy,
     listed: Option<&PublisherKey>,
 ) -> Reported {
-    if let (SyncError::Sign { id, .. }, Some((key_id, namespace, registry)), Some(listed)) =
-        (e, first_use(e, policy), listed)
-        && listed.key_id == key_id
+    if let (SyncError::Sign { id, .. }, Some((key_id, namespace, registry))) =
+        (e, first_use(e, policy))
     {
-        let cause = key_not_pinned_listed(key_id, namespace, registry, &listed.fingerprint);
+        let fingerprint = listed
+            .filter(|listed| listed.key_id == key_id)
+            .map(|listed| listed.fingerprint.as_str());
+        let cause = key_not_pinned_first_use(key_id, namespace, registry, fingerprint);
         return Reported::new(e.code(), sign_failed(id, &cause));
     }
-    sync_first_use(root, e, policy)
+    sync(root, e)
 }
 
 /// An update failure.
@@ -826,7 +826,9 @@ mod tests {
         assert_eq!(
             sync_first_use(root, &not_pinned(KEY_ID, "acme"), &unpinned).to_string(),
             "plugin `style`: signature check failed: key 0123456789ABCDEF is not pinned for \
-             namespace `acme`; pin it with `slopvac plugins pin acme <fingerprint> --key <file>`"
+             namespace `acme`; only the artifact names this key id, and nothing has verified it: \
+             get the key and its fingerprint from the intended publisher's own channel, and pin \
+             only that key, with `slopvac plugins pin acme <fingerprint> --key <file>`"
         );
         for (key_id, namespace, policy) in [
             (KEY_ID, "slopvac", &unpinned),
@@ -865,9 +867,10 @@ mod tests {
             format!(
                 "plugin `style`: signature check failed: key 0123456789ABCDEF is not pinned for \
                  namespace `acme`; an index lists fingerprint {} for it, but an index is not an \
-                 authority for keys: compare it with the fingerprint that the publisher gives on \
-                 its own channel, then pin it with `slopvac plugins pin acme <fingerprint> --key \
-                 <file>`",
+                 authority for keys: get the key and its fingerprint from the intended \
+                 publisher's own channel, and compare the two fingerprints; if they differ, do \
+                 not pin; if they match, pin that key with `slopvac plugins pin acme \
+                 <fingerprint> --key <file>`",
                 "a".repeat(64)
             )
         );
