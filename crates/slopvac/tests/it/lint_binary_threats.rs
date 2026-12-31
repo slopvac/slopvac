@@ -289,9 +289,12 @@ fn only_unchecked(run: &Run, name: &str) -> (String, Value) {
 fn a_docx_whose_zip_readers_could_disagree_is_malformed(#[case] bytes: Vec<u8>) {
     let run = lint_json(&[("report.docx", &bytes)]);
     assert_eq!(run.code, Some(2), "{}\n{}", run.stdout, run.stderr);
-    let (code, data) = only_unchecked(&run, "report.docx");
-    assert_eq!(code, "extract-malformed");
-    assert_eq!(data, Value::Null, "no `data.check` ships: {data}");
+    let [entry] = run.unchecked("report.docx").try_into().expect("one entry");
+    assert_eq!(entry["code"], "extract-malformed");
+    assert!(
+        entry.get("data").is_none(),
+        "no `data.check` ships: {entry}"
+    );
 }
 
 /// A package whose `outer.xml` entry stores the whole local record of `inner.xml`, so both
