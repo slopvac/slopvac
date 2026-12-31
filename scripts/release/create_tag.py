@@ -6,9 +6,9 @@ cargo-dist's ``announce`` creates the GitHub Release::
     python3 scripts/release/create_tag.py vX.Y.Z SHA --repo O/R --run-id N --run-attempt N
 
 1. It lists the jobs of this run attempt with ``GH_TOKEN``, the workflow token with
-   ``actions: read``. Each job of ``REQUIRED_JOBS``, and every local build job (at least one),
-   must be listed once and have succeeded: dist's ``host`` accepts a skipped test or build job,
-   so the job graph alone does not prove that they ran. Any other finished job must have
+   ``actions: read``. Each job of ``REQUIRED_JOBS`` must be listed once and have succeeded:
+   dist's ``host`` accepts a skipped fetch of the verified build, so the job graph alone does not
+   prove that it ran. Any other finished job must have
    concluded success or skipped. Jobs that have not finished, this one and the later
    ``announce`` among them, do not count.
 2. It reads ``refs/tags/vX.Y.Z``, peeling an annotated tag to its commit. A tag at ``SHA``
@@ -38,20 +38,20 @@ _STABLE_TAG = re.compile(rf"v{_NUM}\.{_NUM}\.{_NUM}")
 _SHA = re.compile(r"[0-9a-f]{40}")
 _PASSED = frozenset({"success", "skipped"})
 # The jobs whose success the tag needs, as the run names them: dist's jobs of release.yml, the
-# verdict of the release build that release-tests.yml calls (it fails on any failed or skipped
-# test), and the sign and tap jobs of release-sign.yml. A test keeps them equal to the workflows.
+# fetch of the merge queue's verified build and the hand-over of its archives
+# (release-verified.yml), and the sign and tap jobs of release-sign.yml. A test keeps them equal
+# to the workflows.
 REQUIRED_JOBS = frozenset(
     {
         "plan",
         "build-global-artifacts",
         "host",
-        "custom-release-tests / release-build / Release build verdict",
+        "custom-release-verified / Fetch the verified build / fetch",
+        "custom-release-verified / Hand the verified archives to dist",
         "custom-release-sign / Sign the release artifacts",
         "custom-release-sign / Open the formula pull request on the tap",
     }
 )
-# dist's matrix job, one per target: `build-local-artifacts (<targets>)`.
-LOCAL_BUILD_PREFIX = "build-local-artifacts ("
 TAG_JOB = "Create the release tag"
 PER_PAGE = 100
 MAX_PAGES = 10
@@ -104,8 +104,8 @@ def _succeeded(job: dict) -> bool:
 
 
 def job_problems(jobs: Sequence[dict]) -> list[str]:
-    """Why the run may not be tagged: a required job that did not succeed, no local build, or a
-    finished job that concluded anything but success or skipped. Empty when it may."""
+    """Why the run may not be tagged: a required job that did not succeed, or a finished job
+    that concluded anything but success or skipped. Empty when it may."""
     problems = [
         f"{job.get('name')!r} concluded {job.get('conclusion')}"
         for job in jobs
@@ -116,9 +116,6 @@ def job_problems(jobs: Sequence[dict]) -> list[str]:
         if len(found) != 1 or not _succeeded(found[0]):
             states = [f"{j.get('status')}/{j.get('conclusion')}" for j in found] or ["missing"]
             problems.append(f"required job {name!r} did not succeed ({', '.join(states)})")
-    local = [job for job in jobs if str(job.get("name", "")).startswith(LOCAL_BUILD_PREFIX)]
-    if not local or not all(_succeeded(job) for job in local):
-        problems.append(f"the {LOCAL_BUILD_PREFIX}...) jobs did not all succeed ({len(local)} listed)")
     return problems
 
 

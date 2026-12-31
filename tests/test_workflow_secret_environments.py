@@ -105,7 +105,7 @@ def has_reviewed_environment(job: dict) -> bool:
 # That forwards repository and organisation secrets only, and this repository keeps every
 # secret in an environment, which a called job reaches only by naming the environment itself.
 DIST_INHERITS = {
-    ("release.yml", "custom-release-tests"),
+    ("release.yml", "custom-release-verified"),
     ("release.yml", "custom-release-sign"),
     ("release.yml", "custom-release-after"),
 }

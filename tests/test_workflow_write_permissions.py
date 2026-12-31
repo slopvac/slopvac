@@ -42,7 +42,8 @@ DEPARTURES: dict[str, set[tuple[str, str]]] = {
     },
     "attestations": {
         ("publish-pypi.yml", "prerelease"),
-        ("release.yml", "build-local-artifacts"),
+        ("release.yml", "custom-release-verified"),
+        ("release-verified.yml", "archives"),
     },
     "pages": {("docs-deploy.yml", "deploy")},
     "issues": {("nightly.yml", "nightly-issue")},

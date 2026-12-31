@@ -22,7 +22,7 @@ name: Release build
 #
 # `release-dist` is the one artifact the tag reads, and only its job uploads it. A run takes each
 # artifact name once, so a job that took the name first fails that job and the run. The build
-# jobs' artifacts (`wheels-*`, `archive-*`, `artifacts-*`) are its inputs only.
+# jobs' artifacts (`wheels-*`, `archive-*`, `dist-manifest-*`, `artifacts-*`) are its inputs only.
 #
 # A called workflow's job reports success when a job inside it skips, so test.yml's ci-gate
 # cannot see a skipped job of this one. The last job, `verdict`, needs every other job and fails
@@ -202,7 +202,12 @@ jobs:
         env:
           VERSION: ${{ needs.version.outputs.cargo-version }}
           TARGET: ${{ matrix.target }}
-        run: dist build --artifacts=local --target "$TARGET" --tag "v$VERSION"
+        # The command of dist's own local build job. Its JSON manifest records the archive's
+        # checksum, which a stable release's dist run reads for the formula and `sha256.sum`
+        # (release-verified.yml); a candidate publishes no manifest.
+        run: >-
+          dist build --artifacts=local --target "$TARGET" --tag "v$VERSION"
+          --print=linkage --output-format=json > "$RUNNER_TEMP/$TARGET-dist-manifest.json"
 
       - name: Upload archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -214,8 +219,17 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  # The files the tag publishes, checked, as the one artifact `release-dist`: `wheels/` and
-  # `archives/`. The tag's jobs check the wheels again before they sign or upload.
+      - name: Upload the dist manifest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-manifest-${{ matrix.target }}
+          path: ${{ runner.temp }}/${{ matrix.target }}-dist-manifest.json
+          if-no-files-found: error
+          retention-days: 3
+
+  # The files the tag publishes, checked, as the one artifact `release-dist`: `wheels/`,
+  # `archives/` and `dist-manifests/` (each target's dist manifest, which a stable release's dist
+  # run reads). The tag's jobs check the wheels again before they sign or upload.
   release-dist:
     name: Check and keep the release files
     needs: [version, wheels, archives]
@@ -243,6 +257,13 @@ jobs:
           pattern: archive-*
           merge-multiple: true
           path: release-dist/archives
+
+      - name: Download the dist manifests
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dist-manifest-*
+          merge-multiple: true
+          path: release-dist/dist-manifests
 
       # Exactly one wheel per build target listed in wheels.yml, judged by platform tag, and
       # each wheel's own metadata names slopvac and this version.

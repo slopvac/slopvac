@@ -443,9 +443,12 @@ release-build:
   - '.github/workflows/release.yml'
   - '.github/workflows/release-sign.yml'
   - '.github/workflows/release-after.yml'
+  - '.github/workflows/release-verified.yml'
   - '.github/workflows/release-gate.yml'
   - '.github/workflows/wheels.yml'
   - '.github/workflows/heavy.yml'
+  # The queue's archives are `dist build` output, and a stable release ships them as they are.
+  - 'dist-workspace.toml'
 
 # The committed release.yml must equal `dist generate` output (`dist generate --check`). Every
 # input of that generation is listed.

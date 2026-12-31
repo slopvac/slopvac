@@ -30,8 +30,8 @@ The flow follows cargo-dist's documented setup: `dispatch-releases = true` and `
 
 1. A maintainer merges the stable release PR. In stable mode the root package sets `skip-github-release: true` in `release-please-config.json` ([promotion steps](candidates.md#promote-to-stable)), so the merge creates no tag and no release, and the PR keeps the label `autorelease: pending`.
 2. On the push of that merge, the `stable-release` job of `release-please.yml` compares the root version of `.release-please-manifest.json` with the parent commit. When the pushed commit moved it to a stable `X.Y.Z`, the job dispatches `release.yml` on `main` with `tag=vX.Y.Z` (sjors-agentic/ci-workflows `cargo-dist-dispatch.yml`). A candidate version dispatches nothing.
-3. dist's `plan` job checks that the tag names the workspace version. dist then builds the archives, the formula, the checksums and the SBOM. Beside the builds, the `custom-release-tests` job (`release-tests.yml`) runs the candidate's release build on this commit (`release-build.yml`). That build covers the release gate, axe, the TypeScript SDK referee, the heavy tier in its `surface` scope with heavy-suites, the wheels and the archives. Its one verdict fails on any skip. dist's `host` job runs only when every build and the tests succeeded.
-4. The `custom-release-sign` job (`release-sign.yml`) signs every artifact with the release key. It then verifies every signature and opens a `ciwf/slopvac-<version>` pull request on the tap through the ci-workflows `publish-homebrew` action, with the signed formula. Its last job, `tag`, mints the release App's token and creates the tag `vX.Y.Z` at the dispatched commit (`scripts/release/create_tag.py`). It first lists the jobs of the run. It refuses unless `plan`, every dist build, `host`, the release build verdict, the sign job and the tap job each succeeded, because dist's `host` accepts a skipped test or build job. It also refuses when any other finished job failed or was cancelled. A tag that already points at that commit passes, so a rerun is safe, and a tag at any other commit fails the job.
+3. dist's `plan` job checks that the tag names the workspace version. The run builds and tests no archive: the release PR's merge-queue entry already ran the release build on this commit (`release-build.yml`). That build covers the release gate, axe, the TypeScript SDK referee, the heavy tier, the wheels and the archives, and its one verdict fails on any skip. `dist-workspace.toml` sets `build-local-artifacts = false`, and the `custom-release-verified` job (`release-verified.yml`) takes dist's local build job's place. It fetches that build through the ci-workflows `release-verified-run.yml`, which accepts only the first attempt of a successful merge-queue run of `test.yml` for exactly this commit. It checks the archives against dist's plan and the queue's dist manifests (`scripts/release/verified_archives.py`), attests them and hands them to dist. dist's global build then writes the formula, the checksums and the SBOM from those bytes. `host` runs only when the fetch and the global build succeeded.
+4. The `custom-release-sign` job (`release-sign.yml`) signs every artifact with the release key. It then verifies every signature and opens a `ciwf/slopvac-<version>` pull request on the tap through the ci-workflows `publish-homebrew` action, with the signed formula. Its last job, `tag`, mints the release App's token and creates the tag `vX.Y.Z` at the dispatched commit (`scripts/release/create_tag.py`). It first lists the jobs of the run. It refuses unless `plan`, the fetch of the verified build and the hand-over of its archives, the global build, `host`, the sign job and the tap job each succeeded, because dist's `host` accepts a skipped fetch. It also refuses when any other finished job failed or was cancelled. A tag that already points at that commit passes, so a rerun is safe, and a tag at any other commit fails the job.
 5. dist's `announce` job creates the GitHub Release on that existing tag, with every artifact and signature, and the release notes from `CHANGELOG.md`. Its `gh release create vX.Y.Z --target <commit>` uses the existing tag and ignores `--target`.
 6. The `custom-release-after` job (`release-after.yml`) marks the release PR `autorelease: tagged`, so release-please can open a new release PR. It also dispatches `publish-pypi.yml` on the tag, which publishes the wheels to PyPI and attaches their signatures to the release, and `release-smoke.yml` with the tag.
 
@@ -42,14 +42,14 @@ Then land the tap pull request. The job leaves `auto-merge` off and the tap has 
 
 If nobody lands the pull request, `brew install slopvac/tap/slopvac` keeps installing the last published version, and no check reports it. If it is landed but nobody dispatches the smoke test, the tap serves the new version and no check has installed it. The formula names release assets, and the tap serves it only after the pull request merges, so the window that dist's configuration reference describes for `github-release = "announce"` (a published formula whose URLs do not exist yet) does not open.
 
-A failure before the `tag` job leaves no tag and no release. A failure of `announce` leaves the tag with no release: rerun `announce`, which attaches the release to the tag. `workflow_dispatch` takes a branch, so dist releases the head of `main` when the run starts: merge nothing else between the release PR and that start.
+A failure before the `tag` job leaves no tag and no release. A failure of `announce` leaves the tag with no release: rerun `announce`, which attaches the release to the tag. `workflow_dispatch` takes a branch, so dist releases the head of `main` when the run starts: merge nothing else between the release PR and that start. Another merge in between makes the head a commit with no release build of its own, and the fetch of the verified build fails, so nothing is published.
 
 The tag comes from the release App's token because the `v*` creation ruleset admits only the release App ([maintainer setup](maintainer-setup.md#the-release-app-environment)). `announce` holds only `GITHUB_TOKEN`, which GitHub accepts as no ruleset bypass actor, and dist has no setting that gives `announce` another token. Without the `tag` job, `announce` would try to create the tag and the ruleset would stop it. The App's tag push starts workflows, so `publish-pypi.yml` has no stable push trigger: `release-after.yml` dispatches the one stable PyPI run, and the smoke test, after `announce`.
 
-To check the flow without publishing, dispatch `release.yml` with its default tag `dry-run`. That run plans, tests and builds every artifact, and runs no `host`, sign, tap or `announce` job:
+To check the flow without publishing, dispatch `release.yml` with its default tag `dry-run`. That run plans, fetches the verified build, writes the global artifacts, and runs no `host`, sign, tap or `announce` job. It needs a commit whose merge-queue entry ran the release build, which is the head of `main` right after such an entry merged:
 
 ```sh
-gh workflow run release.yml --ref <branch> -f tag=dry-run
+gh workflow run release.yml --ref main -f tag=dry-run
 ```
 
 ### Releases before 3.0
@@ -152,7 +152,7 @@ dist generate --check
 dist build --artifacts=local --tag v<version>
 ```
 
-`dist plan` needs a tag whose version equals the version in `Cargo.toml`. `release.yml` runs on no pull request (`pr-run-mode = "skip"`): it would run the release build of `release-tests.yml` too. To run the whole workflow, dispatch it with `tag=dry-run`, as [How a release flows](#how-a-release-flows) shows.
+`dist plan` needs a tag whose version equals the version in `Cargo.toml`. `release.yml` runs on no pull request (`pr-run-mode = "skip"`): a pull request commit has no merge-queue release build to fetch. To run the whole workflow, dispatch it with `tag=dry-run`, as [How a release flows](#how-a-release-flows) shows.
 
 ## Maintainer setup
 
@@ -232,7 +232,7 @@ To test the token and the check without a release, a maintainer dispatches `rele
 
 The repository's own jobs keep the earlier rules:
 
-- `release-tests.yml`, `release-sign.yml` and `release-after.yml` read the tag from dist's plan through an environment variable, never as `${{ }}` inside a script.
+- `release-verified.yml`, `release-sign.yml` and `release-after.yml` read the tag from dist's plan through an environment variable, never as `${{ }}` inside a script.
 - dist calls them with `secrets: inherit`. That forwards repository and organisation secrets, and this repository keeps every secret in an environment: `release` for the signing key, `release-app` for the release App key. A called job reaches an environment secret only when it names the environment, and the environments deploy only from `main` and `v*` tags.
 - The sign job installs and runs no dist and no downloaded file, and edits no built artifact.
 - The `tag` job mints the release App's token with Contents write and uses it for the one `POST` that creates the tag. It reads the run's jobs and the tag with the workflow token, which holds `contents: read` and `actions: read`.

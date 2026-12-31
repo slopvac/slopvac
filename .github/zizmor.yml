@@ -15,7 +15,7 @@ rules:
       - publish-pypi.yml
       - release-build.yml
       - release-gate.yml
-      - release-tests.yml
+      - release-verified.yml
       - release.yml
       - test.yml
       - ts-sdk.yml
@@ -36,7 +36,7 @@ rules:
   # - template-injection: the dispatch input `tag` and dist's plan outputs in `run:` scripts. Only
   #   a user with write access can dispatch the workflow (an accepted risk of dist's template,
   #   docs/release/distribution.md).
-  # - secrets-inherit: dist calls each custom job with `secrets: inherit`. release-build.yml reads
+  # - secrets-inherit: dist calls each custom job with `secrets: inherit`. release-verified.yml reads
   #   no secret, and release-sign.yml and release-after.yml name the ones they read.
   unpinned-images:
     ignore:
