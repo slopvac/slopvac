@@ -652,6 +652,29 @@ pub(crate) enum SignText {
         namespace: String,
         registry: String,
     },
+    /// As [`Self::KeyNotPinned`], when an index lists the key id of the statement with
+    /// `fingerprint`. The index is not an authority for keys, so the text sends the user to the
+    /// publisher to check it.
+    #[code("plugins-sign-key-not-pinned-listed")]
+    #[text(
+        "key {key_id} is not pinned for namespace `{namespace}`; an index lists fingerprint {fingerprint} for it, but an index is not an authority for keys: compare it with the fingerprint that the publisher gives on its own channel, then pin it with `slopvac plugins pin {namespace} <fingerprint> --key <file>`"
+    )]
+    KeyNotPinnedListed {
+        key_id: String,
+        namespace: String,
+        fingerprint: String,
+    },
+    /// As [`Self::KeyNotPinnedListed`], for an artifact on a registry other than the default host.
+    #[code("plugins-sign-key-not-pinned-listed-registry")]
+    #[text(
+        "key {key_id} is not pinned for namespace `{namespace}`; an index lists fingerprint {fingerprint} for it, but an index is not an authority for keys: compare it with the fingerprint that the publisher gives on its own channel, then pin it with `slopvac plugins pin {namespace} <fingerprint> --key <file> --registry {registry}`"
+    )]
+    KeyNotPinnedListedOn {
+        key_id: String,
+        namespace: String,
+        fingerprint: String,
+        registry: String,
+    },
     /// The policy pins another key for the pair of a lock entry, and not the entry's key id.
     #[code("plugins-sign-key-replaced")]
     #[text(
@@ -1397,6 +1420,32 @@ pub(crate) fn key_not_pinned(key_id: &str, namespace: &str, registry: &str) -> S
         SignText::KeyNotPinnedOn {
             key_id,
             namespace,
+            registry: esc(registry),
+        }
+    }
+    .to_string()
+}
+
+/// The text of [`crate::sign::SignError::KeyNotPinned`] with `fingerprint`, the one that an index
+/// lists for `key_id`.
+pub(crate) fn key_not_pinned_listed(
+    key_id: &str,
+    namespace: &str,
+    registry: &str,
+    fingerprint: &str,
+) -> String {
+    let (key_id, namespace, fingerprint) = (esc(key_id), esc(namespace), esc(fingerprint));
+    if registry == crate::sign::DEFAULT_REGISTRY {
+        SignText::KeyNotPinnedListed {
+            key_id,
+            namespace,
+            fingerprint,
+        }
+    } else {
+        SignText::KeyNotPinnedListedOn {
+            key_id,
+            namespace,
+            fingerprint,
             registry: esc(registry),
         }
     }

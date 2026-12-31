@@ -17,7 +17,7 @@ use crate::cause::{self, withheld};
 use crate::host::{HostConfig, Plugin};
 use crate::index::{
     DEFAULT_INDEX_NAME, Index, IndexCache, IndexKey, IndexNotice, IndexRead, IndexReader,
-    IndexSpec, MergedHit, SearchHit, listings_for_id, merge_search,
+    IndexSpec, MergedHit, PublisherKey, SearchHit, listings_for_id, merge_search,
 };
 use crate::lock::{
     ConfiguredPlugin, ConfiguredSource, LockReadError, LockedPlugin, Lockfile,
@@ -2487,6 +2487,9 @@ struct AddRequest<'r> {
     version: Option<String>,
     range: Option<VersionReq>,
     file: ConfigFile<'r>,
+    /// The publisher key of the listing that `source` came from, without `--source`. It is
+    /// display-only: it reaches the text of a first-use refusal, never the verification.
+    listed_key: Option<PublisherKey>,
 }
 
 /// The project config that `plugins add` edits, opened and read once it is known to be a
@@ -2581,9 +2584,11 @@ fn add_request<'r>(
     };
     let root = &runner.dirs.project_root;
     let file = open_config(config, root)?;
-    let source = match arg("source") {
-        Some(source) => source,
-        None => resolve_source(runner, m, &id, &shown, sink)?,
+    let (source, listed_key) = if let Some(source) = arg("source") {
+        (source, None)
+    } else {
+        let (source, key) = resolve_source(runner, m, &id, &shown, sink)?;
+        (source, Some(key))
     };
     let parsed = ConfiguredSource::parse(&source, root, config.path.parent().unwrap_or(root))
         .map_err(|_| invalid(&CliText::AddSourceInvalid { id: shown.clone() }))?;
@@ -2603,6 +2608,7 @@ fn add_request<'r>(
         version,
         range,
         file,
+        listed_key,
     })
 }
 
@@ -2622,8 +2628,8 @@ fn holds_config_or_lock(root: &Path, config: &Path, rel: &str) -> bool {
     resolved(config).starts_with(&dir) || lock.starts_with(&dir)
 }
 
-/// The source of plugin `id` (shown as `shown`) from the one listing of it in the indexes that
-/// `--index` selects, in the namespace of `--namespace` when given (plugins.md, section 8). It
+/// The source of plugin `id` (shown as `shown`), with the publisher key that it lists, from the
+/// one listing of it in the indexes that `--index` selects, in the namespace of `--namespace` when given (plugins.md, section 8). It
 /// prints the notices of the read, the conflicting listings, and the one listing when it is a
 /// first-party listing that the default index does not list. The document of `--format json`
 /// leaves the listing lines out, and holds the first-party listing as the warning notice
@@ -2641,7 +2647,7 @@ fn resolve_source(
     id: &PluginId,
     shown: &str,
     sink: &mut Sink<'_>,
-) -> Result<String, RunError> {
+) -> Result<(String, PublisherKey), RunError> {
     const COMMAND: &str = "plugins add";
     if matches!(runner.network, Network::Offline) {
         return Err(RunError::Offline {
@@ -2738,7 +2744,7 @@ fn resolve_source(
             }
         }
     }
-    Ok(hit.entry.source.clone())
+    Ok((hit.entry.source.clone(), hit.entry.publisher_key.clone()))
 }
 
 /// Online, fetch, verify and cache the revocation list for the commands that read the default
@@ -2788,6 +2794,7 @@ fn run_add(
                 name,
                 before,
             },
+        listed_key,
     } = add_request(runner, m, sink)?;
     let root = &runner.dirs.project_root;
     let failed = |kind| config_write_failed(&file, kind);
@@ -2849,7 +2856,13 @@ fn run_add(
             {
                 let _ = replace_config(&handle, name, after, &before);
             }
-            return Err(add_failed(root, e, shown));
+            return Err(add_failed(
+                root,
+                e,
+                shown,
+                runner.policy,
+                listed_key.as_ref(),
+            ));
         }
     };
     let req = written.map_or_default(|(_, req)| req);
@@ -2875,9 +2888,16 @@ fn run_add(
 }
 
 /// The error of a `plugins add` that locked nothing, or whose cleanup after the lock write
-/// failed, for plugin `shown`. `add` takes no flag that accepts a downgrade, so its floor
+/// failed, for plugin `shown`, verified against `policy`, whose source came from a listing of
+/// `listed_key` when one is given. `add` takes no flag that accepts a downgrade, so its floor
 /// refusal names none.
-fn add_failed(root: &Path, e: AddError<RunError>, shown: String) -> RunError {
+fn add_failed(
+    root: &Path,
+    e: AddError<RunError>,
+    shown: String,
+    policy: &KeyPolicy,
+    listed_key: Option<&PublisherKey>,
+) -> RunError {
     match e {
         AddError::Commit(e) => e,
         AddError::Run(UpdateError::Provenance(ProvenanceError::Downgrade {
@@ -2897,7 +2917,7 @@ fn add_failed(root: &Path, e: AddError<RunError>, shown: String) -> RunError {
             source: cause::update(root, &e),
         },
         AddError::Refused(e) => RunError::Failed {
-            source: cause::sync(root, &e),
+            source: cause::add_refusal(root, &e, policy, listed_key),
         },
         AddError::NoVersion => RunError::AddNoVersion { id: shown },
     }
@@ -2928,7 +2948,7 @@ fn add_install(
             unsaid(&mut raised);
             sink.revocation_notices_of_a_failure(&raised);
             RunError::Failed {
-                source: cause::sync(&runner.dirs.project_root, &e),
+                source: cause::sync_first_use(&runner.dirs.project_root, &e, runner.policy),
             }
         })?;
     unsaid(&mut report.notices);
@@ -3155,7 +3175,7 @@ fn run_sync(
     let failed = |sink: &mut Sink<'_>, raised: &[RevocationNotice], e: &SyncError| {
         sink.revocation_notices_of_a_failure(raised);
         RunError::Failed {
-            source: cause::sync(&runner.dirs.project_root, e),
+            source: cause::sync_first_use(&runner.dirs.project_root, e, runner.policy),
         }
     };
     let prepared = syncer

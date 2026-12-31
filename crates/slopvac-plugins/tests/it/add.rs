@@ -2706,6 +2706,141 @@ fn the_key_that_an_index_lists_decides_nothing_at_add(#[case] signed_by_the_pin:
     }
 }
 
+/// The first-use refusal of plugin `id` in namespace `acme`, signed by `signer` on registry
+/// `host`, with the fingerprint of `signer` when `listed`.
+fn first_use_refusal(id: &str, signer: &Key, host: &str, listed: bool) -> String {
+    let signer = signer.public();
+    let key_id = signer.key_id();
+    let refused = format!(
+        "plugin `{id}`: signature check failed: key {key_id} is not pinned for namespace `acme`"
+    );
+    let pin = format!("`slopvac plugins pin acme <fingerprint> --key <file> --registry {host}`");
+    if listed {
+        format!(
+            "{refused}; an index lists fingerprint {} for it, but an index is not an authority \
+             for keys: compare it with the fingerprint that the publisher gives on its own \
+             channel, then pin it with {pin}",
+            signer.fingerprint()
+        )
+    } else {
+        format!("{refused}; pin it with {pin}")
+    }
+}
+
+/// The first-use refusal of `add` (threat-model.md, section 5.2). No key is pinned for the
+/// registry host and namespace, so the refusal names the statement's key id, the entry's
+/// namespace and the pin command. It adds the fingerprint that the index lists only when the
+/// listing names the statement's key id, and tells the user to check it with the publisher. A
+/// listing of another key id, or an add from `--source` that reads no index, shows no
+/// fingerprint. A pair that holds a key is no first use, and `plugins pin` cannot add another
+/// key to it, so its refusal stays withheld: no key id, fingerprint or pin command.
+#[rstest::rstest]
+#[case::listing_the_statements_key_id(Some(Key::secondary()), false, Shown::Fingerprint)]
+#[case::listing_another_key_id(Some(Key::primary()), false, Shown::Plain)]
+#[case::from_a_source(None, false, Shown::Plain)]
+#[case::a_keyed_pair(Some(Key::secondary()), true, Shown::Withheld)]
+fn a_first_use_add_shows_the_listed_fingerprint_only_for_the_statements_key_id(
+    #[case] listed: Option<Key>,
+    #[case] pair_pinned: bool,
+    #[case] shown: Shown,
+) {
+    let p = hostile_style();
+    let registry = style_registry(TAGS, "2.0.0", &p);
+    let host = registry.registry();
+    let source = format!("oci://{host}/acme/style");
+    let server = listed.as_ref().map(|key| {
+        let mut entry = listing("acme", &source);
+        entry.publisher_key = publisher_key_of(key);
+        index_server(vec![("acme", vec![entry])])
+    });
+    let f = match &server {
+        Some(server) => Fixture::new().with_indexes(vec![index_spec(server, "acme")]),
+        None => Fixture::new(),
+    };
+    f.write_config(CONFIG);
+    let client = client();
+    let remote = Remote {
+        client: Some(&client),
+        policy: if pair_pinned {
+            pinned(&host, &Key::primary())
+        } else {
+            KeyPolicy::default()
+        },
+    };
+    let args: &[&str] = if server.is_some() {
+        &["style"]
+    } else {
+        &["style", "--source", &source]
+    };
+
+    let ran = f.add_with(args, &["first"], &Config::Own, &remote);
+
+    let (code, message) = refusal(&ran);
+    assert_eq!(code, "signature-invalid", "{message}");
+    let expected = match shown {
+        Shown::Fingerprint => first_use_refusal("style", &Key::secondary(), &host, true),
+        Shown::Plain => first_use_refusal("style", &Key::secondary(), &host, false),
+        Shown::Withheld => SIGNATURE_REFUSED.to_owned(),
+    };
+    assert_eq!(message, expected);
+    assert_eq!(f.config(), CONFIG);
+    assert!(f.nothing_locked_or_trusted());
+}
+
+/// The first-use refusal of `plugins sync`: the lock that a pinned add wrote, synced after no key
+/// is pinned for its registry host and namespace, names the key id, the namespace and the pin
+/// command. Sync reads no index, so it shows no fingerprint.
+#[test]
+fn a_first_use_sync_names_the_key_and_the_pin_command() {
+    let f = Fixture::new();
+    f.write_config(CONFIG);
+    let p = style(DATA_TYPE, "2.0.0");
+    let server = style_registry(TAGS, "2.0.0", &p);
+    let host = server.registry();
+    let source = format!("oci://{host}/acme/style");
+    let client = client();
+    let pinned_remote = Remote {
+        client: Some(&client),
+        policy: pinned(&host, &Key::primary()),
+    };
+    let ran = f.add_with(
+        &["style", "--source", &source],
+        &["first"],
+        &Config::Own,
+        &pinned_remote,
+    );
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    let unpinned = Remote {
+        client: Some(&client),
+        policy: KeyPolicy::default(),
+    };
+
+    let ran = f.run_words(
+        &["plugins", "sync"],
+        &["first", "style"],
+        &Config::Own,
+        &unpinned,
+    );
+
+    let (code, message) = refusal(&ran);
+    assert_eq!(code, "signature-invalid", "{message}");
+    assert_eq!(
+        message,
+        first_use_refusal("style", &Key::primary(), &host, false)
+    );
+}
+
+/// What the refusal of a key that its pair does not pin shows.
+#[derive(Debug, Clone, Copy)]
+enum Shown {
+    /// The key id, the namespace, the listed fingerprint and the pin command.
+    Fingerprint,
+    /// The key id, the namespace and the pin command.
+    Plain,
+    /// The code and the withheld sentence.
+    Withheld,
+}
+
 /// TM-22, with a rebuilt index. A legitimate `style` is added first and read back. Then the
 /// index job is rebuilt to list a second plugin, `other`, under the same namespace `acme`: with
 /// the real key id and fingerprint of its signer, and with a source on a registry of the
@@ -2720,6 +2855,11 @@ fn the_key_that_an_index_lists_decides_nothing_at_add(#[case] signed_by_the_pin:
 /// key and source in place of the legitimate listing. The config and the lock are put back to
 /// their state before the first add, so the second add of `style` reaches verification under the
 /// original pin, and the refusal leaves them as they were.
+///
+/// The listing names the key id of the statement in each case. On the host with no pin, the add
+/// is a first use, so the refusal shows the fingerprint that the index lists, with the warning
+/// that the index is not an authority. On the host pinned to the first key, the refusal stays
+/// withheld.
 #[rstest::rstest]
 #[case::wrong_host(false, false)]
 #[case::wrong_key(true, false)]
@@ -2794,7 +2934,12 @@ fn tm22_a_rebuilt_index_that_swaps_the_key_and_source_installs_nothing(
 
     let (code, message) = refusal(&ran);
     assert_eq!(code, "signature-invalid", "{message}");
-    assert_eq!(message, SIGNATURE_REFUSED);
+    let expected = if host_pinned {
+        SIGNATURE_REFUSED.to_owned()
+    } else {
+        first_use_refusal(id, &signer, &attacker.registry(), true)
+    };
+    assert_eq!(message, expected);
     assert_eq!(f.config(), config);
     if replaced {
         assert!(!f.lock_path().exists(), "the refused add wrote a lock");
