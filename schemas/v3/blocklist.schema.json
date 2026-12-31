@@ -62,7 +62,7 @@
   "$id": "https://slopvac.dev/schemas/v3/blocklist.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "A list of words a project refuses, each with a part of speech and a reason. The opt-in vocabulary check reads it; it is off unless `terms.blocklists` or `[vocabulary] path` names a file. The file may be TOML, JSON or YAML (`.toml`, `.json`, `.yml` or `.yaml`); the file suffix picks the format. Semantics are specified in docs/contract/plugins.md.",
+  "description": "A list of words a project refuses, each with a part of speech and a reason. The opt-in vocabulary rules read it. `terms.blocklists` in slopvac.toml names the files. Naming a file turns no rule on: the vocabulary rules ship off, so a config also sets them on, and one that runs with no blocklist reports `vocabulary-no-blocklist`. The file may be TOML, JSON or YAML (`.toml`, `.json`, `.yml` or `.yaml`); the file suffix picks the format. Semantics are specified in docs/contract/plugins.md.",
   "patternProperties": {
     "^x-": true
   },

@@ -129,7 +129,7 @@ pub(crate) const RECIPE_RESULT: &str = "The plan. The host shows it, checks ever
 pub(crate) const CALL: &str = "A request or notification, dispatched on method. A request carries an id and a notification does not. An unknown method is not a schema error: a reader answers -32601 to a request and drops a notification.";
 
 /// Description of `PluginDeclaration`.
-pub(crate) const PLUGIN_DECLARATION: &str = "Pre-spawn declaration. The plugin manifest embeds it, and the manifest is part of the content that `slopvac plugins trust` hashes (plugin-manifest schema, owner slopvac-8l4.2.4). The host decides whether to spawn from this declaration, never from the initialize reply. network true allows the plugin to open connections, and the host does not spawn it in offline mode. hooks lists every hook the plugin may offer. features lists the features it may require or request. The initialize reply must stay inside the declaration.";
+pub(crate) const PLUGIN_DECLARATION: &str = "Pre-spawn declaration. The plugin manifest embeds it, and the manifest is part of the content that `slopvac plugins trust` hashes (plugin-manifest schema). The host decides whether to spawn from this declaration, never from the initialize reply. network true declares that the plugin needs the network: in offline mode the host does not spawn it. That check runs before the spawn only. Nothing is enforced after launch, and a plugin that starts is not network-sandboxed, whatever it declares. hooks lists every hook the plugin may offer. features lists the features it may require or request. The initialize reply must stay inside the declaration.";
 
 /// Description of the `requiresNetwork` member of the `initialize` reply.
 pub(crate) const REQUIRES_NETWORK: &str =

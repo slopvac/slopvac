@@ -147,6 +147,25 @@ def test_latin_abbreviation_is_off_in_every_profile(profile):
     )
 
 
+def _mapping() -> dict:
+    return json.loads((mapping.OUT / "mapping.json").read_text("utf-8"))
+
+
+@pytest.mark.parametrize("profile", PROFILES)
+def test_the_mapping_counts_equal_the_style(profile):
+    # mapping.json records the size of each style; profiles.md cites the numbers.
+    style = _style(profile)
+    entry = _mapping()["profiles"][profile]
+    assert (entry["rule_entries"], entry["categories"]) == (
+        len(style["rules"]),
+        len(style["categories"]),
+    )
+
+
+def test_the_mapping_lists_exactly_the_removed_rules():
+    assert _mapping()["removed_rules"]["ids"] == mapping.load_removed_rules()
+
+
 def test_genres_keep_their_2x_profile():
     assert json.loads((mapping.OUT / "mapping.json").read_text("utf-8"))["genres"] == {
         "consumer": "normal",

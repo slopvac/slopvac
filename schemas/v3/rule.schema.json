@@ -66,7 +66,7 @@
           "const": "capitalization"
         },
         "style": {
-          "description": "The style.",
+          "description": "The style. The engine runs only `sentence`. An active rule with another style does not run: the document gets the warning notice `rule-style-not-implemented`, and the run is incomplete.",
           "enum": [
             "sentence",
             "title",
@@ -356,7 +356,7 @@
           "const": "metric"
         },
         "metric": {
-          "description": "Metric name. The names the 2.x engine measures are listed in docs/contract/rules.md.",
+          "description": "Metric name. docs/contract/rules.md, section \"Reference behavior\", lists the metrics the engine measures. An active rule that names another metric does not run: the document gets the warning notice `rule-kind-not-implemented`, and the run is incomplete.",
           "pattern": "^[a-z][a-z0-9_]*(?![\\s\\S])",
           "type": "string"
         },

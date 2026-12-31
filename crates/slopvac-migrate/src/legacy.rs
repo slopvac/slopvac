@@ -2,8 +2,9 @@
 //! `core:legacy-<profile>` styles, each rule's kind and tiers, and the per-rule
 //! defaults of each profile.
 //!
-//! `tests/fixtures/generate.py` writes the data files from
-//! `docs/contract/compat/profiles/` and the 2.x ruleset.
+//! The data files are recorded: `tests/fixtures/generate.py` wrote them from
+//! `docs/contract/compat/profiles/` and the 2.x ruleset at the 2.x oracle commit, and no
+//! generator rewrites them on 3.x.
 
 use std::collections::{BTreeMap, BTreeSet};
 

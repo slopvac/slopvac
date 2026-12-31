@@ -709,7 +709,7 @@ fn accepted_kinds() -> std::collections::BTreeSet<String> {
 #[test]
 fn add_accepts_the_schema_kinds_and_every_built_in_kind() {
     let schema = include_str!("../../../schemas/v3/terms.schema.json");
-    let mut expected = listed(schema, "Known values: ");
+    let mut expected = listed(schema, "Examples: ");
     assert!(expected.contains("proper-noun"), "{expected:?}");
     expected.extend(
         slopvac_terms::TermsFile::builtin()

@@ -79,6 +79,8 @@ Third-party indexes are unsigned in 3.0. Slopvac checks no signature on one, and
 The config sets the indexes (config.md, section 1.3.2).
 
 ```toml
+schema_version = 3
+
 [index]
 default = true
 
@@ -108,7 +110,7 @@ A search reads every selected index and shows the union of their entries. Each i
 Every index has its own cache file in the per-user cache directory (policies.md, section 1.8), named after the index. The file holds the verified document, the index source and the time of the fetch. A change of `source` for a name discards that name's cache.
 
 - Only a fetch that passes every check replaces the cache file, and it replaces it atomically. A read uses a cache file only when its source matches, its document parses as an index and its fetch time is valid. For the default index, the read also verifies the stored evidence again, as the next item sets out, so a cache file of the default index edited after the write is refused.
-- **Floor for the default index.** The cache file of the default index also holds the signed evidence of the accepted fetch: its manifest, statement and `.minisig`, and the `version` and `notBefore` of the statement. Each read of the cache, as an online fallback or offline, verifies that evidence again against the plugins key and the revocation list in force. A cache that fails, such as one signed by a plugins key that the list names since, is not shown. A later fetch whose version is lower, or whose `notBefore` is earlier, is a rollback. The search ignores that document, reports `index-rollback` and uses the cache. The floor rises with each accepted fetch, and no flag lowers it. A user who deletes the cache file drops the floor with it, as with the lockfile floor (threat-model.md, section 5.3).
+- **Floor for the default index.** The cache file of the default index also holds the signed evidence of the accepted fetch: its manifest, statement and `.minisig`, and the `version` and `notBefore` of the statement. Each read of the cache, as an online fallback or offline, verifies that evidence again against the plugins key and the revocation list in force. A cache that fails, such as one signed by a plugins key that the list names since, is not shown. A later fetch whose version is lower, or whose `notBefore` is earlier, is a rollback. The search ignores that document, reports `index-rollback` and uses the cache only if it can reopen and verify it. The floor rises with each accepted fetch, and no flag lowers it. A user who deletes the cache file drops the floor with it, as with the lockfile floor (threat-model.md, section 5.3).
 - **Fallback reads the cache as it is now.** A fallback reads the cache file under the cache lock after the failed fetch, so it sees the file as it is at that moment. A search that runs at the same time may have raised the floor meanwhile. When the lock cannot be taken, the fallback shows no cache, and the log gives the code `plugins-index-cache-lock`. The code `plugins-index-cache-dir` names a cache directory that cannot be created or opened, for a read or for a write. On a read, a reason other than its absence makes the fallback show no cache. On a write after a successful fetch, the cache keeps its old file. For the default index, that search then does not show the fetched document: it falls back to the cache and reports `index-fetch-failed`. An extra index still shows the fetched document. A missing directory counts as an empty cache.
 - **Size.** A write that would give a cache file larger than a read accepts is refused with `plugins-index-too-big`. The old file and its floor stay.
 - **No floor for extra indexes.** An unsigned document gives no value that can serve as a floor. The cache of an extra index holds the last document that passed the checks of section 4.
@@ -125,7 +127,7 @@ The exit codes are those of policies.md, section 3.5. A search that could not re
 | Online, the selection holds the default index | Before it reads any index, the search refreshes the revocation list, as `plugins add` does. A selection without the default index refreshes no list and reads none. A failed refresh does not stop the search. A verified list already cached that is not past its `expires` stays in force, and the search reads the default index with it as usual. |
 | Online, no verified revocation list is in force: none is cached, or the cached list does not verify or is past its `expires` | The default index is not checked. The search shows neither the fetched index nor its cache, because the cache is verified against the same list (section 8). It prints one notice with the code `index-revocations-unavailable` that names the index. It reads the other indexes as usual. Exit 2. |
 | The revocation list in force names the plugins key | The same as the row above, with the code `index-key-revoked`. Exit 2. |
-| Online, the default index is a rollback | The same, with the code `index-rollback`. Exit 2. |
+| Online, the default index is a rollback | The search ignores the fetched document. It shows the cache of the index only if it can reopen and verify it, marked as cached with the time of the fetch, as in the first row. It prints one notice with the code `index-rollback` that names the index. It reads the other indexes as usual. Exit 2. |
 | Online, the default index verifies, but the cache cannot take the lock or record the index and its floor | The same as the first row, with the code `index-fetch-failed`. The search does not show the fetched document. Without the lock, no cache shows (section 8). Exit 2. |
 | Online, a failed index has no cache | The notice stands, and the index adds no results. Exit 2. |
 | Offline (`--offline`, `SLOPVAC_OFFLINE=1` or `[network] offline = true`) | The search opens no connection and reads the caches only, marked as cached. An index with no cache adds no results and gets the code `offline-network-needed` (policies.md, section 1.3). Exit 2 when any selected index has none, and exit 0 otherwise. A cached default index verified with a revocation list past its `expires` also gets the warning `revocation-list-stale`. The warning does not change the exit (threat-model.md, section 5.3). |
@@ -144,7 +146,7 @@ An entry in an index, in any index, is a claim. Adding an index leaves the key p
 
 - An index adds no key to the key policy, pins no key and relaxes no verification. The publisher key of an entry is for display (section 4). A pinned key wins over every index, and the compiled keys win for `slopvac` on any registry.
 - A pin binds to a pair of registry host and namespace (plugins.md, section 8). It does not depend on which index listed the plugin, so a second index cannot rebind a namespace.
-- Listing a plugin in a search result installs nothing and leaves every configuration file unchanged. A plugin enters a project only through `[[plugins]]` and `plugins sync`, and a code plugin needs `plugins trust`.
+- Listing a plugin in a search result installs nothing and leaves every configuration file unchanged. `plugins add` adds the `[[plugins]]` entry, writes its lock entry and installs the plugin in one step. `plugins sync` installs what the lock pins for the entries a config lists. Neither records trust: a data plugin and a code plugin each need `plugins trust`, or a `SLOPVAC_TRUST` grant in CI, before they load (plugins.md, section 8).
 - `plugins add <id>` without `--source` takes only the source string from the one listing of the id (plugins.md, section 8). The lock, the key and pin checks, the provenance floor and trust then treat that source as a `--source` value. No other field of the listing, such as its namespace or publisher key, reaches the config or the lock.
 - An extra index that lists the namespace `slopvac` gets no first-party standing. Only an artifact that verifies against the compiled plugins key is first-party (plugins.md, section 9).
 
@@ -185,7 +187,7 @@ These tests run the cases:
 
 - `tests/contract/test_schemas.py`, the schema harness: I1 and I2, and the check that the schema accepts each document of the `reader-only/` corpus.
 - `crates/slopvac-plugins/tests/it/index.rs`: I3 to I9, and I1 and I2 again against the reader, and I28 with the corpus directory `schemas/v3/conformance/plugin-index/reader-only/`. Its `cases.toml` maps each file to the exact pointer where the reader fails.
-- `crates/slopvac-config` (`tests/index.rs`, `tests/index_load.rs` and the corpus): the config parts of I13, I23, I25 and I26.
+- `crates/slopvac-config` (`tests/it/index.rs`, `tests/it/index_load.rs` and the corpus): the config parts of I13, I23, I25 and I26.
 - `crates/slopvac-plugins/tests/it/index_signed.rs`: I10 to I12, with test keys in place of the compiled ones, and the cache and search parts of I11 and I12.
 - `crates/slopvac-plugins/tests/it/index_cache.rs`: I15 to I18 and I24.
 - `crates/slopvac-plugins/tests/it/index_fetch.rs`: I20 to I22 and I27.

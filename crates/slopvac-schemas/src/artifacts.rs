@@ -46,7 +46,7 @@ pub const ARTIFACTS: &[Artifact] = &[
     Artifact {
         file: "common.schema.json",
         title: "slopvac v3 shared definitions",
-        description: Some("Shared $defs referenced by every v3 artifact schema."),
+        description: Some("Shared $defs used by the v3 schemas."),
         imports: &[],
         inline: &[],
         keep: &[],
@@ -88,8 +88,10 @@ pub const ARTIFACTS: &[Artifact] = &[
         title: "slopvac v3 word blocklist",
         description: Some(
             "A list of words a project refuses, each with a part of speech and a reason. The \
-             opt-in vocabulary check reads it; it is off unless `terms.blocklists` or \
-             `[vocabulary] path` names a file. The file may be TOML, JSON or YAML (`.toml`, \
+             opt-in vocabulary rules read it. `terms.blocklists` in slopvac.toml names the \
+             files. Naming a file turns no rule on: the vocabulary rules ship off, so a config \
+             also sets them on, and one that runs with no blocklist reports \
+             `vocabulary-no-blocklist`. The file may be TOML, JSON or YAML (`.toml`, \
              `.json`, `.yml` or `.yaml`); the file suffix picks the format. Semantics are \
              specified in docs/contract/plugins.md.",
         ),
@@ -177,8 +179,9 @@ pub const ARTIFACTS: &[Artifact] = &[
         file: "plugin-manifest.schema.json",
         title: "slopvac v3 plugin manifest",
         description: Some(
-            "The slopvac-plugin.toml file at the root of a plugin. A data plugin holds rules, \
-             styles, genres, terms, taggers and prime snippets, and no code. A code plugin adds \
+            "The slopvac-plugin.toml file at the root of a plugin. A data plugin holds rules \
+             (categories), styles, genres, terms, blocklists, taggers, configs and prime \
+             snippets, the lists of `provides`, and no code. A code plugin adds \
              one [plugin] table with the command to run and the embedded plugin declaration. The \
              manifest of a code plugin is part of the content hash that `slopvac plugins trust` \
              records. The host refuses a manifest over 256 KiB, a cap JSON Schema cannot express; \
@@ -220,8 +223,10 @@ pub const ARTIFACTS: &[Artifact] = &[
         file: "plugin-index.schema.json",
         title: "slopvac v3 plugin index",
         description: Some(
-            "The plugin index document that `slopvac plugins search` reads. A scheduled job \
-             rebuilds it from plugins that follow the naming convention. The index lists plugins \
+            "The plugin index document that `slopvac plugins search` reads. Any publisher can \
+             serve one. The first-party index is built from the plugins under plugins/ in the \
+             slopvac repository and published by the plugin release workflow, when a plugin \
+             release tag or a manual dispatch runs it. The index lists plugins \
              for discovery and nothing more: it is not an authority for keys, and `publisher_key` \
              is display-only (threat-model.md, section 5.2). A reader refuses a document over 32 \
              MiB before it parses. Unknown keys are errors, and keys that start with `x-` are \
@@ -236,10 +241,15 @@ pub const ARTIFACTS: &[Artifact] = &[
         file: "plugins-lock.schema.json",
         title: "slopvac v3 plugins lockfile",
         description: Some(
-            "The .slopvac/plugins.lock file. `slopvac plugins sync` writes it and a run reads \
-             it. It pins each data plugin and code plugin to a version, a source and a content \
-             digest, so a run on another machine loads the same bytes. A digest mismatch makes \
-             the run fail with exit 2. The lockfile records no trust: trust is a separate \
+            "The .slopvac/plugins.lock file. `slopvac plugins add` and `plugins update` write \
+             it; `plugins sync` installs what it pins, and a run reads it. It pins each data \
+             plugin and code plugin to a version and a source. An `oci://`, `https://` or \
+             `git+https://` source, and a path to a project archive file, also pin a content \
+             digest, so a run on another machine loads the same bytes, and a digest mismatch \
+             makes the run fail with exit 2. A path to a project directory pins no content: the \
+             lock records the path, and a run reads the directory as it stands, so another \
+             machine gets the same plugin only when the directory is committed with the lock. \
+             The lockfile records no trust: trust is a separate \
              per-user record. The built-in core plugin is compiled into the binary and never \
              appears here. Semantics are specified in docs/contract/plugins.md. The reader also \
              refuses a file over 1 MiB, and an id, a dependency id or a version over 4096 bytes.",
@@ -283,7 +293,7 @@ pub const ARTIFACTS: &[Artifact] = &[
              validate one against the def of the method it answers. No object here sets \
              additionalProperties false: a reader ignores unknown fields, and keys with the \
              prefix x- never carry meaning. Semantics are in \
-             docs/contract/plugin-protocol.md. Owner: slopvac-8l4.2.6.",
+             docs/contract/plugin-protocol.md.",
         ),
         imports: &["common.schema.json"],
         inline: &[],
@@ -393,8 +403,9 @@ pub const ARTIFACTS: &[Artifact] = &[
         title: "slopvac v3 rules output",
         description: Some(
             "The document that `slopvac rules --format json` prints. `slopvac explain RULE \
-             --format json` prints one entry of its `rules` list, described by \
-             `$defs/ExplainOutput`. Rule entries carry the qualified rule id and the facts the \
+             --format json` prints one entry of its `rules` list, extended with \
+             `schema_version` and, when the rule has an exception, the `suppression` comment: \
+             `$defs/ExplainOutput` describes it. Rule entries carry the qualified rule id and the facts the \
              binary adds to the authoring shape in rule.schema.json: the category, the match \
              kind, the documentation link and the severity after the configuration layers. \
              This is an output document, so it is not valid input for a rule or category file. \

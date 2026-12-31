@@ -3,7 +3,7 @@
 /* eslint-disable */
 
 /**
- * One JSON-RPC 2.0 message of plugin protocol v1, as carried in the body of a Content-Length frame. The root validates a whole message: a request or notification is dispatched on method, a response is checked as a success or an error. Result shapes are separate $defs because a response names no method; validate one against the def of the method it answers. No object here sets additionalProperties false: a reader ignores unknown fields, and keys with the prefix x- never carry meaning. Semantics are in docs/contract/plugin-protocol.md. Owner: slopvac-8l4.2.6.
+ * One JSON-RPC 2.0 message of plugin protocol v1, as carried in the body of a Content-Length frame. The root validates a whole message: a request or notification is dispatched on method, a response is checked as a success or an error. Result shapes are separate $defs because a response names no method; validate one against the def of the method it answers. No object here sets additionalProperties false: a reader ignores unknown fields, and keys with the prefix x- never carry meaning. Semantics are in docs/contract/plugin-protocol.md.
  */
 export type SlopvacPluginProtocolV1 = {
   jsonrpc: "2.0";
@@ -464,7 +464,7 @@ export interface InitializeResult {
   protocolVersion: ProtocolVersion;
 }
 /**
- * Pre-spawn declaration. The plugin manifest embeds it, and the manifest is part of the content that `slopvac plugins trust` hashes (plugin-manifest schema, owner slopvac-8l4.2.4). The host decides whether to spawn from this declaration, never from the initialize reply. network true allows the plugin to open connections, and the host does not spawn it in offline mode. hooks lists every hook the plugin may offer. features lists the features it may require or request. The initialize reply must stay inside the declaration.
+ * Pre-spawn declaration. The plugin manifest embeds it, and the manifest is part of the content that `slopvac plugins trust` hashes (plugin-manifest schema). The host decides whether to spawn from this declaration, never from the initialize reply. network true declares that the plugin needs the network: in offline mode the host does not spawn it. That check runs before the spawn only. Nothing is enforced after launch, and a plugin that starts is not network-sandboxed, whatever it declares. hooks lists every hook the plugin may offer. features lists the features it may require or request. The initialize reply must stay inside the declaration.
  *
  * This interface was referenced by `undefined`'s JSON-Schema
  * via the `definition` "PluginDeclaration".

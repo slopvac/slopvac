@@ -11,13 +11,14 @@ An integer field of a report, such as a line, a column or a count, follows the [
 
 - `schema_version` is 3. Lint JSON jumps from 1 to 3, so no report carries 2.
 - JSON escapes: every JSON that slopvac writes through its shared writer spells some code points as lowercase `\uXXXX` escapes. The writer covers `lint --format json`, `codeclimate`, `rdjsonl` and `sarif`, `lint --explain-config --format json`, and the JSON of `rules`, `explain`, `doctor` and the `plugins` commands. The escaped code points are the C1 controls (U+0080 to U+009F), U+061C, U+200E, U+200F, U+2028, U+2029, U+202A to U+202E and U+2066 to U+2069. The C0 controls, the quote and the backslash are escaped as JSON requires. The text outside those characters is written as is. A JSON parser reads back the exact string, and a terminal or editor shows the escape instead of its effect. SARIF also keeps its percent-encoded artifact URIs, and a locator keeps its `%XX` form (see [Locator](#locator)).
-- `plugin_scores`, present only when the config names a scorer, lists one entry per scorer with `hook` and `status`, plus `score` when one was accepted and `min` when one is set. A 3.x reader ignores it. A validator pinned to the 3.0.0 schema rejects it. A `failed` status makes the run exit 2. A `missing` status makes it exit 2 only when `min` is set. A `below-min` status makes it exit 1, or 2 when the run is incomplete. A file read in segments, through a binary extractor or an `extractor` hook, is scored once. The scorer reads the segment texts in reading order, joined by a blank line, with each finding's span in that text. A file read with no text is scored on empty text, so a `min` can fail it. A file whose extraction failed is not scored.
+- `plugin_scores` is an optional field of a document in the 3.0.0 schema, present only when the config routes a scorer. It lists one entry per scorer with `hook` and `status`, plus `score` when one was accepted and `min` when one is set. The status is `scored`, `below-min`, `missing` or `failed`. A reader that does not use scorers may skip the field, but a failed gate or an exit 2 can come from it, as follows. A `failed` status makes the run exit 2. A `missing` status makes it exit 2 only when `min` is set. A `below-min` status makes it exit 1, or 2 when the run is incomplete. A file read in segments, through a binary extractor or an `extractor` hook, is scored once. The scorer reads the segment texts in reading order, joined by a blank line, with each finding's span in that text. A file read with no text is scored on empty text, so a `min` can fail it. A file whose extraction failed is not scored.
 - Consumers must branch on `notices[].code` and `unchecked[].code`, never on the message
   text. A code keeps its meaning for the whole 3.x line. Codes are kebab-case.
 - Extractors share four codes: `extract-unsupported`, `extract-malformed`, `extract-budget`
   and `extract-output-invalid`. Unsupported content inside a supported input, such as a
   Mermaid `gitGraph` block or a PlantUML mind map, is a root `notices` entry with the code
-  `extract-unsupported` and level `info`. The run stays complete and exits 0. Malformed
+  `extract-unsupported` and level `info`. The notice leaves the run complete and does not by
+  itself change the exit status: a run that is otherwise complete and passing exits 0. Malformed
   content (`extract-malformed`) and content over a limit (`extract-budget`) are `unchecked`
   entries at level `warning`. They make the run incomplete and exit 2.
 - An unknown diagram type in a recognized fence, such as `gitGraph` or `@startmindmap`, is
@@ -31,7 +32,8 @@ An integer field of a report, such as a line, a column or a count, follows the [
   password-protected container is an error. A file whose name promises source but holds
   none, such as `.drawio.png`, `.excalidraw.png` or `.drawio.svg`, is `binary-no-source` for
   a binary file and `extract-malformed` with the reason `no diagram source` for a
-  diagram file. A plain PNG or SVG with no source is not an error. It is info and exits 0.
+  diagram file. A plain PNG or SVG with no source is not an error. It is an info notice and does not by
+  itself change the exit status.
 - `extract-output-invalid` belongs to first-party extractors only. The result of a failed
   third-party plugin is `plugin-output-invalid`.
 - `slopvac_version` names the tool build. It does not signal a schema change.

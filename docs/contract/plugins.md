@@ -426,48 +426,13 @@ A published version stays as published only as far as the registry allows. OCI h
 | Any other registry failure. The message names the destination and withholds the detail of the failure, as `plugins sync` does, because it can quote the Docker config or the answer of the registry. | `plugin-publish-failed` |
 | Offline mode, after the signature checks | `offline-network-needed` |
 
-The group replaces the names that earlier drafts of this contract used. No old name stays as an alias.
-
-| Earlier name | Name now |
-| --- | --- |
-| `slopvac packs search` | `slopvac plugins search` |
-| `slopvac pack new`, `pack validate`, `pack test`, `pack publish` | `slopvac plugins new`, `plugins validate`, `plugins test`, `plugins publish` |
-| `slopvac plugins trust --key <fingerprint>`, and the data-pack pinning command | `slopvac plugins pin <namespace> <fingerprint> --key <file>` |
-| The pinning command that confirms a rotation | `slopvac plugins rotate <namespace> <fingerprint> --statement <file> --old-signature <file> --new-signature <file>` |
-| (none) | `slopvac plugins list`, `plugins add`, `plugins untrust`, `plugins build` |
-| `plugins sync`, `status`, `outdated`, `update`, `trust` | Unchanged |
-| The `slopvac packs` placeholder command | Removed. `slopvac plugins` covers it. |
-| `kind = "plugin"` in the manifest, the lockfile, the index and the doctor report | `kind = "code"` |
-| `[[packs]]` and `[[plugins]]` in `slopvac.toml` | One `[[plugins]]` array |
-| Pack, data pack, plugin pack | Plugin, data plugin, code plugin |
-
-Files, keys and codes:
-
-| Earlier name | Name now |
-| --- | --- |
-| `slopvac-pack.toml` | `slopvac-plugin.toml` |
-| `.slopvac/packs.lock` | `.slopvac/plugins.lock` |
-| `pack-manifest.schema.json` | `plugin-manifest.schema.json` |
-| `packs-lock.schema.json` | `plugins-lock.schema.json` |
-| `pack-index.schema.json` | `plugin-index.schema.json` |
-| `docs/contract/packs.md`, `docs/contract/pack-index.md` | `docs/contract/plugins.md`, `docs/contract/plugin-index.md` |
-| `packs` key of the lockfile (`[[packs]]`, `[packs.signature]`) | `plugins` (`[[plugins]]`, `[plugins.signature]`) |
-| `packs` key of the plugin index | `plugins` |
-| `packs` key of the doctor report | `plugins` |
-| Error code `offline-pack-missing` | `offline-plugin-missing` |
-| Error code `pack-revoked` | `plugin-revoked` |
-| Error code `pack-api-unsupported` | `plugin-api-unsupported` |
-| `data.budget` values `pack-files`, `pack-entries`, `pack-bytes` | `plugin-files`, `plugin-entries`, `plugin-bytes` |
-| `--pack` option of the rule case runner | `--plugin` |
-| Site route `/v3/plugins/packs/` | `/v3/plugins/bundled/` |
-
-No release shipped the earlier names, so no old code is retired: each one goes.
+2.x had no plugins, so no plugin command, file, key or code has an earlier name to migrate from.
 
 ### 8.1 Machine output
 
 `plugins list`, `plugins sync`, `plugins add`, `plugins update`, `plugins outdated`, `plugins search` and `plugins publish` take `--format text|json`. `--json` stands for `--format json`, and a command takes one of the two, not both. Text is the default, and its output is the same with or without the flag. With `--format json`, standard output carries one JSON document and nothing else. `schemas/v3/plugins-output.schema.json` describes it. The other commands of the group take neither flag. The JSON spells C1 controls and bidirectional characters as `\uXXXX` escapes, as [the lint report](lint-report.md#read-a-report) describes.
 
-The paths in the `provides` lists of `plugins list` are the decoded, expanded paths: the files that the loader finds once it expands the globs of the manifest, not the globs. A JSON writer escapes U+0000 to U+001F on the wire, and a reader that decodes the document gets the characters back. The command adds no other escape to the decoded path. The escaping convention for control and bidirectional characters is pending; see the Conventions in [README.md](README.md).
+The paths in the `provides` lists of `plugins list` are the decoded, expanded paths: the files that the loader finds once it expands the globs of the manifest, not the globs. On the wire the shared JSON writer escapes the C0 and C1 controls and the bidirectional characters ([cli.md](cli.md)), and a reader that decodes the document gets the characters back. The command adds no other escape to the decoded path.
 
 The document has these members:
 
@@ -599,6 +564,6 @@ A manual run (`workflow_dispatch`) takes a tag and `dry-run`, which is true by d
 | `<=3.12`, `<=3`, `<=3.12.4` | `<3.13`, `<4`, `<=3.12.4` |
 | `>=3.11,<3.13` | the comparators joined with commas |
 
-A bare version inside a list means `=`. Slopvac does not translate a pre-release request such as `3.12.0-rc.1`. The manifest accepts a suffix only on a version with three components, and slopvac's translator then rejects the request without quoting the value. The refusal applies where the host selects the managed launch: sync, which builds the environment, `plugins trust`, which refuses before it records trust, and the start of the plugin. Lint does not select the managed launch, so its trust query still finds a matching record trusted. The plugin's data files need no interpreter. A trusted plugin's rules, styles and taggers therefore load while slopvac cannot translate the request.
+A bare version inside a list means `=`. Slopvac does not translate a pre-release request: a version with a suffix after its three components. The manifest accepts a suffix only on a version with three components, and slopvac's translator then rejects the request without quoting the value. The refusal applies where the host selects the managed launch: sync, which builds the environment, `plugins trust`, which refuses before it records trust, and the start of the plugin. Lint does not select the managed launch, so its trust query still finds a matching record trusted. The plugin's data files need no interpreter. A trusted plugin's rules, styles and taggers therefore load while slopvac cannot translate the request.
 
 The host behaviors in sections 3 to 11 (conflict notices, genre ties, digest mismatch, the command surface and key handling) get tests in the engine and plugin loader, which cite this file.

@@ -593,13 +593,13 @@
     },
     "Source": {
       "additionalProperties": false,
-      "description": "A data plugin or code plugin the project depends on. The lockfile pins the digest and records the kind.",
+      "description": "A data plugin or code plugin the project depends on. The lockfile records the kind. For an `oci://`, `https://` or `git+https://` source, and a path to a project archive file, it pins a content digest; for a path to a project directory it records the path and no digest (docs/contract/plugins.md, section 8).",
       "patternProperties": {
         "^x-": true
       },
       "properties": {
         "env": {
-          "description": "Names of the environment variables of the slopvac process that a code plugin may receive, each listed once. The plugin gets only the names that its manifest also lists in `env`. No other variable reaches it. Semantics: docs/contract/config.md, section 1.3.1.",
+          "description": "Names of the environment variables of the slopvac process that a code plugin may receive, each listed once. The plugin gets only the names that its manifest also lists in `env`. No other variable of the slopvac process reaches it. The host adds its own baseline, which no list grants: `PATH` and `LANG` on Unix, `SystemRoot` and `PATH` on Windows. Semantics: docs/contract/config.md, section 1.3.1.",
           "items": {
             "$ref": "#/$defs/EnvName"
           },
@@ -610,7 +610,7 @@
           "$ref": "common.schema.json#/$defs/ExternalPluginId"
         },
         "source": {
-          "description": "An `oci://` reference, a `git+https://` URL with a commit, or a path relative to the config file.",
+          "description": "An `oci://` reference, an `https://` archive URL, a `git+https://` URL that ends in `@` and a 40-digit commit, or a path relative to the config file.",
           "minLength": 1,
           "type": "string"
         },
@@ -773,7 +773,7 @@
       "type": "array"
     },
     "plugins": {
-      "description": "Data plugins and code plugins the project uses, in one list. Each id appears once, and `core` is reserved for the built-in plugin. A code plugin also needs `slopvac plugins trust`; one that is not trusted never starts.",
+      "description": "Data plugins and code plugins the project uses, in one list. Each id appears once, and `core` is reserved for the built-in plugin. Every plugin needs trust before it is used: no file of an untrusted data plugin loads, and an untrusted code plugin never starts. Trust comes from `slopvac plugins trust`, which records it per user, or from a `SLOPVAC_TRUST` grant, which needs no local record. Pinning a publisher key grants none. For a signed `oci://` plugin the order is: pin the publisher key, install (`plugins add` or `plugins sync`), trust, then lint. Semantics: docs/contract/plugins.md, section 8.",
       "items": {
         "$ref": "#/$defs/Source"
       },

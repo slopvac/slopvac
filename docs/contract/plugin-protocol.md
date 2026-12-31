@@ -22,9 +22,9 @@ A code plugin is a separate program, and its manifest declares `kind = "code"` (
 The framing is the one the Language Server Protocol uses. Each message is a header block, an empty line, and a body:
 
 ```text
-Content-Length: 87\r\n
+Content-Length: 33\r\n
 \r\n
-{"jsonrpc":"2.0", ... }
+{"jsonrpc":"2.0","method":"exit"}
 ```
 
 - The body is one JSON value in UTF-8 without a byte order mark. `Content-Length` counts the body bytes.
@@ -83,11 +83,11 @@ host                                plugin
 4. **Work.** The host sends hook requests (section 5).
 5. **Shutdown.** The host sends `shutdown`. The plugin finishes or abandons pending work, answers `null`, and answers every later request except `exit` with `invalid-request`. The host then sends `exit`. The plugin exits with status 0 after `shutdown` and `exit`, and with status 1 after `exit` alone.
 6. **End of input.** Closing the plugin's standard input has the effect of `exit`. A plugin that sees end of input exits at once.
-7. **Kill.** The host kills a plugin that has not exited 2 seconds after `exit`. It kills the whole process group, so the children of the plugin die too. Native Windows is out of scope for 3.0.
+7. **Kill.** The host kills a plugin that has not exited 2 seconds after `exit`. The kill targets the plugin's process group and the descendants that a walk of the process tree finds, deepest first, then the group and its leader. A descendant that left the group can survive: on macOS and on a Unix without pidfds it is only reported, or not found at all (threat-model.md, section 8, residual risk R2). Native Windows is out of scope for 3.0.
 
 A plugin that exits or crashes mid-run fails all its pending requests with `plugin-exited`. The host reports the exit status and the tail of standard error (section 7). It does not restart the plugin in the same run. The affected operation is incomplete, and the run exits 2.
 
-The host sends `shutdown` and `exit` when the run ends, including after an error. A `lint` run whose inputs take more than one config sends them to the plugins of each config when that config's inputs are done, before the plugins of the next config start (config.md, section 1.3.5). No plugin outlives the host. The host uses a drop guard and a signal handler so that a Ctrl-C kills the process groups.
+The host sends `shutdown` and `exit` when the run ends, including after an error. A `lint` run whose inputs take more than one config sends them to the plugins of each config when that config's inputs are done, before the plugins of the next config start (config.md, section 1.3.5). The host uses a drop guard and a signal handler so that a Ctrl-C runs the same kill on each plugin's process group and descendants. A host that is killed outright, such as by `SIGKILL`, runs neither. The plugin then sees end of input (step 6) and must exit, but nothing forces it to. A descendant that escaped the group can outlive the host in any case, as residual risk R2 states.
 
 ## 4. Capability negotiation
 

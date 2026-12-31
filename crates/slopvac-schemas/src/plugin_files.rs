@@ -285,8 +285,8 @@ struct Locked {
     source: String,
     /// The content digest. A path source that names a project directory has none: the lock pins
     /// the path alone. A path source that names an archive file pins the digest of the file. A
-    /// lock written before that can still hold a digest for a directory, and no load checks the
-    /// directory against it. An `oci`, `https` or `git` source needs it.
+    /// lock can still hold a digest for a directory, and no load checks the directory against
+    /// it. An `oci`, `https` or `git` source needs it.
     #[schemars(transform = absent_not_null)]
     digest: Option<Digest>,
     /// Present when the host verified a minisign signature.

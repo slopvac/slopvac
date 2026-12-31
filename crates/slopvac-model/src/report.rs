@@ -1248,7 +1248,7 @@ pub struct Document {
     /// Prose axis.
     pub prose: AiRegisterSummary,
     /// One entry per scorer route of the config, in config order. Absent when the config routes
-    /// no scorer, so such a report matches one from 3.0.0.
+    /// no scorer.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

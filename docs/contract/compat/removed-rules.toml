@@ -1,6 +1,7 @@
 # The 2.x rules that 3.0 removes. They have no 3.0 id: `slopvac migrate` drops every
 # reference to them (config entries, suppression directives).
-# Hand-written source of truth. Read by crates/slopvac-migrate/tests/fixtures/generate.py.
+# Hand-written source of truth. scripts/contract/convert_rules_v2_to_v3.py reads it (the
+# core-categories entry of scripts/generated.py), and so do the contract and migrate tests.
 # tests/contract/test_removed_rules.py checks that each id is a 2.x rule and not a 3.0 rule.
 # `reason` is one line. `source` names the decision. A merged rule's `reason` names the rule
 # that holds its check now, and a 3.x config that names the merged rule's id is read as that
@@ -33,7 +34,7 @@ source = "user decision, 2026-11-16, see slopvac-8l4.3.43"
 
 [[rules]]
 id = "ste-words.spelling"
-reason = "The locale spelling rule (core:spelling.locale-variant in earlier 3.0 builds) left; a spelling library will bring locale checks back."
+reason = "3.0 has no spelling rule; the deprecated locale setting changes no finding."
 source = "owner rule review, 2026-12-25, see slopvac-sc49.20 and slopvac-8l4.26"
 
 [[rules]]
