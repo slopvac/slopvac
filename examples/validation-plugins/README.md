@@ -88,7 +88,8 @@ the project first, because `plugins add` takes a path source only inside the pro
 ### Install a Python pack
 
 A Python pack ships as `<out>/managed/<id>`, which names `python = "3.12"`. slopvac builds its
-environment with a Python 3.12 that uv manages, and `plugins sync --offline` downloads nothing.
+environment with a Python 3.12 that uv manages, and `plugins sync --offline`
+builds it without network access.
 Install that interpreter once, before you start the second shell, and tell the shell where it is,
 because its new `HOME` has none:
 

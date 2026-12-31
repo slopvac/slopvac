@@ -102,7 +102,7 @@ fn a_listed_tagger_tags_a_sentence_and_a_gated_rule_fires_only_in_it() {
     assert_eq!(run.unchecked("doc.md"), Vec::<String>::new());
 }
 
-/// A listed plugin whose hook isn't named in `[hooks]` changes nothing: the process never
+/// A listed plugin whose hook isn't named in `[hooks]` stays off: the process never
 /// starts, and the gated rule never fires.
 #[test]
 fn a_tagger_hook_that_hooks_does_not_name_changes_nothing() {
@@ -362,7 +362,7 @@ fn nightly_the_tags_of_several_taggers_add_up_against_one_ceiling() {
     assert_eq!(run.code, Some(2));
 }
 
-/// No memoization. The run sends one request per document and caches nothing.
+/// No memoization. The run sends one request per document on every run.
 ///
 /// Two files with identical text are two documents of the request, and a second run sends
 /// them again.

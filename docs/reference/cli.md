@@ -204,7 +204,7 @@ Usage: slopvac migrate [OPTIONS] [path]
 
 ### `slopvac report`
 
-Preview an issue report for the slopvac repository. The command prints the exact target, title and body, with paths, user and host names and secrets removed as far as it can tell, and warns about text that may still hold a credential. It posts nothing. It prints a prefilled issue-form URL. --body-file writes the body to a file, --gh prints the exact `gh issue create` command for that file, and --gh --yes runs it through the GitHub CLI after you have read the preview. Slopvac never reads a token: `gh` holds the login. Run `slopvac prime report` for the workflow an agent follows, including the user's approval of the exact text.
+Preview an issue report for the slopvac repository. The command prints the exact target, title and body, with paths, user and host names and secrets removed as far as it can tell, and warns about text that may still hold a credential. It prints a prefilled issue-form URL for you to open. --body-file writes the body to a file, --gh prints the exact `gh issue create` command for that file, and --gh --yes runs it through the GitHub CLI after you have read the preview. Slopvac never reads a token: `gh` holds the login. Run `slopvac prime report` for the workflow an agent follows, including the user's approval of the exact text.
 
 ```text
 Usage: slopvac report [OPTIONS] --title <TEXT> <CATEGORY>
@@ -220,7 +220,7 @@ Usage: slopvac report [OPTIONS] --title <TEXT> <CATEGORY>
 | `--body-file` | Write the previewed body to this file. The write replaces the file in one step. |
 | `--gh` | Print the exact `gh issue create` command for the body file. It needs --body-file. |
 | `--yes` | With --gh: run that command after the preview. Offline mode refuses it. |
-| `--unattended` | With --gh: file without a preview step. A released build refuses it and files nothing: preview the post and get the user's approval first. |
+| `--unattended` | With --gh: file without a preview step. A released build refuses it before it files: preview the post and get the user's approval first. |
 | `--open` | Open the prefilled issue form in a browser. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
 | `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |

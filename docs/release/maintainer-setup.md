@@ -97,7 +97,7 @@ Without `--spec`, `update-pins` pins both families and refuses to write unless e
 
 ## Check the setup
 
-Run the `Publish to PyPI` workflow by hand (`workflow_dispatch`) on a branch with `dry-run` on. It exercises the build and tests and publishes nothing. The first real upload happens only when someone pushes an `rc/vX.Y.Z-rc.N` or `vX.Y.Z` tag and approves the `pypi` environment.
+Run the `Publish to PyPI` workflow by hand (`workflow_dispatch`) on a branch with `dry-run` on. It runs the build and tests and stops before the upload. The first real upload happens only when someone pushes an `rc/vX.Y.Z-rc.N` or `vX.Y.Z` tag and approves the `pypi` environment.
 
 ## Release signing key
 
@@ -223,7 +223,7 @@ When `index-push` stops because another run published the index first, or becaus
 
 The `plugin-index` group holds one running and one pending `index-push`. When a third run reaches the group, GitHub cancels the pending job with the message "Canceling since a higher priority waiting request for 'plugin-index' exists". The run of that job has published its plugin, and the Actions list shows that run and its `index-push` as canceled. To add the plugin to the index, open that run once the group is free, choose "Re-run all jobs" and approve `plugins-signing` again. The push job exits 0 for a version that it already published. Do not re-run `index-push` alone, because its compare and swap refuses the old snapshot once another run has published the index.
 
-`index-build` lists every tag of `ghcr.io/slopvac/plugin-index` to pick the index version. The listing stops at 10,000 tags or after 120 seconds. When the registry holds more tags, or the listing does not finish in time, the job publishes nothing. An incomplete listing could miss a version tag.
+`index-build` lists every tag of `ghcr.io/slopvac/plugin-index` to pick the index version. The listing stops at 10,000 tags or after 120 seconds. When the registry holds more tags, or the listing does not finish in time, the job stops before it publishes. An incomplete listing could miss a version tag.
 
 GHCR can answer `DENIED` instead of `name unknown` for a `plugin-index` package that does not exist yet. The first publication then refuses, because only `name unknown` counts as an empty repository. To recover, push any artifact to `ghcr.io/slopvac/plugin-index` once by hand, under a tag that is not `latest` and not of the form `1.0.<n>`. That push creates the package. Then run the first publication again, or ask the release lead.
 

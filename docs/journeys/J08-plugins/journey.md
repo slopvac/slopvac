@@ -160,7 +160,7 @@ EOF
 
 - **Expect:** `pin exit=0`. `again exit=0` and `store unchanged`. `second exit=2` with `error[namespace-bound]`. `other exit=0`. The last line is `[('example.com', 'acme', 'k2'), ('ghcr.io', 'acme', 'k1')]`: the default registry is `ghcr.io`, and each pin holds the fingerprint of its key.
 - **Expect (negative):** the refused second pin leaves the first pin as it was.
-- **Trace:** `docs/contract/plugins.md` section 8 (a pin binds a key to the pair of host and namespace; the same key twice changes nothing; a pair with another key gives `namespace-bound`) and section 12 (K10, K14), `crates/slopvac-plugins/src/cli.rs:3287`.
+- **Trace:** `docs/contract/plugins.md` section 8 (a pin binds a key to the pair of host and namespace; the same key twice keeps the existing pin and exits 0; a pair with another key gives `namespace-bound`) and section 12 (K10, K14), `crates/slopvac-plugins/src/cli.rs:3287`.
 
 ### S14 -- Refuse invalid pins {#S14}
 

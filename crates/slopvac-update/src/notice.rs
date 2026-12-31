@@ -627,6 +627,11 @@ mod tests {
         let c = ctx(Some("doctor"), NO_ENV, T0 + CACHE_TTL_SECS);
         assert_eq!(run(&c, &cache, &f).unwrap().latest, "3.1.0");
         assert_eq!(f.calls(), 1);
+        assert_eq!(
+            cache.read().unwrap(),
+            entry(T0 + CACHE_TTL_SECS, "3.1.0"),
+            "the refresh replaces the stale entry on disk"
+        );
     }
 
     #[test]

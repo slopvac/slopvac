@@ -357,7 +357,7 @@ sv_run "vim" o.txt "$DENY" "$SLOPVAC" setup hk:vim; grep -o '^error\[[a-z-]*\]' 
 
 - **Expect:** `plan exit=0` and `plan 0 [('.zed/slopvac.md', 'write', 'planned')]`. `diff exit=0` and the count `1`. The first `check` gives exit 1 and `check 1 [('.zed/slopvac.md', 'write', 'missing')]`. Then `plan, diff and check wrote nothing`. `apply exit=0` and `apply 0 [('.zed/slopvac.md', 'write', 'committed')]`, then `file written`. The second `check` gives `check exit=0` and `check 0 [('.zed/slopvac.md', 'write', 'current')]`. `remove exit=0` and `remove 0 [('.zed/slopvac.md', 'remove', 'removed')]`, then `remove started no plugin` and `file removed`. `vim exit=2` and `error[config-hook-unclaimed]`.
 - **Expect (negative):** a plan, a diff and a check write nothing. A removal deletes the recorded file without `--apply` and starts no plugin, so it runs under `"$DENY"`.
-- **Trace:** `docs/guides/agent-setup.md` (Set up a harness from a plugin recipe), `docs/contract/config.md` section 1.3.4 (`recipes`), `crates/slopvac/src/setup_recipe.rs` (a removal makes the route checks and spawns nothing).
+- **Trace:** `docs/guides/agent-setup.md` (Set up a harness from a plugin recipe), `docs/contract/config.md` section 1.3.4 (`recipes`), `crates/slopvac/src/setup_recipe.rs` (a removal runs the route checks alone, with no plugin spawn).
 
 ### S11 -- Refuse an options table on a tagger and a changed plugin tree {#S11}
 
@@ -610,7 +610,7 @@ done
 
 ### S20 -- Read a DOCX through the validation binary extractor of each SDK {#S20}
 
-- **Do:** for each language, map `docx` to the binary extractor pack in `[formats]` and lint the sample. The step prints only the findings of the slop-lexicon rule, so a new rule that fires on the sample changes nothing. Then lint without the mapping, and with the mapping after `plugins untrust`.
+- **Do:** for each language, map `docx` to the binary extractor pack in `[formats]` and lint the sample. The step prints only the findings of the slop-lexicon rule, so the output stays the same when a new rule fires on the sample. Then lint without the mapping, and with the mapping after `plugins untrust`.
 
 ```sh
 . "$JLIB"

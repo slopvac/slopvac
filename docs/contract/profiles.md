@@ -37,7 +37,7 @@ The file lists the 2.x rules that 3.0 drops, the rules that it merged into anoth
 ### Migrate decisions
 
 - `--preserve-behavior` writes `core:legacy-<profile>` as the style, as step E1 says. 2.x used `legacy-<profile>`. The new name is intended.
-- A suppression directive whose rule id has no 3.0 name stops the migration. `migrate` reports it as a `config-legacy-dropped` blocker that names the file and line, exits 2 and writes nothing.
+- A suppression directive whose rule id has no 3.0 name stops the migration. `migrate` reports it as a `config-legacy-dropped` blocker that names the file and line, and exits 2 before it writes.
 
 ### Judgement rules
 

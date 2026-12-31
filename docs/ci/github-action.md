@@ -171,13 +171,13 @@ The action itself refuses `rdjsonl-file`, `sarif-file` and the Code Climate path
 
 See `action.yml` at the repository root for every input and output. The action has no 2.x compatibility mode. It gets the binary in one of two ways.
 
-With the `binary` input, the action installs nothing and runs no version check. You must supply a 3.0 or later CLI at that path and verify it yourself.
+With the `binary` input, the action runs the CLI at that path as it is, without an install step or a version check. You must supply a 3.0 or later CLI at that path and verify it yourself.
 
 With an empty `binary`, the action installs from PyPI and then refuses a version older than 3.0. The `version` input decides how much it verifies:
 
 - An explicit `version` is installed with `uv tool install slopvac==<version>`, with no hash check and no restriction to wheels. It fixes the version number, not the bytes.
 - An empty value resolves the latest stable release on PyPI when the step runs, pins that exact version and installs it with `--require-hashes`, `--only-binary :all:` and `--no-deps`. So uv installs only a wheel whose sha256 matches and never builds a source distribution.
-- The lookup address is `https://pypi.org/pypi/slopvac/json`, and no environment variable changes it. If the lookup fails, the step fails and installs nothing. When the latest stable release is older than 3.0, the step stops with an error that says so before it installs anything.
+- The lookup address is `https://pypi.org/pypi/slopvac/json`, and no environment variable changes it. If the lookup fails, the step fails before the install. When the latest stable release is older than 3.0, the step stops with an error that says so before it installs anything.
 - The hashes come from PyPI's metadata. They tie the installed bytes to what PyPI published, not to a signed release.
 
 `scripts/action_v3.py` holds the action's messages as literals in the script, outside the Rust message registry that covers the binary.

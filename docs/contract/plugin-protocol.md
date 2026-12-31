@@ -107,7 +107,7 @@ A version is a major version in the sense of policies.md section 3.6. A change w
 - A required feature that the host lacks stops the load. The host reports `required-feature-missing` (-32002) with the feature name. A missing optional feature is skipped without notice. The plugin finds out from the host's list in `initialize`.
 - The registry of v1 holds one feature, `document-path`. With it granted, each `Document` carries a `path` (section 8). Without it the plugin sees no path.
 - A name with the prefix `x-` is a private extension. Two parties may agree on one. Everyone else ignores it. A name that is neither registered nor prefixed is ignored as unknown, and as a required feature it stops the load.
-- `requiresNetwork` in the reply repeats the manifest declaration (section 4.3). It informs and grants nothing. A plugin that declares no network and connects anyway breaks the contract. The host cannot detect that in 3.0 (section 11.2).
+- `requiresNetwork` in the reply repeats the manifest declaration (section 4.3). The host checks it against the manifest and grants from the manifest declaration alone. A plugin that declares no network and connects anyway breaks the contract. The host cannot detect that in 3.0 (section 11.2).
 
 ### 4.3 Pre-spawn declaration
 
@@ -148,8 +148,8 @@ The lifecycle methods are `initialize`, `initialized`, `shutdown`, `exit` and `$
 - **Taggers, extractors, binary extractors, fixers and scorers are deterministic.** The same request gets the same result. Run-to-run differences would break the golden suite and the cache. A provider is the one exception.
 - **A provider is the only hook that may use the network.** Slopvac core calls a provider only from `slopvac review`, and `lint` leaves every provider idle. The call needs a plugin that the user trusted and named under `[review] provider`. The host sends the text the review type needs and no more (policies.md section 1.5). The `model` in each result entry is the name the provider reports. The host compares it with the author model and the requested reviewer model, and adds the notices in policies.md section 1.5.
 - **A fixer works inside host-authorized envelopes.** The request holds only the findings the user selected. Each edit names one of them by index in `finding` and must lie inside that finding's span, endpoints included. A zero-width edit at the start or end of the span counts as inside. The host rejects every edit of a document when one edit names a missing finding, lies outside its finding span, or overlaps another edit. It reports that document as failed with `plugin-output-invalid`. v1 has no approval path for wider edits, so a fixer that needs a wider range reports the finding unfixed. The host applies accepted edits atomically per file (section 11.2). The host requests fixer edits against the text that it read and linted for the write, and commits them with that text as the expected original. A plugin fix passes the same checks as a built-in fix. It is skipped whole when an edit touches a protected region or overlaps an accepted edit. Under `--diff-base` or `--diff-working-tree`, it is also skipped when an edit touches a line that did not change. Two insertions at one offset overlap. The host accepts at most 1,000 edits and 1 MiB of inserted text per result and per document across all fixers. A result that would pass a limit across fixers is dropped whole with the `fix-plugin-budget` notice. A file read through an extractor gets no fixer request.
-- **A recipe writes nothing.** It returns a plan. The host checks each path, shows the plan, and applies it only when the command allows writes (section 8.2).
-- **A reporter returns text.** It does not write files. The host writes `output` unchanged only to the file that `--out` names. Before it writes `output` to standard output, it escapes every control character other than newline and tab as `\u{..}`, each backslash as `\\`, each `::` at a line start and each `##[`. The result's `media_type` changes nothing; the host ignores it.
+- **A recipe only returns a plan.** The host checks each path, shows the plan, and applies it only when the command allows writes (section 8.2).
+- **A reporter returns text.** It does not write files. The host writes `output` unchanged only to the file that `--out` names. Before it writes `output` to standard output, it escapes every control character other than newline and tab as `\u{..}`, each backslash as `\\`, each `::` at a line start and each `##[`. The host writes the same bytes whatever the result's `media_type`.
 
 ### 5.3 Batching
 
@@ -248,7 +248,7 @@ Detection follows these rules:
 
 A [`BinaryDocument`](../../schemas/v3/plugin-protocol.schema.json#/$defs/BinaryDocument) carries the whole file inline. `bytes` holds standard base64 (RFC 4648 section 4) with padding and no line breaks, and `byte_length` holds the decoded length. Inline bytes keep the protocol free of a shared file system, and they close the race between a check of the file and its use. A plugin answers `invalid-params` for the whole request when `bytes` does not decode, or decodes to a length other than `byte_length`. `path` follows the `document-path` rule of section 8.1.
 
-The plugin gets every byte of the file. That includes images, revision history, comments, embedded objects and metadata. The host strips nothing (section 11.2).
+The plugin gets every byte of the file (section 11.2). That includes images, revision history, comments, embedded objects and metadata.
 
 #### 5.5.3 Segments
 

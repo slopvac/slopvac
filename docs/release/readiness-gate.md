@@ -220,7 +220,7 @@ Each match is listed as `path:line`.
 - In full mode with `--candidate`, the promotion check, a match fails the item as well.
 - Any other run, such as an `rc/vX.Y.Z-rc.N` tag or a pull request run, lists the matches and passes.
 
-When the item is enforced, it reads the files tracked in the commit of the selected tag: `--candidate` in full mode, else the stable `--tag`. It does not read the working tree, so a local edit or a deleted file changes nothing. Unless a match already failed it, the item is incomplete in these cases:
+When the item is enforced, it reads the files tracked in the commit of the selected tag: `--candidate` in full mode, else the stable `--tag`. It does not read the working tree, so the result is the same with or without a local edit or a deleted file. Unless a match already failed it, the item is incomplete in these cases:
 
 - The selected tag does not resolve.
 - A file cannot be read as UTF-8.

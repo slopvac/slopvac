@@ -2,7 +2,7 @@
 
 Status: contract for 3.0. Network policy: `policies.md`, sections 1.2, 1.3 and 1.7. The JSON shape is [`doctor-report`](../../schemas/v3/doctor-report.schema.json), and the schema holds the field descriptions.
 
-`slopvac doctor` reports the state of the binary, its configuration and its local data. It answers one question: what does a run on this machine see? It reads local files only, opens no connection, and changes nothing on disk.
+`slopvac doctor` reports the state of the binary, its configuration and its local data. It answers one question: what does a run on this machine see? It reads local files only, opens no connection for the report, and leaves your project files as they were. After the report, the update notice that follows `doctor` may fetch the latest version and write the per-user `update-check.json` cache when that cache has no usable entry or its entry is at least 24 hours old. Offline mode, `CI` and the opt-outs turn that check off (policies.md, sections 1.2 to 1.4; `crates/slopvac-update/src/notice.rs`).
 
 ## 1. Command line
 
