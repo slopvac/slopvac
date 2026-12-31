@@ -89,7 +89,7 @@ jobs:
       - name: List the changed files
         id: changed
         if: steps.base.outputs.sha != ''
-        uses: sjors-agentic/ci-workflows/actions/changed-files@86391e748a9ab82561ccc9273ac3cfca19a39db1 # v3.11.0
+        uses: sjors-agentic/ci-workflows/actions/changed-files@e1598675507374df686fbfb61680cb5abe72acad # v3.14.0
         with:
           base-sha: ${{ steps.base.outputs.sha }}
 
@@ -373,7 +373,7 @@ jobs:
       - name: Check the tarballs ship no agent or tooling path
         working-directory: .
         env:
-          CIWF_REF: 86391e748a9ab82561ccc9273ac3cfca19a39db1 # v3.11.0
+          CIWF_REF: e1598675507374df686fbfb61680cb5abe72acad # v3.14.0
           CIWF_MODE: block
           CIWF_PACKAGES: ${{ steps.pack.outputs.tarballs }}
           PYTHONPATH: ""
