@@ -911,4 +911,9 @@ fn configure_topic_explains_house_style_mapping() {
     assert!(text.contains("## House style"));
     assert!(text.contains("styles = [\"google\"]"));
     assert!(!render(Some("configure"), Level::Minimal).contains("## House style"));
+    let full = render(Some("configure"), Level::Full);
+    assert!(
+        full.contains("An `[[overrides]]` entry or front matter ranks above the project config.")
+    );
+    assert!(!full.contains("--profile"));
 }
