@@ -71,9 +71,28 @@ Every job that mints a token from the release GitHub App runs in the `release-ap
   The environment does not admit `slopvac-plugin-v*` yet, so the `release` job of `publish-plugin-sdk.yml` cannot start, and release-please's release for an SDK tag is not published. Admit the pattern only after a creation ruleset limits who creates those tags and the immutable ruleset covers them.
 - Also allow the branches `release-verify/v*` in this environment and in the `release` environment, which holds the release signing key. A stable `release.yml` run starts on the branch `release-verify/vX.Y.Z`, which the `stable-release` job creates at the release PR's merge commit, so its sign, tap and tag jobs deploy from that branch. The branch runs its own workflow files with both keys, so the environments admit the pattern only while a ruleset covers it. Set it up in this order:
   1. Create the ruleset `branches: release-verify/v* written by the release app only`: the `creation`, `update`, `deletion` and `non_fast_forward` rules on `refs/heads/release-verify/v*`, with the release App as its only bypass actor. The App creates the branch in `release-stable.yml` and deletes it in `release-after.yml`.
-  2. Check that no `release-verify/v*` branch exists: `gh api repos/slopvac/slopvac/git/matching-refs/heads/release-verify/ --jq length` prints `0`. Anyone with write access could create such a branch before the ruleset existed. Delete each one it lists with `gh api -X DELETE repos/slopvac/slopvac/git/refs/heads/release-verify/vX.Y.Z` before you go on.
-  3. Add the branch policy `release-verify/v*` to the `release-app` environment.
-  4. Add the same branch policy to the `release` environment.
+  2. Check that no `release-verify/v*` branch exists: `gh api repos/slopvac/slopvac/git/matching-refs/heads/release-verify/ --jq length` prints `0`. Anyone with write access could create such a branch before the ruleset existed. The ruleset lets only the release App delete one, so your own `gh` login is refused. List them with `gh api repos/slopvac/slopvac/git/matching-refs/heads/release-verify/ --jq '.[].ref'`, and delete each one as the App. To do that, save the script below as `delete-release-branch.sh` and run `bash delete-release-branch.sh <private-key-file> <ref>`, with a ref that the list printed. The key file is a private key of the release App, from the Private keys section of the App's settings. If you generate a key for this, delete it in those settings and delete the file afterwards.
+
+     ```sh
+     #!/usr/bin/env bash
+     set -euo pipefail
+     key_file="$1" ref="$2" repo=slopvac/slopvac
+     case "$ref" in refs/heads/release-verify/*) ;; *) echo "not a release-verify ref: $ref" >&2; exit 2 ;; esac
+     b64() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+     client="$(gh variable get RELEASE_APP_CLIENT_ID --repo "$repo")"
+     now="$(date +%s)"
+     claims="$(printf '{"iat":%s,"exp":%s,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "$client" | b64)"
+     unsigned="$(printf '{"alg":"RS256","typ":"JWT"}' | b64).$claims"
+     jwt="$unsigned.$(printf %s "$unsigned" | openssl dgst -sha256 -sign "$key_file" | b64)"
+     id="$(curl -fsS -H "Authorization: Bearer $jwt" "https://api.github.com/repos/$repo/installation" | jq -r .id)"
+     token="$(curl -fsS -H "Authorization: Bearer $jwt" -X POST "https://api.github.com/app/installations/$id/access_tokens" \
+       -d '{"repositories":["slopvac"],"permissions":{"contents":"write"}}' | jq -r .token)"
+     GH_TOKEN="$token" gh api -X DELETE "repos/$repo/git/$ref"
+     ```
+
+  3. Run the check of step 2 again, after any deletion and immediately before the next step. Go on only when it prints `0`, because an environment that admits the pattern gives its key to any `release-verify/v*` branch.
+  4. Add the branch policy `release-verify/v*` to the `release-app` environment.
+  5. Add the same branch policy to the `release` environment.
 - Add no required reviewers. Release-please and the pin check run unattended, and a reviewer would stop them.
 - Leave admin bypass as the other environments have it.
 - Add the `RELEASE_APP_PRIVATE_KEY` environment secret: the private key of the release App. `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_SLUG` stay repository variables.

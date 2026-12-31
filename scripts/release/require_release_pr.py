@@ -3,12 +3,13 @@
 The ``stable-release`` job of ``release-stable.yml`` runs this before it creates the release
 branch or dispatches release.yml::
 
-    python3 scripts/release/require_release_pr.py SHA --repo O/R
+    python3 scripts/release/require_release_pr.py SHA --repo O/R --bot LOGIN
 
 A push to main that moves the root package of ``.release-please-manifest.json`` to a stable
 X.Y.Z releases only when SHA is the merge commit of exactly one merged pull request, and that
 pull request is release-please's release PR:
 
+* the release App opened it: its author is LOGIN, ``<app slug>[bot]``;
 * its head branch starts with ``release-please--`` and lives in O/R, not in a fork;
 * its base branch is ``main``;
 * it carries the ``autorelease: pending`` label. In stable mode the root package sets
@@ -70,9 +71,12 @@ def _field(value: object, *keys: str) -> object:
     return value
 
 
-def release_pr_problems(pr: dict[str, object], repo: str) -> list[str]:
-    """Why ``pr`` is not release-please's release PR of ``repo``; empty when it is."""
+def release_pr_problems(pr: dict[str, object], repo: str, bot: str) -> list[str]:
+    """Why ``pr`` is not the release PR that ``bot`` opened in ``repo``; empty when it is."""
     problems = []
+    author = _field(pr, "user", "login")
+    if author != bot:
+        problems.append(f"author {author!r} is not {bot!r}")
     head = _field(pr, "head", "ref")
     if not isinstance(head, str) or not head.startswith(RELEASE_BRANCH_PREFIX):
         problems.append(f"head branch {head!r} does not start with {RELEASE_BRANCH_PREFIX!r}")
@@ -89,7 +93,7 @@ def release_pr_problems(pr: dict[str, object], repo: str) -> list[str]:
     return problems
 
 
-def require_release_pr(sha: str, *, repo: str, run: Runner) -> int:
+def require_release_pr(sha: str, *, repo: str, bot: str, run: Runner) -> int:
     """The number of the one merged release PR with merge commit ``sha``; raises otherwise."""
     if not _SHA.fullmatch(sha):
         raise ValueError(f"not a full lowercase commit sha: {sha}")
@@ -100,7 +104,7 @@ def require_release_pr(sha: str, *, repo: str, run: Runner) -> int:
         found = ", ".join(f"#{pr.get('number')}" for pr in prs) or "none"
         raise ValueError(f"expected one merged pull request with merge commit {sha}, found {found}")
     pr = prs[0]
-    problems = release_pr_problems(pr, repo)
+    problems = release_pr_problems(pr, repo, bot)
     if problems:
         raise ValueError(
             f"#{pr.get('number')} is not a release-please release PR: " + "; ".join(problems)
@@ -115,9 +119,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Require the merged release PR of a push.")
     parser.add_argument("sha")
     parser.add_argument("--repo", required=True)
+    parser.add_argument("--bot", required=True, help="login of the release App")
     args = parser.parse_args(argv)
     try:
-        number = require_release_pr(args.sha, repo=args.repo, run=gh)
+        number = require_release_pr(args.sha, repo=args.repo, bot=args.bot, run=gh)
     except (ValueError, RuntimeError) as err:
         print(f"require_release_pr: {err}", file=sys.stderr)
         return 1

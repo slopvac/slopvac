@@ -1,7 +1,7 @@
 """The release-PR check of release-stable.yml (scripts/release/require_release_pr.py).
 
 A push to main releases only when its commit is the merge commit of exactly one merged
-release-please PR: head branch ``release-please--*`` in this repository, base ``main``, label
+release-please PR: opened by the release App, head branch ``release-please--*`` in this repository, base ``main``, label
 ``autorelease: pending``. Anything else fails closed before the job creates the release branch
 or dispatches release.yml. The GitHub API is a fake that answers the one read; a stub ``gh`` on
 PATH covers the command line.
@@ -30,6 +30,7 @@ SPEC.loader.exec_module(require_release_pr)
 REPO = "slopvac/slopvac"
 SHA = "a" * 40
 OTHER = "b" * 40
+BOT = "release-app[bot]"
 PULLS_URL = f"repos/{REPO}/commits/{SHA}/pulls?per_page=100"
 POSIX_ONLY = pytest.mark.skipif(os.name != "posix", reason="uses a POSIX stub gh")
 
@@ -37,6 +38,7 @@ POSIX_ONLY = pytest.mark.skipif(os.name != "posix", reason="uses a POSIX stub gh
 def pr(
     number: int = 1900,
     *,
+    author: str | None = BOT,
     head: str = "release-please--branches--main",
     head_repo: str | None = REPO,
     base: str = "main",
@@ -49,6 +51,7 @@ def pr(
         "state": "closed",
         "merged_at": merged_at,
         "merge_commit_sha": merge_commit_sha,
+        "user": None if author is None else {"login": author},
         "head": {"ref": head, "repo": None if head_repo is None else {"full_name": head_repo}},
         "base": {"ref": base},
         "labels": [{"name": name} for name in labels],
@@ -72,7 +75,7 @@ class FakeGitHub:
 
 
 def check(fake: FakeGitHub) -> int:
-    return require_release_pr.require_release_pr(SHA, repo=REPO, run=fake)
+    return require_release_pr.require_release_pr(SHA, repo=REPO, bot=BOT, run=fake)
 
 
 def test_the_one_merged_release_pr_of_the_push_passes():
@@ -103,6 +106,9 @@ def test_two_merged_release_prs_for_the_push_fail_closed():
 @pytest.mark.parametrize(
     ("change", "reason"),
     [
+        ({"author": "maintainer"}, r"author 'maintainer' is not 'release-app\[bot\]'"),
+        ({"author": "github-actions[bot]"}, "author 'github-actions"),
+        ({"author": None}, "author None"),
         ({"head": "feat/bump-manifest"}, "head branch 'feat/bump-manifest'"),
         ({"head": "xrelease-please--branches--main"}, "head branch"),
         ({"head_repo": "fork/slopvac"}, "head repository 'fork/slopvac'"),
@@ -146,7 +152,7 @@ def test_a_full_page_fails_closed_instead_of_guessing():
 def test_only_a_full_commit_sha_and_an_owner_repo_are_accepted(sha, repo):
     fake = FakeGitHub([pr()])
     with pytest.raises(ValueError):
-        require_release_pr.require_release_pr(sha, repo=repo, run=fake)
+        require_release_pr.require_release_pr(sha, repo=repo, bot=BOT, run=fake)
     assert fake.calls == []
 
 
@@ -182,7 +188,7 @@ def run_cli(tmp_path: Path, answer: list[dict[str, object]], exit_code: int = 0)
         "STUB_GH_EXIT": str(exit_code),
     }
     done = subprocess.run(
-        [sys.executable, str(SCRIPT), SHA, "--repo", REPO],
+        [sys.executable, str(SCRIPT), SHA, "--repo", REPO, "--bot", BOT],
         capture_output=True,
         text=True,
         check=False,

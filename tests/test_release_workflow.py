@@ -558,6 +558,9 @@ def run_steps(
     return None
 
 
+RELEASE_APP_SLUG = "release-app"
+
+
 def stable_release(repo: Path, sha: str, github: dict[str, Path]):
     """Run the stable-release job for the push of ``sha`` to main."""
     _ = git(repo, "checkout", "-q", "--detach", sha)
@@ -565,6 +568,8 @@ def stable_release(repo: Path, sha: str, github: dict[str, Path]):
         "github.event_name": "push",
         "github.ref": "refs/heads/main",
         "github.sha": sha,
+        # The token mint is a `uses` step, which run_steps skips; this is the output it sets.
+        "steps.app-token.outputs.app-slug": RELEASE_APP_SLUG,
     }
     assert evaluate(str(STABLE_RELEASE["if"]), context)
     return run_steps(STABLE_RELEASE["steps"], context, github, repo)
@@ -574,11 +579,18 @@ def lines(path: Path) -> list[str]:
     return path.read_text().splitlines() if path.exists() else []
 
 
-def merged_pr(github: dict[str, Path], sha: str, head: str = "release-please--branches--main"):
-    """Record a pull request with head branch ``head`` in this repository, merged into main as
-    ``sha`` and labelled `autorelease: pending`, as release-please leaves its release PR."""
+def merged_pr(
+    github: dict[str, Path],
+    sha: str,
+    head: str = "release-please--branches--main",
+    author: str = f"{RELEASE_APP_SLUG}[bot]",
+):
+    """Record a pull request by ``author`` with head branch ``head`` in this repository, merged
+    into main as ``sha`` and labelled `autorelease: pending`, as release-please leaves its
+    release PR."""
     pr = {
         "number": 1900,
+        "user": {"login": author},
         "merged_at": "2027-01-02T03:04:05Z",
         "merge_commit_sha": sha,
         "head": {"ref": head, "repo": {"full_name": "slopvac/slopvac"}},
@@ -652,15 +664,19 @@ def test_a_release_branch_at_another_commit_stops_the_dispatch(history, github):
     assert lines(github["dispatches"]) == []
 
 
-@pytest.mark.parametrize("pr_head", [None, "feat/bump-the-manifest"])
+@pytest.mark.parametrize(
+    "not_the_release_pr",
+    [None, {"head": "feat/bump-the-manifest"}, {"author": "maintainer"}],
+    ids=["no-pr", "other-head", "human-author"],
+)
 def test_a_bump_that_no_release_pr_merged_creates_no_branch_and_dispatches_nothing(
-    history, github, pr_head
+    history, github, not_the_release_pr
 ):
-    """A push that moves the root package to X.Y.Z without being the merge of release-please's
-    release PR fails before the release token, the branch and the dispatch."""
+    """A push that moves the root package to X.Y.Z without being the merge of a release PR the
+    release App opened fails before the branch and the dispatch."""
     repo, commits = history
-    if pr_head is not None:
-        merged_pr(github, commits["bump"], head=pr_head)
+    if not_the_release_pr is not None:
+        merged_pr(github, commits["bump"], **not_the_release_pr)
     done = stable_release(repo, commits["bump"], github)
     assert done is not None
     assert "require_release_pr:" in done.stderr

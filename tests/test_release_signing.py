@@ -188,16 +188,14 @@ def test_require_absent_passes_for_a_path_that_does_not_exist(tmp_path):
     assert result.returncode == 0, result.stderr
 
 
-@pytest.mark.parametrize("kind", ["empty", "tracked", "file", "dangling-symlink"])
+@pytest.mark.parametrize("kind", ["empty", "nonempty", "file", "dangling-symlink"])
 def test_require_absent_refuses_a_path_that_exists(tmp_path, kind):
     target = tmp_path / "artifacts"
     if kind == "empty":
         target.mkdir()
-    elif kind == "tracked":
-        subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    elif kind == "nonempty":
         target.mkdir()
         (target / "slopvac-x86_64.tar.gz").write_bytes(b"committed")
-        subprocess.run(["git", "-C", str(tmp_path), "add", "artifacts"], check=True)
     elif kind == "file":
         target.write_text("")
     else:

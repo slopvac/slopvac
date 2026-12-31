@@ -18,13 +18,13 @@ permissions:
 jobs:
   # A merge that moves the root package of .release-please-manifest.json to a stable X.Y.Z releases
   # that merge commit and no other, and only when the commit is the merge of exactly one merged
-  # release-please PR (scripts/release/require_release_pr.py); any other push that moves the version
-  # fails before the branch and the dispatch. The job creates the branch release-verify/vX.Y.Z at the
-  # pushed commit and dispatches release.yml on it with tag=vX.Y.Z, so the run, a rerun of it and a
-  # dispatch by hand on that branch release that commit, whatever merged to main since. It creates no
-  # tag: release-sign.yml creates the tag last. release-after.yml deletes the branch once the release
-  # and its follow-up dispatches succeeded. A candidate version dispatches nothing. The `release` and
-  # `release-app` environments admit release-verify/v* branches for the run.
+  # release-please PR that the release App opened (scripts/release/require_release_pr.py); any other
+  # push that moves the version fails before the branch and the dispatch. The job creates the branch
+  # release-verify/vX.Y.Z at the pushed commit and dispatches release.yml on it with tag=vX.Y.Z, so
+  # the run, a rerun of it and a dispatch by hand on that branch release that commit, whatever merged
+  # to main since. It creates no tag: release-sign.yml creates the tag last. release-after.yml deletes
+  # the branch once the release and its follow-up dispatches succeeded. A candidate version dispatches
+  # nothing. The `release` and `release-app` environments admit release-verify/v* branches for the run.
   stable-release:
     # Only a push to main releases.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -63,13 +63,8 @@ jobs:
             echo "tag=v${new}" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Require the merged release PR of the push
-        if: steps.version.outputs.tag != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_SHA: ${{ github.sha }}
-        run: python3 scripts/release/require_release_pr.py "$RELEASE_SHA" --repo "$GITHUB_REPOSITORY"
-
+      # Minted before the check below, which takes the release App's login from it. The check
+      # reads with the job token; only the branch step gets this one.
       - name: Mint the release token
         id: app-token
         if: steps.version.outputs.tag != ''
@@ -80,8 +75,19 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-contents: write
 
-      # A rerun finds the branch at this commit and dispatches again; a branch at another commit
-      # fails the job, so a tag never moves to a later merge.
+      - name: Require the merged release PR of the push
+        if: steps.version.outputs.tag != ''
+        env:
+          BOT: ${{ steps.app-token.outputs.app-slug }}[bot]
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: >-
+          python3 scripts/release/require_release_pr.py "$RELEASE_SHA"
+          --repo "$GITHUB_REPOSITORY" --bot "$BOT"
+
+      # A rerun that passes the check above (until release-after.yml relabels the release PR) finds
+      # the branch at this commit and dispatches again; a branch at another commit fails the job,
+      # so a tag never moves to a later merge.
       - name: Create the release branch at the release commit
         if: steps.version.outputs.tag != ''
         env:
