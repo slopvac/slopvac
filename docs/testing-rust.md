@@ -68,6 +68,8 @@ When a leg runs:
 | Nightly | Always, the OS surface | Always, the OS surface |
 | Release candidate | Always, the whole suite | Always, the whole suite |
 
+On a pull request or in the merge queue, the changed files are the diff from the base that `scripts/ci/diff_base.py` resolves, plus the files deleted since it. In the queue they also include every path of the entry's own diff from the entry ahead (`merge_group.base_sha`). When a base is unknown or git cannot diff it, every Linux leg the event allows runs, whatever the change touches: both legs on a pull request, all three in the merge queue.
+
 The `macos-arm64` leg runs in `heavy.yml` only: nightly and on every release candidate, which require it. Before merge, macOS-only code is linted, not tested: the macOS cross-check of `Rust build checks` runs clippy with `-D warnings` for `aarch64-apple-darwin`.
 
 `Rust macOS cross-check` and `Rust musl build` still build the affected crates for those targets on each Rust change (`RUST_AFFECTED`: the whole workspace when the scope is all, as in the merge queue), because a change to a crate can break code that only builds there. The macOS cross-check runs clippy, so a lint that only macOS code trips fails before merge.

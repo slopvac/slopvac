@@ -697,7 +697,7 @@ Detail and tool choice: [`testing-rust.md`](testing-rust.md).
 
 ## Complexity ratchet
 
-Cognitive complexity is capped at 15 per function. The shared ci-workflows hygiene check (`complexity`, at the version `CIWF_REF` in `Taskfile.yml` names) measures every language with one tool each: complexipy for Python, `lizard -Ecognitive` for Rust and the rest. Run `task complexity` before you push a change to code.
+Cognitive complexity is capped at 15 per function. The shared ci-workflows hygiene check (`complexity`) measures every language with one tool each: complexipy for Python, `lizard -Ecognitive` for Rust and the rest. CI runs it at the commit that the `hygiene` job's `uses: …/hygiene.yml@<sha>` line in `test.yml` pins. `task complexity` runs it at `CIWF_REF` in `Taskfile.yml`, a separate pin: bump both together, because changing one leaves the other at its old version. Run `task complexity` before you push a change to code.
 
 - Baseline. `.ciwf/complexity-baseline.json` maps `<file>::<function>` to the score a function above 15 may keep. A function over the limit that is new, or that scores higher than its entry, fails `task hygiene:ci` (`task complexity` and `task hygiene` only report). The file replaced `complexipy-snapshot.json` and `whitelizard.txt`; it holds every function they listed, at the same Python scores, and adds the functions the wider scan reads (`docs`, `fuzz`, `examples`, `crates/**/tools`).
 - Excluded paths. The `exclude-paths` of the `hygiene` job in `.github/workflows/test.yml` and the `complexity-run` task in `Taskfile.yml` name the same trees: `tests/golden`, every `fixtures` directory, and the three generated files of `slopvac_plugin`.

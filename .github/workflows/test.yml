@@ -270,7 +270,8 @@ jobs:
 
       # The changed files, for the OS-surface legs. A pull request and a merge group list
       # them against their base; the other events run no OS leg in this workflow. The list
-      # and the deleted files that `plan` adds share the one base of diff_base.py: an empty
+      # and the deleted files that `plan` adds share the one base of diff_base.py, and `plan`
+      # adds the paths of a queue entry's own diff from `entry_sha`, the entry ahead. An empty
       # `sha` runs every leg the event allows.
       - name: Resolve the diff base
         id: base
@@ -279,6 +280,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           QUEUE_BASE_REF: ${{ github.event.merge_group.base_ref }}
+          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: python3 scripts/ci/diff_base.py
       - name: List the changed files
         id: changed
@@ -295,8 +297,10 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           CHANGED_FILES: ${{ steps.changed.outputs.files }}
-          # The deleted files come from git: changed-files lists none.
+          # The deleted files come from git: changed-files lists none. So do the paths of
+          # the queue entry's own diff, which the group diff can miss.
           BASE_SHA: ${{ steps.base.outputs.sha }}
+          ENTRY_BASE_SHA: ${{ steps.base.outputs.entry_sha }}
         run: python3 scripts/ci/os_surface.py plan
 
       # The root package's release tag in the manifest of the entry and of the commit the entry

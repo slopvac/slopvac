@@ -27,10 +27,10 @@ def _git(repo: Path, *args: str) -> str:
     return out.stdout.strip()
 
 
-def _run(repo: Path, files: str, base: str, **event: str) -> str:
+def _run(repo: Path, files: str, base: str, entry_base: str | None = None) -> str:
     output = repo / "out"
     env = {**os.environ, "CHANGED_FILES": files, "BASE_SHA": base, "GITHUB_OUTPUT": str(output)}
-    env |= event
+    env["ENTRY_BASE_SHA"] = base if entry_base is None else entry_base
     subprocess.run([sys.executable, str(SCRIPT)], cwd=repo, env=env, check=True, capture_output=True)
     return output.read_text().strip()
 
@@ -78,6 +78,12 @@ def test_a_missing_base_runs_the_sdk_jobs(repo):
     assert _run(root, "[]", "") == "sdk=true"
 
 
+@pytest.mark.parametrize("entry_base", ["", "0" * 40])
+def test_a_queue_entry_base_git_cannot_read_runs_the_sdk_jobs(repo, entry_base):
+    root, base = repo
+    assert _run(root, "[]", base, entry_base) == "sdk=true"
+
+
 def test_a_deleted_sdk_file_counts_though_the_list_omits_it(repo):
     root, base = repo
     (root / "packages/slopvac-plugin-ts/gone.ts").unlink()
@@ -91,18 +97,3 @@ def test_a_deleted_docs_file_does_not_count(repo):
     _git(root, "commit", "-qam", "delete")
     assert _run(root, "[]", base) == "sdk=false"
 
-
-def test_a_merge_group_diffs_from_the_base_the_list_used(repo):
-    # A -> B -> C: B (the entry ahead) adds a root file and C deletes it. The checkout saw
-    # origin/main at A; the changed-files list compared B..C and so lists nothing.
-    root, base = repo
-    _git(root, "update-ref", "refs/remotes/origin/main", base)
-    (root / "ci-tool.toml").write_text("x")
-    _git(root, "add", ".")
-    _git(root, "commit", "-qm", "B")
-    list_base = _git(root, "rev-parse", "HEAD")
-    _git(root, "rm", "-q", "ci-tool.toml")
-    _git(root, "commit", "-qm", "C")
-    # The checkout's origin/main (A) must not replace the base the list used.
-    queue = {"EVENT_NAME": "merge_group", "QUEUE_BASE_REF": "refs/heads/main"}
-    assert _run(root, "[]", list_base, **queue) == "sdk=true"
