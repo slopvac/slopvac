@@ -599,6 +599,22 @@ def _tag_exists(root: Path, tag: str | None) -> bool:
     return True
 
 
+def _docs_selection(
+    root: Path, tag: str | None, *, candidate: str | None, full: bool
+) -> tuple[str | None, bool]:
+    """The tag whose commit the docs item reads, None for the working tree, and whether that
+    tag is a stable tag that does not exist yet.
+
+    The stable tag comes last (release-sign.yml's `tag` job creates it), so the release runs
+    this gate on the commit it is about to tag, before the tag exists: HEAD stands in for it.
+    """
+    if full and candidate is not None:
+        return candidate, False
+    if _run_kind(tag) == "stable":
+        return tag, not _tag_exists(root, tag)
+    return None, False
+
+
 def check_docs_released(
     root: Path, tag: str | None, *, candidate: str | None, full: bool
 ) -> Result:
@@ -613,13 +629,7 @@ def check_docs_released(
     working tree, only lists the hits and passes, so a candidate whose docs still name it
     is not held up.
     """
-    selected = candidate if full and candidate is not None else None
-    # The stable tag comes last (cargo-dist's `announce` creates it), so the release runs this
-    # gate on the commit it is about to tag, before the tag exists: read that commit, HEAD.
-    untagged = False
-    if selected is None and _run_kind(tag) == "stable":
-        selected = tag
-        untagged = not _tag_exists(root, tag)
+    selected, untagged = _docs_selection(root, tag, candidate=candidate, full=full)
     source = "the working tree"
     if selected is None:
         files = _working_tree_docs(root)
