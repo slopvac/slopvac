@@ -113,13 +113,13 @@
       "id": "no-longer-change",
       "name": "Keep \"no longer\" change claims out of a doc body",
       "message": "history narration: {match} -- the phrase describes the old behavior, and the reader came for the current one. State what the artifact does now.",
-      "what": "Flags `no longer` that narrates a change.",
-      "why": "`No longer` before a change verb, or before any verb in a `which` or `that` clause, describes the old behavior, and the reader came for the current one.",
+      "what": "Flags `no longer` before a change verb, and before a verb that follows `which` or `that` and at most three words. In that clause form, a be-verb before the phrase, `that` after a check such as `verify`, and an adjective after the phrase stay silent.",
+      "why": "`No longer` before a change verb, or before a verb in a short `which` or `that` clause, describes the old behavior, and the reader came for the current one.",
       "severity": "error",
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "\\b(no longer (?:supports?|supporting|requires?|requiring|accepts?|accepting|ships?|shipping|includes?|including|provides?|providing|uses?|using|needs?|needing|works?|working|resolves?|resolving|prints?|printing|loads?|loading|reads?|reading|writes?|writing|sends?|sending|creates?|creating|returns?|returning|applies|apply|applying|(?:is|are) (?:available|required))|(?:is|are) no longer (?:available|required|(?:supporting|requiring|accepting|shipping|including|providing|using|needing|working|resolving|printing|loading|reading|writing|sending|creating|returning|applying))|(?<!\\bsure\\s)(?<!\\bcheck\\s)(?<!\\bchecks\\s)(?<!\\bverify\\s)(?<!\\bensure\\s)(?<!\\bconfirm\\s)(?<!\\bensures\\s)(?<!\\bverifies\\s)(?<!\\bconfirms\\s)(?:which|that)\\b(?:\\s+(?!(?:is|are|was|were|be|been|being|(?:it|he|she|they|we|you|there|who)['’](?:s|re))\\s)(?:[\\w'’\\-/]|\\.(?=\\w))+){0,3}?\\s+\\Kno longer\\s+(?!(?:than|a|an|the|be|been|being|is|are|was|were)\\b)[a-z]+)\\b",
+        "pattern": "\\b(no longer (?:supports?|supporting|requires?|requiring|accepts?|accepting|ships?|shipping|includes?|including|provides?|providing|uses?|using|needs?|needing|works?|working|resolves?|resolving|prints?|printing|loads?|loading|reads?|reading|writes?|writing|sends?|sending|creates?|creating|returns?|returning|applies|apply|applying|(?:is|are) (?:available|required))|(?:is|are) no longer (?:available|required|(?:supporting|requiring|accepting|shipping|including|providing|using|needing|working|resolving|printing|loading|reading|writing|sending|creating|returning|applying))|(?:which|(?<!\\bsure\\s)(?<!\\bcheck\\s)(?<!\\bchecks\\s)(?<!\\bverify\\s)(?<!\\bensure\\s)(?<!\\bconfirm\\s)(?<!\\bensures\\s)(?<!\\bverifies\\s)(?<!\\bconfirms\\s)that)\\b(?:\\s+(?!(?:is|are|was|were|be|been|being|(?:it|he|she|they|we|you|there|who)['’](?:s|re))\\s)(?:[\\w'’\\-/]|\\.(?=\\w))+){0,3}?\\s+\\Kno longer\\s+(?!(?:than|a|an|the|be|been|being|is|are|was|were)\\b)(?!(?:valid|needed|available|current|live|active|present|possible|true|safe|open|empty|alive)\\b)(?![a-z]*(?:ed|en|able|ible|ful|ive|ent|ant|ing)\\b)[a-z]+)\\b",
         "ignore_case": true
       },
       "exceptions": [
@@ -159,7 +159,7 @@
       "citation": {
         "source": "Split from docs-discipline.history-narration (issue 255)",
         "url": "https://github.com/srobroek/slopvac/issues/255",
-        "note": "\"no longer\" before a change verb narrates a delta. In the prototype run 81 of 83 uses described runtime state (\"the run is no longer live\"), so the phrase alone does not fire. It fires before a change verb, and before any verb that follows `which` or `that` and at most three words. In that clause form, a be-verb before the phrase states runtime state and stays silent. Excluded at relaxed for the same genre reason as history-narration."
+        "note": "\"no longer\" before a change verb narrates a delta. In the prototype run 81 of 83 uses described runtime state (\"the run is no longer live\"), so the phrase alone does not fire. It fires before a change verb, and before a verb that follows `which` or `that` and at most three words. In that clause form, runtime state stays silent: a be-verb before the phrase, `that` after a check such as `verify`, and an adjective after the phrase. The adjective is a state such as `valid` or `safe`, or a word that ends in -ed, -en, -able, -ible, -ful, -ive, -ent, -ant or -ing. Excluded at relaxed for the same genre reason as history-narration."
       }
     },
     {

@@ -19,8 +19,8 @@ An option that no longer matches stays in the file.
 Delete the cache, which the loader no longer consults.
 
 <!-- fires: a pronoun subject -->
-<!-- matches: no longer document -->
-The flag that we no longer document still parses.
+<!-- matches: no longer parse -->
+The flag that we no longer parse still loads.
 
 <!-- fires: a subject of three words -->
 <!-- matches: no longer emits -->
@@ -38,6 +38,10 @@ no longer calls.
 <!-- fires: a change verb inside a relative clause keeps its span -->
 <!-- matches: no longer supports -->
 The loader, which no longer supports globs, reads literal paths.
+
+<!-- fires: a noun that names a check before `which` -->
+<!-- matches: no longer pings -->
+Run the health check which no longer pings the server.
 
 <!-- silent: runtime state, a process -->
 The sweep stops a process that is no longer running.
@@ -59,6 +63,15 @@ The job exits on a queue that it's no longer waiting on.
 
 <!-- silent: a check of runtime state -->
 Verify that the server no longer answers on the port.
+
+<!-- silent: an adjective from the list of states -->
+Skip records that the parser marks no longer valid.
+
+<!-- silent: an adjective that ends in -able -->
+Hide the mirrors that the probe reports no longer reachable.
+
+<!-- silent: an adjective from the list of states after `which` -->
+Drop the sessions which the server deems no longer safe.
 
 <!-- silent: a comparison of length -->
 A request that takes no longer than a second is cached.
