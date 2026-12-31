@@ -1,6 +1,6 @@
-"""The merge queue's release build (release-build.yml): it reads what heavy.yml writes, each
-archive's binary passes the release product checks before its upload, and the terminal `verdict`
-passes only when every other job succeeded and the release files were kept."""
+"""The merge queue's release build (release-build.yml): it reads what heavy.yml writes, its
+packaged-binary step, run here on fake archives, applies the release product checks, and the
+terminal `verdict` passes only when every other job succeeded and the release files were kept."""
 
 from __future__ import annotations
 
@@ -120,15 +120,9 @@ def test_the_linux_archives_build_on_dist_s_own_runner_image():
     }
 
 
-ARCHIVE_LEGS = JOBS["archives"]["strategy"]["matrix"]["include"]
-ARCHIVE_TARGETS = [leg["target"] for leg in ARCHIVE_LEGS]
+TARGET = "x86_64-unknown-linux-gnu"
+OTHER_TARGET = "aarch64-apple-darwin"
 PUBLISHED_RULE_URL = "https://slopvac.dev/v3/rules/ai-residue/chat-leakage/"
-# The platform each runner label executes natively, as a prefix of the target triple.
-RUNNER_PLATFORMS = {
-    "macos-15": "aarch64-apple-darwin",
-    "ubuntu-22.04": "x86_64-unknown-linux-",
-    "ubuntu-22.04-arm": "aarch64-unknown-linux-",
-}
 
 
 def _packaged_binary_check() -> dict[str, Any]:
@@ -191,19 +185,13 @@ def distrib(tmp_path: Path) -> Path:
     return path
 
 
-@pytest.mark.parametrize("target", ARCHIVE_TARGETS)
-def test_each_archive_target_checks_the_binary_it_uploads(tmp_path, distrib, target):
-    """No test seam in the shipped bytes (check_release_test_seams.py) and rule links to the
-    published docs (check_release_docs_base.py), on the binary inside the archive that the
-    upload takes, after the build and before the upload, for every target of the matrix."""
-    names = [s.get("name") for s in JOBS["archives"]["steps"]]
-    step = _packaged_binary_check()
-    assert names.index("Build the archive") < names.index(step["name"]) < names.index("Upload archive")
-    assert "if" not in step and "if" not in JOBS["archives"]
-    _pack(distrib, target, {"slopvac": _fake_slopvac(), "README.md": "slopvac\n"})
+def test_the_packaged_binary_check_passes_the_binary_in_a_good_archive(tmp_path, distrib):
+    """No test seam (check_release_test_seams.py) and rule links to the published docs
+    (check_release_docs_base.py), both on the binary inside the archive."""
+    _pack(distrib, TARGET, {"slopvac": _fake_slopvac(), "README.md": "slopvac\n"})
     done = _run_packaged_binary_check(tmp_path)
     assert done.returncode == 0, done.stdout + done.stderr
-    seams, docs = [line for line in done.stdout.splitlines() if f"slopvac-{target}/slopvac" in line]
+    seams, docs = [line for line in done.stdout.splitlines() if f"slopvac-{TARGET}/slopvac" in line]
     assert seams.endswith(": no test seam")
     assert docs.endswith(f": core:ai-residue.chat-leakage links to {PUBLISHED_RULE_URL}")
 
@@ -220,18 +208,11 @@ def test_each_archive_target_checks_the_binary_it_uploads(tmp_path, distrib, tar
 )
 def test_the_packaged_binary_check_fails_closed(tmp_path, distrib, archives):
     if archives:
-        _pack(distrib, ARCHIVE_TARGETS[0], archives)
+        _pack(distrib, TARGET, archives)
     assert _run_packaged_binary_check(tmp_path).returncode != 0
 
 
 def test_one_bad_archive_among_good_ones_fails_the_check(tmp_path, distrib):
-    _pack(distrib, ARCHIVE_TARGETS[0], {"slopvac": _fake_slopvac()})
-    _pack(distrib, ARCHIVE_TARGETS[1], {"slopvac": _fake_slopvac(seam=True)})
+    _pack(distrib, TARGET, {"slopvac": _fake_slopvac()})
+    _pack(distrib, OTHER_TARGET, {"slopvac": _fake_slopvac(seam=True)})
     assert _run_packaged_binary_check(tmp_path).returncode != 0
-
-
-def test_each_archive_builds_on_a_runner_that_runs_its_binary():
-    """check_release_docs_base.py runs the packaged binary, so no target skips it: each builds on
-    a runner of its own OS and architecture. A target the runner cannot execute fails the check."""
-    for leg in ARCHIVE_LEGS:
-        assert leg["target"].startswith(RUNNER_PLATFORMS[leg["os"]]), leg

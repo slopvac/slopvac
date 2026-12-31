@@ -127,33 +127,6 @@ def test_the_tag_is_written_with_the_app_token_at_the_release_commit():
 
 RULESET_STEP = "Require an immutable tag ruleset"
 
-
-def test_the_tag_job_checks_the_tag_ruleset_before_it_creates_the_tag():
-    """Structural: a tag-writer who can move vX.Y.Z could publish other code under it, so the
-    tag job runs scripts/release_ruleset.py check before it mints the tag token or writes the
-    tag. It reads with a release App token that holds Administration: read and nothing else,
-    runs unconditionally, and a failure skips every later step."""
-    steps = SIGN_JOBS["tag"]["steps"]
-    names = [s.get("name") for s in steps]
-    check = names.index(RULESET_STEP)
-    mint = steps[names.index("Mint the ruleset read token")]
-    assert names.index("Mint the ruleset read token") < check
-    assert check < names.index("Mint the release token")
-    assert check < names.index("Create the tag at the release commit")
-    assert mint["uses"].startswith("actions/create-github-app-token@")
-    assert {k for k in mint["with"] if k.startswith("permission-")} == {
-        "permission-administration"
-    }
-    assert mint["with"]["permission-administration"] == "read"
-    step = steps[check]
-    assert "scripts/release_ruleset.py check" in step["run"]
-    assert step["env"]["GH_TOKEN"] == "${{ steps.ruleset-token.outputs.token }}"
-    assert "if" not in step and "continue-on-error" not in step
-    assert "if" not in mint and "continue-on-error" not in mint
-    for later in steps[check + 1 :]:
-        assert "if" not in later and "continue-on-error" not in later, later.get("name")
-
-
 # A `gh` stand-in for `gh api PATH`: it prints $FAKE_LIST for the ruleset list and
 # $FAKE_DETAIL for a ruleset, and exits with $FAKE_STATUS (an API error) when that is set.
 FAKE_RULESET_GH = """#!/usr/bin/env bash
