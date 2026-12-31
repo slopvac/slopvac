@@ -1230,11 +1230,11 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: `GITHUB_TOKEN` with job-scoped `actions: write` to dispatch `release.yml` and `publish-pypi.yml`
 - Standard: GitHub App tokens only, never `GITHUB_TOKEN` for writes, in the [Supply chain](#supply-chain-and-documentation) section
 - Reason:
-  - A merged stable release PR starts `release.yml` with the tag (`stable-release` in `release-please.yml`), and the release starts `publish-pypi.yml` and `release-smoke.yml` with its tag (`pypi` and `smoke` in `release-after.yml`). GitHub starts a `workflow_dispatch` run from `GITHUB_TOKEN`, and the release app holds no Actions permission.
-  - Scope: the `stable-release` job in `release-please.yml` and the `pypi` and `smoke` jobs in `release-after.yml`, with the `custom-release-after` caller job of `release.yml` that caps it. Each job runs one `gh workflow run` and no repository code. Before its dispatch, `stable-release` reads the root version at the pushed commit and its parent and creates the branch `release-verify/vX.Y.Z` with the release App's token, not with `GITHUB_TOKEN`.
+  - A merged stable release PR starts `release.yml` with the tag (`stable-release` in `release-stable.yml`), and the release starts `publish-pypi.yml` and `release-smoke.yml` with its tag (`pypi` and `smoke` in `release-after.yml`). GitHub starts a `workflow_dispatch` run from `GITHUB_TOKEN`, and the release app holds no Actions permission.
+  - Scope: the `stable-release` job in `release-stable.yml` and the `pypi` and `smoke` jobs in `release-after.yml`, with the `custom-release-after` caller job of `release.yml` that caps it. Each job runs one `gh workflow run` and no repository code. Before its dispatch, `stable-release` reads the root version at the pushed commit and its parent and creates the branch `release-verify/vX.Y.Z` with the release App's token, not with `GITHUB_TOKEN`.
   - Residual risk: a compromised step in those jobs can start, rerun or cancel workflow runs of this repository. A started run still needs its own environment approvals to sign or publish.
   - Revisit when the release app is granted Actions: write.
-- Source: [`release-please.yml`](../.github/workflows/release-please.yml), [`release-after.yml`](../.github/workflows/release-after.yml)
+- Source: [`release-stable.yml`](../.github/workflows/release-stable.yml), [`release-after.yml`](../.github/workflows/release-after.yml)
 
 ### GITHUB_TOKEN issues: write for the nightly tracking issue
 

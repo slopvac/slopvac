@@ -50,7 +50,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 2
 
-      # release-please.yml dispatches this run on the branch release-verify/vX.Y.Z, which it
+      # release-stable.yml dispatches this run on the branch release-verify/vX.Y.Z, which it
       # created at the merge commit that moved the root package to X.Y.Z, and a rerun keeps that
       # commit. A dispatch on main, or on a branch at a later merge of the same version, would
       # release another commit, which may have its own queue build. Release only from that branch,

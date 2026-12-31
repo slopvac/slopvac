@@ -51,7 +51,7 @@ DEPARTURES: dict[str, set[tuple[str, str]]] = {
     "issues": {("nightly.yml", "nightly-issue")},
     "actions": {
         ("nightly-rerun.yml", "rerun"),
-        ("release-please.yml", "stable-release"),
+        ("release-stable.yml", "stable-release"),
         ("release-after.yml", "pypi"),
         ("release-after.yml", "smoke"),
         ("release.yml", "custom-release-after"),
@@ -98,7 +98,7 @@ MINTED_WRITERS = [
         (("Delete the release branch", "env", "GH_TOKEN"),),
     ),
     Writer(
-        "release-please.yml",
+        "release-stable.yml",
         "stable-release",
         "app-token",
         ("contents",),

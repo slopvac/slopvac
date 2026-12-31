@@ -14,9 +14,10 @@ name: Release Please
 # candidate-signing environment, the rc/v* ruleset and the provenance gate match.
 # Stable mode sets `prerelease: false`, drops the component keys and sets
 # `skip-github-release: true`, so the next release PR cuts plain `vX.Y.Z` and its merge creates
-# no tag and no release. The `stable-release` job below then dispatches cargo-dist's release.yml
-# with the tag on the branch release-verify/vX.Y.Z at that merge commit, and the run creates the
-# tag and the GitHub Release last.
+# no tag and no release. The `stable-release` job of release-stable.yml then dispatches
+# cargo-dist's release.yml with the tag on the branch release-verify/vX.Y.Z at that merge commit,
+# and the run creates the tag and the GitHub Release last. That job sits outside this workflow's
+# concurrency group, where a later push would replace the merge's pending run.
 #
 # Version fan-out: release-please owns the lint package metadata and pre-commit
 # hook revision declared as extra-files in release-please-config.json.
@@ -74,90 +75,6 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
-
-  # A merge that moves the root package of .release-please-manifest.json to a stable X.Y.Z
-  # releases that merge commit and no other. The job creates the branch release-verify/vX.Y.Z at
-  # the pushed commit and dispatches release.yml on it with tag=vX.Y.Z, so the run, a rerun of it
-  # and a dispatch by hand on that branch release that commit, whatever merged to main since. It
-  # creates no tag: release-sign.yml creates the tag last. release-after.yml deletes the branch
-  # once the release and its follow-up dispatches succeeded. A candidate version dispatches nothing.
-  # The `release` and `release-app` environments admit release-verify/v* branches for the run.
-  stable-release:
-    # A dispatch of this workflow, or a push to another branch, never releases.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    environment: release-app
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: write # workflow_dispatch of release.yml
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 2
-
-      # Only the pushed commit itself counts: a release PR that is not the push's last commit
-      # releases nothing.
-      - name: Compare the root version with the parent commit
-        id: version
-        run: |
-          set -euo pipefail
-          version() { git show "$1:.release-please-manifest.json" 2>/dev/null | jq -r '.["."] // ""' || true; }
-          new="$(version HEAD)"
-          old="$(version HEAD^)"
-          if [ -z "$new" ]; then
-            echo "::error::.release-please-manifest.json has no root package at $(git rev-parse HEAD)"
-            exit 1
-          fi
-          if [ "$new" = "$old" ]; then
-            echo "the root package stays at $new; nothing to release"
-          elif ! printf '%s\n' "$new" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+'; then
-            echo "the root package moved to $new, not a stable version; nothing to release"
-          else
-            echo "the root package moved from ${old:-nothing} to $new"
-            echo "tag=v${new}" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Mint the release token
-        id: app-token
-        if: steps.version.outputs.tag != ''
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
-        with:
-          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          repositories: ${{ github.event.repository.name }}
-          permission-contents: write
-
-      # A rerun finds the branch at this commit and dispatches again; a branch at another commit
-      # fails the job, so a tag never moves to a later merge.
-      - name: Create the release branch at the release commit
-        if: steps.version.outputs.tag != ''
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          TAG: ${{ steps.version.outputs.tag }}
-          RELEASE_SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          branch="release-verify/$TAG"
-          if at="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$branch" --jq .object.sha)"; then
-            if [ "$at" != "$RELEASE_SHA" ]; then
-              echo "::error::$branch points at $at, not at the release commit $RELEASE_SHA"
-              exit 1
-            fi
-            echo "$branch already points at $RELEASE_SHA"
-          else
-            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
-              -f ref="refs/heads/$branch" -f sha="$RELEASE_SHA" > /dev/null
-            echo "created $branch at $RELEASE_SHA"
-          fi
-
-      - name: Dispatch release.yml on the release branch
-        if: steps.version.outputs.tag != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.version.outputs.tag }}
-        run: gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "release-verify/$TAG" -f tag="$TAG"
 
   # A release bumps plugins/terms, which changes the trust pin the prose gate reads
   # (.slopvac/ci-trust.txt, scripts/ci/terms_trust.py). Three jobs regenerate it on each release

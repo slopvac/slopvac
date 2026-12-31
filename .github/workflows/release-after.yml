@@ -13,7 +13,7 @@ name: After the release
 # refuses a trusted publisher inside a reusable workflow, so the upload cannot be a dist job.
 # publish-pypi.yml starts on the push of rc/v* tags only, so this dispatch is the one stable run.
 #
-# `branch` deletes release-verify/vX.Y.Z, the branch release-please.yml created for this run, once
+# `branch` deletes release-verify/vX.Y.Z, the branch release-stable.yml created for this run, once
 # the other three succeeded. Until then a rerun of the failed jobs still has its branch.
 on:
   workflow_call:
@@ -113,6 +113,8 @@ jobs:
           permission-contents: write
 
       # Only the branch of this run's tag, and only while it still points at the released commit.
+      # A branch already gone counts as deleted, so a rerun after a DELETE whose response was lost
+      # passes; any other read error still fails the job.
       - name: Delete the release branch
         env:
           GH_TOKEN: ${{ steps.release-token.outputs.token }}
@@ -127,7 +129,12 @@ jobs:
             echo "::error::this run released $tag from $RELEASE_REF, not from $branch"
             exit 1
           fi
-          at="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$branch" --jq .object.sha)"
+          at="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/$branch" \
+            --jq ".[] | select(.ref == \"refs/heads/$branch\") | .object.sha")"
+          if [ -z "$at" ]; then
+            echo "$branch is already deleted"
+            exit 0
+          fi
           if [ "$at" != "$RELEASE_SHA" ]; then
             echo "::error::$branch points at $at, not at the released commit $RELEASE_SHA"
             exit 1

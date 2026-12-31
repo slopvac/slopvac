@@ -216,3 +216,10 @@ def test_the_required_job_names_are_the_names_the_workflows_give():
     names |= {f"custom-release-sign / {j['name']}" for j in sign.values()}
     assert create_tag.REQUIRED_JOBS <= names
     assert sign["tag"]["name"] == create_tag.TAG_JOB
+    # The tag needs every other job of release-sign.yml, the tap's signature check among them, to
+    # succeed in the attempt the tag job runs in.
+    assert {
+        f"custom-release-sign / {j['name']}" for k, j in sign.items() if k != "tag"
+    } <= create_tag.REQUIRED_JOBS
+    (tag_env,) = [s["env"] for s in sign["tag"]["steps"] if "RUN_ATTEMPT" in s.get("env", {})]
+    assert tag_env["RUN_ATTEMPT"] == "${{ github.run_attempt }}"

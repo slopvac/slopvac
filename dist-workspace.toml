@@ -24,7 +24,7 @@ pr-run-mode = "skip"
 # picks by default. The musl archive adds `-Ctarget-feature=+crt-static`, which cannot
 # produce a cdylib, so a workspace build fails on the slopvac-plugin-py extension module.
 precise-builds = true
-# A stable release starts from release-please.yml's `stable-release` job, which dispatches this
+# A stable release starts from release-stable.yml's `stable-release` job, which dispatches this
 # workflow with the tag vX.Y.Z once the release PR has merged. The dispatch form's default tag,
 # `dry-run`, runs the plan, the fetch of the verified build and the global build, and publishes
 # nothing. It needs a commit whose merge-queue entry ran the release build.

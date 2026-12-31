@@ -165,7 +165,7 @@ if [ "$1 $2" = "pr list" ]; then
   done
   jq -r "$jq_filter" <<<"$FAKE_PRS"
 elif [ "$1 $2" = "pr edit" ]; then
-  printf '%s\\n' "$*" >> "$EDITS"
+  printf '%s\n' "$*" >> "$EDITS"
 else
   exit 2
 fi
@@ -335,13 +335,17 @@ def test_the_hand_over_checks_out_the_parent_commit_too():
 
 # --- The dispatch binds the release to the merge commit, through main moving on -----------
 
-STABLE_RELEASE: dict[str, Any] = load("release-please.yml")["jobs"]["stable-release"]
+STABLE_WORKFLOW: dict[str, Any] = load("release-stable.yml")
+STABLE_RELEASE: dict[str, Any] = STABLE_WORKFLOW["jobs"]["stable-release"]
 # A `gh` stand-in over a branch store: one `<branch> <sha>` line per branch in $BRANCHES. It reads,
 # creates and deletes a branch ref through `gh api`, as GitHub's git refs API does (a missing
-# ref is a 404, a non-zero exit), and records each `gh workflow run` in $DISPATCHES.
+# ref is a 404, a non-zero exit; a prefix lists its matching refs), records each DELETE in
+# $DELETES and each `gh workflow run` in $DISPATCHES. A line of $FAULTS injects a fault: `read`
+# fails every read, `delete-response` deletes the branch and then fails as a lost response would.
 REFS_GH = """#!/usr/bin/env bash
 set -euo pipefail
-touch "$BRANCHES"
+touch "$BRANCHES" "$FAULTS"
+fault() { grep -qx "$1" "$FAULTS"; }
 if [ "$1" = api ] && [ "$2" = --method ]; then
   method="$3" url="$4"
   shift 4
@@ -355,17 +359,33 @@ if [ "$1" = api ] && [ "$2" = --method ]; then
     if grep -q "^$branch " "$BRANCHES"; then exit 1; fi
     printf '%s %s\n' "$branch" "$sha" >> "$BRANCHES"
   elif [ "$method" = DELETE ]; then
+    printf '%s\n' "$url" >> "$DELETES"
     branch="${url#*/git/refs/heads/}"
     grep -q "^$branch " "$BRANCHES" || exit 1
     grep -v "^$branch " "$BRANCHES" > "$BRANCHES.new" || true
     mv "$BRANCHES.new" "$BRANCHES"
+    if fault delete-response; then exit 1; fi
   else
     exit 2
   fi
-elif [ "$1" = api ]; then
-  branch="${2#*/git/ref/heads/}"
-  line="$(grep "^$branch " "$BRANCHES")" || exit 1
-  printf '%s\n' "${line#* }"
+elif [ "$1" = api ] && [ "$3" = --jq ]; then
+  if fault read; then exit 1; fi
+  case "$2" in
+    */git/matching-refs/heads/*)
+      prefix="${2#*/git/matching-refs/heads/}"
+      while read -r branch sha; do
+        if [ "${branch#"$prefix"}" != "$branch" ]; then
+          printf '{"ref":"refs/heads/%s","object":{"sha":"%s"}}\n' "$branch" "$sha"
+        fi
+      done < "$BRANCHES" | jq -s . | jq -r "$4"
+      ;;
+    */git/ref/heads/*)
+      branch="${2#*/git/ref/heads/}"
+      line="$(grep "^$branch " "$BRANCHES")" || exit 1
+      printf '%s\n' "${line#* }"
+      ;;
+    *) exit 2 ;;
+  esac
 elif [ "$1 $2" = "workflow run" ]; then
   printf '%s\n' "$*" >> "$DISPATCHES"
 else
@@ -376,7 +396,7 @@ fi
 
 @pytest.fixture
 def github(tmp_path: Path) -> dict[str, Path]:
-    """The branch store and the dispatch log behind the `gh` stand-in."""
+    """The branch store, the fault list and the call logs behind the `gh` stand-in."""
     bin_dir = tmp_path / "gh-bin"
     bin_dir.mkdir()
     _ = (bin_dir / "gh").write_text(REFS_GH)
@@ -384,6 +404,8 @@ def github(tmp_path: Path) -> dict[str, Path]:
     return {
         "bin": bin_dir,
         "branches": tmp_path / "branches",
+        "faults": tmp_path / "faults",
+        "deletes": tmp_path / "deletes",
         "dispatches": tmp_path / "dispatches",
     }
 
@@ -415,6 +437,8 @@ def run_steps(
                 "GITHUB_REPOSITORY": "slopvac/slopvac",
                 "GITHUB_OUTPUT": str(output),
                 "BRANCHES": str(github["branches"]),
+                "FAULTS": str(github["faults"]),
+                "DELETES": str(github["deletes"]),
                 "DISPATCHES": str(github["dispatches"]),
                 **env,
             },
@@ -507,6 +531,33 @@ def test_a_release_branch_at_another_commit_stops_the_dispatch(history, github):
     assert lines(github["dispatches"]) == []
 
 
+def pushes_that_run(workflow: dict[str, Any], job: dict[str, Any], pushes: list[str]) -> list[str]:
+    """The pushes whose run of ``job`` starts when they queue behind an earlier run that holds
+    the job's concurrency group. GitHub keeps one pending run per group and a newer one replaces
+    it, even with `cancel-in-progress: false`, so a grouped job runs only the last push."""
+    if "concurrency" in workflow or "concurrency" in job:
+        return pushes[-1:]
+    return pushes
+
+
+def test_a_later_push_queued_behind_the_bump_leaves_the_bump_dispatch(history, github):
+    """An earlier run is open; bump A queues, then the same-version merge B. B dispatches
+    nothing, so A's own run must start: the dispatch sits in no concurrency group, while
+    release-please keeps its own."""
+    repo, commits = history
+    a, b = commits["bump"], commits["later"]
+    for sha in pushes_that_run(STABLE_WORKFLOW, STABLE_RELEASE, [a, b]):
+        assert stable_release(repo, sha, github) is None
+    assert lines(github["branches"]) == [f"release-verify/v3.0.0 {a}"]
+    (dispatch,) = lines(github["dispatches"])
+    assert "--ref release-verify/v3.0.0 -f tag=v3.0.0" in dispatch
+    assert STABLE_WORKFLOW["on"] == {"push": {"branches": ["main"]}}
+    assert load("release-please.yml")["concurrency"] == {
+        "group": "${{ github.workflow }}",
+        "cancel-in-progress": "false",
+    }
+
+
 BRANCH_JOB = AFTER_JOBS["branch"]
 
 
@@ -534,6 +585,39 @@ def test_a_branch_that_moved_off_the_released_commit_is_kept(github, tmp_path):
     done = delete_branch(github, "refs/heads/release-verify/v3.0.0", "a" * 40, tmp_path)
     assert done is not None
     assert lines(github["branches"]) == [f"release-verify/v3.0.0 {'b' * 40}"]
+
+
+def test_a_rerun_after_a_lost_delete_response_succeeds_without_another_delete(
+    github, tmp_path
+):
+    """The documented retry reruns the failed job; a branch already gone is a done cleanup."""
+    _ = github["branches"].write_text(f"release-verify/v3.0.0 {'a' * 40}\n")
+    _ = github["faults"].write_text("delete-response\n")
+    ref = "refs/heads/release-verify/v3.0.0"
+    assert delete_branch(github, ref, "a" * 40, tmp_path) is not None
+    assert lines(github["branches"]) == []
+    _ = github["faults"].write_text("")
+    assert delete_branch(github, ref, "a" * 40, tmp_path) is None
+    assert len(lines(github["deletes"])) == 1
+
+
+def test_a_failed_branch_read_fails_the_cleanup_without_a_delete(github, tmp_path):
+    _ = github["branches"].write_text(f"release-verify/v3.0.0 {'a' * 40}\n")
+    _ = github["faults"].write_text("read\n")
+    done = delete_branch(github, "refs/heads/release-verify/v3.0.0", "a" * 40, tmp_path)
+    assert done is not None
+    assert lines(github["deletes"]) == []
+
+
+def test_a_branch_whose_name_extends_the_release_branch_is_not_taken_for_it(github, tmp_path):
+    """A prefix lookup lists `release-verify/v3.0.0-x` too; only the exact ref counts."""
+    _ = github["branches"].write_text(f"release-verify/v3.0.0-x {'a' * 40}\n")
+    assert (
+        delete_branch(github, "refs/heads/release-verify/v3.0.0", "a" * 40, tmp_path)
+        is None
+    )
+    assert lines(github["deletes"]) == []
+    assert lines(github["branches"]) == [f"release-verify/v3.0.0-x {'a' * 40}"]
 
 
 # --- Every ready pull request and queue entry runs `dist plan`, and ci-gate needs it -------
@@ -573,15 +657,13 @@ def test_a_draft_runs_no_dist_plan_and_a_dispatch_plans_none():
 
 
 def test_dist_plan_installs_the_pinned_dist_once():
-    """The action installs the dist that dist-workspace.toml names, checked against the digest
-    scripts/install_cargo_dist.sh pins; no other job of test.yml installs dist."""
+    """The action is given the digest scripts/install_cargo_dist.sh pins, and checks the version
+    against dist-workspace.toml itself; no other job of test.yml installs dist."""
     (action,) = [
         s
         for s in TEST_JOBS["dist-plan"]["steps"]
         if s.get("uses", "").startswith(DIST_PLAN_ACTION)
     ]
-    workspace = (ROOT / "dist-workspace.toml").read_text(encoding="utf-8")
-    assert f'cargo-dist-version = "{action["with"]["dist-version"]}"' in workspace
     installer = (ROOT / "scripts" / "install_cargo_dist.sh").read_text(encoding="utf-8")
     assert (
         f"x86_64-unknown-linux-gnu) sha256={action['with']['dist-sha256']} ;;"
