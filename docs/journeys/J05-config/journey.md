@@ -1,7 +1,7 @@
 ---
 id: J05
 title: Configure a project
-version: 6
+version: 7
 status: draft
 last_reviewed: 2026-12-13
 actors: [cli-user]
@@ -443,6 +443,29 @@ PY
 - **Expect (negative):** the last command prints `files 8 absolute 0`: it reads every `file` field in `e.json`, whatever the key above it (origins, replaced values and config sources), and counts the ones that are absolute paths.
 - **Trace:** `docs/contract/config.md` section 1.4.1: a config file below the config root shows relative to it, and an `extends` target above it shows with `..` for each directory up from the config root (lines 179 and 182). The config root is the reference point of `..`, so the contract leaves nothing unclear here. PR #1731.
 
+### S19 -- Set the threshold of a metric rule with [rule_thresholds] {#S19}
+
+- **Do:** lint two copies of a line that holds "every" in five words, first with no threshold and then with a `[rule_thresholds]` value of 500 for the project and 100 for `api/**`. Explain the settings. Then give a threshold to a rule that measures no metric, a threshold of 0 and a threshold to an unknown rule.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j05"; rm -rf rt; mkdir -p rt/api; cd rt; git init -q
+K='"ai-tells-structure.blanket-universal-density"'
+printf 'The server checks every request.\n' > a.md; cp a.md api/b.md
+printf 'schema_version = 3\n' > default.toml
+printf 'schema_version = 3\n\n[rule_thresholds]\n%s = 500\n\n[[overrides]]\nfiles = ["api/**"]\nrule_thresholds = { %s = 100 }\n' "$K" "$K" > slopvac.toml
+for c in "--config default.toml" ""; do rc=0; "$SLOPVAC" lint a.md api/b.md $c --json > l.json || rc=$?; echo "${c:-nearest}: exit=$rc"; "$VENV/bin/python" "$JREP" lint l.json > l.txt; grep '^F ' l.txt | cut -d' ' -f2,4 | LC_ALL=C sort; done
+"$SLOPVAC" lint a.md api/b.md --explain-config --format json > e.json; "$VENV/bin/python" "$JREP" explain e.json | grep rule_thresholds
+printf 'schema_version = 3\n[rule_thresholds]\n"prose-inflation.slop-lexicon" = 5\n' > kind.toml
+printf 'schema_version = 3\n[rule_thresholds]\n%s = 0\n' "$K" > zero.toml
+printf 'schema_version = 3\n[rule_thresholds]\n"no-such.rule" = 5\n' > unknown.toml
+for n in kind zero unknown; do sv_run "$n" rc.out "$SLOPVAC" lint a.md --config $n.toml; "$VENV/bin/python" "$JREP" codes rc.out | sort -u; done
+```
+
+- **Expect:** `--config default.toml: exit=0` prints, then `a.md core:ai-tells-structure.blanket-universal-density` and `api/b.md core:ai-tells-structure.blanket-universal-density`: the line has 200 "every" per 1,000 words, above the default of 3. `nearest: exit=0` prints, then the `api/b.md` line and no `a.md` line, because 200 is below 500 and above 100. The explanation gives `rule_thresholds."core:ai-tells-structure.blanket-universal-density"` as `500` from `project slopvac.toml:4:1` for `a.md`, and as `100` from `override` with an `X` line for the replaced `500` for `api/b.md`. `kind exit=2` prints with `config-rule-threshold-not-metric`, `zero exit=2` with `config-invalid-value`, and `unknown exit=0` with `config-unknown-rule`.
+- **Expect (negative):** the `nearest` run holds no `a.md` line: the value for `api/**` does not reach a file outside that directory.
+- **Trace:** `docs/contract/config.md` (`rule_thresholds`: the keys are read as `rules` keys, the value is a finite number above 0, and a rule of another kind is `config-rule-threshold-not-metric`), `docs/reference/rules.md` (`core:ai-tells-structure.blanket-universal-density`), PR #1908.
+
 ## Success criteria
 
 - SC1: Steps S1 to S3 name, for each setting, the file, the line and the layer, and the values that it replaced, with no absolute path in any origin.
@@ -453,6 +476,7 @@ PY
 - SC6: Step S12 gives each file the mode of its own config: one walk reads 2 root files as code comments and 1 nested file as prose, and `--mode` overrides the key. Step S13 gives 1 `input-excluded` notice for the named file and 0 for the walk. Step S14 refuses 1 `root` key and gives `strict`, `normal`, `strict` for the 3 `HOME` values.
 - SC7: Step S15 lints 2 of 3 inputs and leaves out the 1 under the config that fails, and S16 fails the ceiling of 1 and passes the ceiling of 2 on the same 2 dashes.
 - SC8: Step S17, whose nested config has `exclude = []`, lints 2 documents in the walk and gives 1 notice for the named file. Step S18 shows 0 absolute paths in the origins.
+- SC9: Step S19 reports 2 findings without a threshold and 1 with it. It names the project and override values of `rule_thresholds`. It exits 2 for 2 of the 3 bad keys and values, and 0 with a notice for the unknown rule.
 
 ## Known gaps
 
@@ -469,6 +493,9 @@ PY
   <what changed, user-visibly>
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
+- **Δ7** 2026-12-31 · +S19 · behavior-change
+  `[rule_thresholds]` sets the threshold of a metric rule, per project or per `[[overrides]]` block, and refuses a rule of another kind.
+  Evidence: PR #1908, `docs/contract/config.md` · by: rc.17 sweep (intent-gated)
 - **Δ6** 2026-12-29 · S2, S6, S12 · behavior-change
   `core:orwell.unsupported-evaluative` merged into `core:prose-inflation.slop-lexicon`. With that rule off, the S2 file passes; the S6 strict file gains a second warning so the `strict` profile still fails it, and S12 counts 3 findings, not 4.
   Evidence: PR #1763, `docs/reference/rules.md` · by: rc.13 cut sweep (intent-gated)

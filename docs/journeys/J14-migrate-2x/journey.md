@@ -1,7 +1,7 @@
 ---
 id: J14
 title: Migrate a 2.x project to 3.0
-version: 2
+version: 3
 status: draft
 last_reviewed: 2026-12-13
 actors: [cli-user]
@@ -209,7 +209,7 @@ tq slopvac.toml
 
 ### S5 -- Keep the 2.x gates with `--preserve-behavior` {#S5}
 
-- **Do:** run `migrate --preserve-behavior` in `p6`, which sets the `strict` profile and an override with the `relaxed` profile for `docs/api/**`. Apply it, read the config and lint the two documents. Then run it in `p6b`, whose override has two patterns.
+- **Do:** run `migrate --preserve-behavior` in `p6`, which sets the `strict` profile and an override with the `relaxed` profile for `docs/api/**`. Apply it, read the config and lint the two documents. Lint a page of claim phrasings with the migrated config and with a plain 3.0 config. Then run `migrate --preserve-behavior` in `p6b`, whose override has two patterns.
 
 ```sh
 . "$JLIB"
@@ -222,6 +222,15 @@ tq slopvac.toml > "$JROOT/work/snap14/tq.txt"
 grep -v '^overrides/0/\(categories\|rules\)/' "$JROOT/work/snap14/tq.txt"
 sv_run "preserve lint" "$OUT" "$SLOPVAC" lint --json --out "$REPORT" docs
 docs "$REPORT"
+C="$JROOT/work/snap14/claims.md"
+printf 'The installer writes nothing. The plan command only prints the plan. The server checks every request and every reply.\n' > "$C"
+printf 'schema_version = 3\n' > "$JROOT/work/snap14/plain.toml"
+for cfg in "$PWD/slopvac.toml" "$JROOT/work/snap14/plain.toml"; do
+  sv_run "claims ${cfg##*/}" "$OUT" "$SLOPVAC" lint "$C" --config "$cfg" --json --out "$REPORT"
+  "$VENV/bin/python" -c 'import json,sys
+ids = ("negative-guarantee-nothing", "only-verb-restriction", "blanket-universal-density")
+print("new rules", sum(x["rule_id"].endswith(ids) for d in json.load(open(sys.argv[1]))["documents"] for x in d["findings"]))' "$REPORT"
+done
 cd ../p6b
 sv_run "overlap" "$OUT" "$SLOPVAC" migrate --preserve-behavior
 grep -o 'error\[migrate-override-overlap\]' "$OUT"
@@ -229,9 +238,10 @@ test ! -e slopvac.toml
 echo "overlap wrote no slopvac.toml"
 ```
 
-- **Expect:** `preserve preview exit=0` prints, then `preview wrote no slopvac.toml`. `preserve write exit=0` prints, then `profile="strict"`, `styles=["core:legacy-strict"]`, `schema_version=3`, `overrides/0/files=["docs/api/**"]` and `overrides/0/profile="relaxed"`. The step leaves out the `categories` and `rules` entries of the override, which carry the 2.x levels. `preserve lint exit=1` prints, then `D docs/a.md fail`, `D docs/api/b.md pass` and `documents 2`: the relaxed gate passes the file under `docs/api`, and the strict gate fails the other one. `overlap exit=2` prints, then `error[migrate-override-overlap]` and `overlap wrote no slopvac.toml`.
-- **Expect (negative):** neither the preview nor the refused `p6b` run writes a `slopvac.toml`.
-- **Trace:** `docs/migrate-2-to-3.md` (4. Apply: `--preserve-behavior` keeps the 2.x gates with the `core:legacy-<profile>` style; each override needs one pattern, and others fail with `migrate-override-overlap`), `docs/hooks.md` (the strict gate is `profile = "strict"` with `styles = ["core:legacy-strict"]`).
+- **Expect:** `preserve preview exit=0` prints, then `preview wrote no slopvac.toml`. `preserve write exit=0` prints, then `profile="strict"`, `styles=["core:legacy-strict"]`, `schema_version=3`, `overrides/0/files=["docs/api/**"]` and `overrides/0/profile="relaxed"`. The step leaves out the `categories` and `rules` entries of the override, which carry the 2.x levels. `preserve lint exit=1` prints, then `D docs/a.md fail`, `D docs/api/b.md pass` and `documents 2`: the relaxed gate passes the file under `docs/api`, and the strict gate fails the other one. `claims slopvac.toml exit=0` prints with `new rules 0`, because the legacy style turns off `negative-guarantee-nothing`, `only-verb-restriction` and `blanket-universal-density`, which 2.x did not have. `claims plain.toml exit=0` prints with `new rules 3`, one finding of each. `overlap exit=2` prints, then `error[migrate-override-overlap]` and `overlap wrote no slopvac.toml`.
+- **Expect (negative):** neither the preview nor the refused `p6b` run writes a `slopvac.toml`, and the migrated config reports none of the 3 new rules.
+<!-- 3.0: slopvac-8l4.24.209 (PR #1909) brings `only-verb-restriction`. -->
+- **Trace:** `docs/migrate-2-to-3.md` (4. Apply: `--preserve-behavior` keeps the 2.x gates with the `core:legacy-<profile>` style; each override needs one pattern, and others fail with `migrate-override-overlap`), `docs/hooks.md` (the strict gate is `profile = "strict"` with `styles = ["core:legacy-strict"]`), `crates/slopvac-migrate/data/legacy/legacy-strict.toml`, PR #1905, PR #1908, PR #1909.
 
 ### S6 -- Verify and undo {#S6}
 
@@ -506,7 +516,7 @@ ls -A rs/.slopvac 2>/dev/null | wc -l | tr -d ' '
 
 - SC1: S1 shows 2 lint runs with exit 2, the notice `config-legacy-version` and 0 documents linted.
 - SC2: S2 previews with exit 0 and leaves the snapshot of the project identical (0 differing paths); S3 lists 4 blocking settings in one run, exits 2 and leaves 0 files changed.
-- SC3: S4 and S5 write 3 migrated configs with `schema_version=3` and 1 backup directory for `p1`; the `p6` lint shows `D docs/a.md fail` and `D docs/api/b.md pass`.
+- SC3: S4 and S5 write 3 migrated configs with `schema_version=3` and 1 backup directory for `p1`; the `p6` lint shows `D docs/a.md fail` and `D docs/api/b.md pass`. The claim page of S5 gets 0 findings of the 3 new rules under the migrated config and 3 under a plain one.
 - SC4: S6 restores `p1` to a snapshot with 0 differing paths twice (plain and with `--force`), and `p7` keeps its own `.slopvac/keep.txt`.
 - SC5: S7 exits 2 for 17 removed surfaces, 12 of them with `removed-option`.
 - SC6: S8 exits 0 for a 3.0 config with 0 diff headers, refuses 3 restore calls with exit 2, and leaves 0 files changed.
@@ -531,6 +541,9 @@ ls -A rs/.slopvac 2>/dev/null | wc -l | tr -d ' '
   <what changed, user-visibly>
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
+- **Δ3** 2026-12-31 · S5 · behavior-change
+  The `core:legacy-*` styles turn off the rules that 2.x did not have: `negative-guarantee-nothing`, `only-verb-restriction` and `blanket-universal-density`.
+  Evidence: PR #1905, PR #1908, PR #1909 · by: rc.17 sweep (intent-gated)
 - **Δ2** 2026-12-22 · +S9, +S10, +S11, +S12, +S13 · behavior-change Adds the relative-path write
   and restore, and the table settings and override carry-over. Also adds the refusals of
   unsupported settings and unsafe inputs with unchanged snapshots, and a stopped restore. S3
