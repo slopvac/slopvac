@@ -138,7 +138,7 @@ pub enum ReportPhrase {
     /// Long command help for `report`.
     #[code("cli-report-long-about")]
     #[text(
-        "Preview an issue report for the slopvac repository. The command prints the exact target, title and body, with paths, user and host names and secrets removed as far as it can tell, and warns about text that may still hold a credential. It posts nothing. It prints a prefilled issue-form URL. --body-file writes the body to a file, --gh prints the exact `gh issue create` command for that file, and --gh --yes runs it through the GitHub CLI after you have read the preview. Slopvac never reads a token: `gh` holds the login. Run `slopvac prime report` for the workflow an agent follows, including the user's approval of the exact text."
+        "Preview an issue report for the slopvac repository. The command prints the exact target, title and body, with paths, user and host names and secrets removed as far as it can tell, and warns about text that may still hold a credential. It prints a prefilled issue-form URL for you to open. --body-file writes the body to a file, --gh prints the exact `gh issue create` command for that file, and --gh --yes runs it through the GitHub CLI after you have read the preview. Slopvac never reads a token: `gh` holds the login. Run `slopvac prime report` for the workflow an agent follows, including the user's approval of the exact text."
     )]
     LongAbout,
     /// Help for the category argument.
@@ -172,7 +172,7 @@ pub enum ReportPhrase {
     /// Help for `--unattended`.
     #[code("cli-report-unattended-help")]
     #[text(
-        "With --gh: file without a preview step. A released build refuses it and files nothing: preview the post and get the user's approval first."
+        "With --gh: file without a preview step. A released build refuses it before it files: preview the post and get the user's approval first."
     )]
     UnattendedHelp,
     /// Help for `--open`.
