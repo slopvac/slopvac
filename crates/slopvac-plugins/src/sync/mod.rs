@@ -858,9 +858,11 @@ pub(crate) enum PublishStep {
 
 impl Prepared<'_, '_, '_> {
     /// The second part of [`Syncer::sync_noting`]: install each acquired entry, build its
-    /// Python environment, and report what changed. `step` runs for each entry right before its
-    /// install and right after its publication completes, so a caller can keep a record in step
-    /// with what is published, entry by entry.
+    /// Python environment, and report what changed. `step` runs for each entry once every check
+    /// of its install has passed and right before the install publishes anything, and again
+    /// right after its publication completes, so a caller can keep a record in step with what
+    /// is published, entry by entry. An entry that its install refuses (a manifest that does
+    /// not match the lock, an archive that does not extract) gets no [`PublishStep::Installing`].
     ///
     /// # Errors
     /// The first [`SyncError`] of an install or an environment build, or the first error of
@@ -885,8 +887,10 @@ impl Prepared<'_, '_, '_> {
             // read in place only when sync accepted it in place, so a swap after that cannot
             // change what the environment build verifies.
             let exec = exec_source_of(plugin.source.kind(), matches!(how, Acquired::InPlace(..)));
-            step(plugin, PublishStep::Installing)?;
-            let (mut outcome, accepted) = syncer.install(&store_lock, plugin, how, &before)?;
+            let (mut outcome, accepted) =
+                syncer.install(&store_lock, plugin, how, &before, || {
+                    step(plugin, PublishStep::Installing)
+                })?;
             // The install went through the handles of the locked root: a store path that no
             // longer names it does not hold the tree, so the sync fails instead of reporting it.
             syncer.store.check_unmoved(&store_lock)?;
@@ -1181,13 +1185,21 @@ impl<'a> Syncer<'a> {
         Ok(Some(key))
     }
 
-    fn install(
+    /// Install the entry `plugin` that sync acquired as `how`. `ready` runs once every check that
+    /// can refuse the entry before anything of it is published has passed: the manifest against
+    /// the lock, the locked digest, and for an archive its reopened copy and its extraction into
+    /// the private staging area. It runs right before the install moves a tree into the store or
+    /// records a digest, and an `Err` from it stops the install there. The checks of [`StagedExtraction::install`] and [`StagedTree::install`]
+    /// (the snapshot, its second hash and its seal) run after `ready`, so a failure there keeps
+    /// what `ready` did.
+    fn install<E: From<SyncError>>(
         &self,
         lock: &StoreLock,
         plugin: &LockedPlugin,
         how: Acquired,
         before: &TreeState,
-    ) -> Result<(PluginOutcome, Accepted), SyncError> {
+        ready: impl FnOnce() -> Result<(), E>,
+    ) -> Result<(PluginOutcome, Accepted), E> {
         let outcome = |change, tree, quarantined| PluginOutcome {
             id: plugin.id.clone(),
             version: plugin.version.clone(),
@@ -1204,6 +1216,7 @@ impl<'a> Syncer<'a> {
         let done = match how {
             Acquired::InPlace(dir, manifest, hash) => {
                 Self::check_manifest(plugin, manifest.as_deref())?;
+                ready()?;
                 return Ok((
                     outcome(Change::InPlace, dir, None),
                     Accepted { hash, manifest },
@@ -1214,6 +1227,7 @@ impl<'a> Syncer<'a> {
                 // The tree hash is the digest: link the digest to it again in case
                 // the record was lost.
                 let hash = Self::locked_tree_hash(plugin)?;
+                ready()?;
                 Store::record(lock, &plugin.digest, &hash)?;
                 return Ok((
                     outcome(Change::Unchanged, dir, None),
@@ -1222,6 +1236,7 @@ impl<'a> Syncer<'a> {
             }
             Acquired::Staged(staged, accepted) => {
                 Self::check_manifest(plugin, accepted.manifest.as_deref())?;
+                ready()?;
                 // The tree is hashed again to seal it. That hash must be the accepted one, and
                 // the manifest is the one the accepting pass read.
                 let done = staged
@@ -1236,6 +1251,7 @@ impl<'a> Syncer<'a> {
             }
             Acquired::Prepared(staged) => {
                 Self::check_manifest(plugin, staged.manifest())?;
+                ready()?;
                 staged
                     .install(lock.trees_dir(), &self.store.trees())
                     .map_err(extract)?
@@ -1248,8 +1264,9 @@ impl<'a> Syncer<'a> {
                 let staged = self.stage_archive(&file, lock).map_err(extract)?;
                 if let Err(refused) = Self::check_manifest(plugin, staged.manifest()) {
                     staged.discard(lock.trees_dir()).map_err(extract)?;
-                    return Err(refused);
+                    return Err(refused.into());
                 }
+                ready()?;
                 let done = staged
                     .install(lock.trees_dir(), &self.store.trees())
                     .map_err(extract)?;

@@ -4399,6 +4399,97 @@ mod conformance {
         assert!(!state.exists(), "lint created the state directory");
     }
 
+    /// A first floor is recorded only once the entry's install can publish: a signed
+    /// replacement of a working path plugin whose manifest does not match its lock entry fails
+    /// the sync with exit 2, and leaves no tree, no floor and the lock as it was. Restoring the
+    /// earlier lock restores service: a plain sync and `lint` load the path plugin again.
+    #[test]
+    fn heavy_a_signed_replacement_whose_manifest_differs_records_no_floor_and_the_earlier_lock_still_loads()
+     {
+        let sandbox = Sandbox::new();
+        let in_place = rulepack_in_place(&sandbox);
+        sandbox.write_lock(&in_place);
+        fs::write(
+            sandbox.project().join("slopvac.toml"),
+            "schema_version = 3\n\n[[plugins]]\nid = \"rulepack\"\nsource = \"plugins/rulepack\"\n",
+        )
+        .unwrap();
+        fs::write(
+            sandbox.project().join("doc.md"),
+            "# Title\n\nA zorbleflux here.\n",
+        )
+        .unwrap();
+        let synced = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .output()
+            .unwrap();
+        assert!(synced.status.success(), "{synced:?}");
+        // The manifest declares another `slopvac_api` than the lock entry, so the install
+        // refuses the tree that the signature covers.
+        let key = signed_fixture::Key::primary();
+        let published = signed_fixture::publish(
+            &key,
+            "acme",
+            "rulepack",
+            "1.0.0",
+            SIGNED_NOT_BEFORE,
+            &[
+                (
+                    "slopvac-plugin.toml",
+                    RULEPACK_MANIFEST
+                        .replace("slopvac_api = 1", "slopvac_api = 2")
+                        .as_bytes(),
+                ),
+                ("categories/c.json", RULEPACK_CATEGORY.as_bytes()),
+                ("prime/notes.md", RULEPACK_NOTE.as_bytes()),
+            ],
+        );
+        published.cache_into(&sandbox.dir.path().join("home/data/slopvac"));
+        pin_through_the_binary(&sandbox, &key);
+        sandbox.write_lock(&rulepack_lock(&published, Some(&published.key_id)));
+        let before = lock_store_and_floor(&sandbox);
+        assert_eq!(
+            before.1, None,
+            "the sync of the path plugin recorded a floor"
+        );
+
+        let refused = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .output()
+            .unwrap();
+
+        let stderr = String::from_utf8_lossy(&refused.stderr);
+        assert_eq!(refused.status.code(), Some(2), "{stderr}");
+        assert!(
+            stderr.starts_with("error[plugin-manifest-mismatch]: "),
+            "{stderr}"
+        );
+        // The staging area that the refused extraction used is not a published tree.
+        let published = |((lock, mut store), record): LockStoreAndFloor| {
+            store.retain(|path, _| !path.starts_with("trees/.staging"));
+            ((lock, store), record)
+        };
+        assert_eq!(
+            published(lock_store_and_floor(&sandbox)),
+            published(before),
+            "the refused sync changed the lock, published a tree or recorded a floor"
+        );
+        sandbox.write_lock(&in_place);
+        let restored = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "sync"])
+            .output()
+            .unwrap();
+        assert!(restored.status.success(), "{restored:?}");
+        let (code, rules, stderr) = lint_doc(&sandbox);
+        assert!(
+            rules.iter().any(|rule| rule == "rulepack:c.hit"),
+            "{code:?} {rules:?}\n{stderr}"
+        );
+    }
+
     const RULECODE_MANIFEST: &str = "schema_version = 3\nid = \"rulecode\"\nversion = \"1.0.0\"\n\
         slopvac_api = 1\nkind = \"code\"\n\n[provides]\ncategories = [\"categories/c.json\"]\n\n\
         [plugin]\ncommand = \"bin/rulecode\"\nnetwork = false\nhooks = []\n\

@@ -3167,10 +3167,12 @@ fn run_sync(
         sink.revocation_notices_of_a_failure(&raised);
     })?;
     // The preparation verified the signature of every OCI entry, so each one sets its floor.
-    // Entry by entry, an id with no floor gets it before its tree is installed, so no install
-    // is visible without a floor (threat model K15). The floor that an id has moves only once
-    // its new entry is installed: until then the previous floor refuses a moved entry at load,
-    // and a sync that fails or stops first leaves the floor as it was.
+    // Entry by entry, an id with no floor gets it once the install's checks of the entry pass
+    // and before the install publishes its tree, so no install is visible without a floor
+    // (threat model K15) and an entry that the install refuses leaves no floor. The floor that
+    // an id has moves only once its new entry is installed: until then the previous floor
+    // refuses a moved entry at load, and a sync that fails or stops first leaves the floor as it
+    // was.
     let published = prepared.publish(|plugin, step| {
         match step {
             PublishStep::Installing => held.establish(root, plugin),
