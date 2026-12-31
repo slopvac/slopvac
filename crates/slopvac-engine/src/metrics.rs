@@ -324,6 +324,12 @@ impl<'a> Subject<'a> {
                         kept.push_str(text);
                     }
                 }
+                // The line break that ends the file, which no line follows.
+                let gap = source.len() - kept.len();
+                kept.extend(std::iter::repeat_n(' ', gap.saturating_sub(1)));
+                if gap > 0 {
+                    kept.push('\n');
+                }
                 without_code_and_comments(&kept)
             })
             .as_ref()

@@ -612,7 +612,8 @@ fn load_rules(
     // JIT code it does not admit compiles again for the interpreter (slopvac-8l4.14.89).
     let jit = options.jit;
     // Every load runs each rule's examples against its pattern, so a set that disagrees with
-    // itself never loads. Only the load of the core plugin built into the binary opts out
+    // itself never loads; a metric's examples run through the case runner instead
+    // (`check_examples`). Only the load of the core plugin built into the binary opts out
     // (`CompileOptions::skip_example_check`): a load cannot change that plugin, and
     // `core_rules.rs` runs the same check. A caller's files under the `core` id stay checked, and
     // so does a rule whose pattern takes caller options (`depends_on_options`), because those
@@ -766,8 +767,12 @@ fn entry_count(m: &Match) -> usize {
     }
 }
 
-/// Every `bad` example must match and every `good` one must not.
+/// Every `bad` example must match and every `good` one must not. A metric's examples are left to
+/// the case runner: a `good` text may hold a match and still measure under the threshold.
 fn check_examples(rule: &Rule, matcher: &LexicalMatcher, mut report: impl FnMut(LoadErrorKind)) {
+    if matches!(rule.match_, Match::Metric(_)) {
+        return;
+    }
     for (index, example) in rule.examples().iter().enumerate() {
         match matcher.is_match(&example.bad) {
             Ok(true) => {}

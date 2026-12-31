@@ -401,6 +401,35 @@ fn a_pattern_metric_without_its_case_flag_matches_the_case_it_names() {
     assert_eq!(hits(&doc), []);
 }
 
+/// A `good` example may hold a match and stay under the threshold, so the loader leaves a
+/// metric's examples to the case runner, which measures them as lint does.
+#[test]
+fn a_pattern_metric_example_is_judged_by_its_measure_not_by_a_match() {
+    let mut rule = counted("\\bmark\\b", 300.0, &json!({"comparison": "gt"}));
+    rule["examples"] = json!([{"bad": "mark.", "good": "mark appears only once in these words."}]);
+    let engine = engine(&[rule]);
+    let count = |text: &str| {
+        engine
+            .lint(&slopvac_engine::Input::markdown("a.md", text))
+            .unwrap()
+            .findings
+            .len()
+    };
+    assert_eq!(count("mark."), 1);
+    assert_eq!(count("mark appears only once in these words."), 0);
+    let report = slopvac_engine::cases::run_cases(&engine, None).unwrap();
+    assert!(report.is_clean(), "{report}");
+}
+
+/// The masked subject keeps the line terminator that ends the file, so a pattern sees it.
+#[test]
+fn a_pattern_metric_sees_the_line_terminator_that_ends_the_file() {
+    let doc = lint(&counted("\\n", 1.0, &json!({})), "word\n");
+    assert_eq!(hits(&doc), [(1, "Got 1000.00 over 1.00 on 1.".to_owned())]);
+    let doc = lint(&counted("word\\z", 1.0, &json!({})), "word\n");
+    assert_eq!(hits(&doc), []);
+}
+
 /// The shipped `core:ai-tells-formatting.em-dash-density` rule, as the core plugin ships it.
 fn shipped_dash_rule() -> Value {
     let category = common::read_json(
