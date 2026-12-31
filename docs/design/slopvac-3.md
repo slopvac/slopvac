@@ -152,12 +152,12 @@ From lowest priority to highest: core defaults, styles, the genre chain, `extend
 
 ### Distribution and release
 
-- cargo-dist builds release archives, installers, and a Homebrew tap (`slopvac/homebrew-tap`).
+- cargo-dist builds release archives and a Homebrew tap (`slopvac/homebrew-tap`). Decided 2026-12-31: 3.0.0 ships no shell installer. The channels are uv (the default), pip, Homebrew, the signed release archives, which `cargo binstall` reads, and mise.
 - maturin wheels keep `uvx slopvac` as the documented default.
 - Platforms: macOS (arm64, x86_64) and Linux (arm64 and x86_64 glibc, x86_64 musl). Decided 2026-11-16: 3.0 has no native Windows build. Windows users run the Linux build under WSL, and native Windows is a 3.x feature (decision 26 of the architecture record). This supersedes the earlier Windows target and PowerShell installer.
 - Release candidates are `rc/vX.Y.Z-rc.N` tags cut on demand, with a provenance gate before stable. In 2.x, candidates build from each update to the release PR branch, wait for approval in the `pypi` environment, and get no tag or changelog entry.
 - Releases carry minisign signatures. GitHub attestations, an SBOM, and an auditable binary come with each release.
-- `slopvac self update` runs for installs made by the slopvac installer. Other installs print the matching upgrade command.
+- `slopvac self update` prints the upgrade command of the channel that installed slopvac.
 - The GitHub Action uses reviewdog with `reporter: auto`, or uploads SARIF. Its own annotation code is removed.
 - MegaLinter and Trunk descriptors follow the release.
 

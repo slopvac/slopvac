@@ -1,7 +1,7 @@
 ---
 id: J16
 title: Install, update and extend the shell
-version: 2
+version: 3
 status: draft
 last_reviewed: 2026-12-13
 actors: [cli-user]
@@ -316,11 +316,11 @@ echo "binaries unchanged"
 
 - **Expect:** `self update exit=2` prints, then `error[self-update-unmanaged]`. `self update uv tool exit=2` prints `error[self-update-unmanaged]`. `self update offline exit=2` prints `error[self-update-unmanaged]`: the check for an unmanaged install comes before the offline check and any network use. `binaries unchanged` prints.
 - **Expect (negative):** no run installs a binary, and no run prints `offline-network-needed` or `update-prerelease-refused` for a wheel install.
-- **Trace:** `docs/release/distribution.md` (the code table: `self-update-unmanaged`, "The binary was not installed by the slopvac shell installer"; the order of the checks is fixed, an unmanaged install first, then offline mode; exit 2 leaves the installed binary unchanged), `docs/reference/cli.md` (`slopvac self update`).
+- **Trace:** `docs/release/distribution.md` (the code table: `self-update-unmanaged`, "No cargo-dist install receipt lists the binary"; the order of the checks is fixed, an unmanaged install first, then offline mode; exit 2 leaves the installed binary unchanged), `docs/reference/cli.md` (`slopvac self update`).
 
-### S9 -- Update an installer-managed copy {#S9}
+### S9 -- Update a receipt-managed copy {#S9}
 
-- **Do:** copy the candidate binary into a scratch install prefix (`bin/slopvac`) and write the installer receipt (`slopvac-receipt.json`, layout `cargo-home`) that names the prefix, so the copy counts as installer-managed. Run `self update` with `--offline`; with the network; with `HTTPS_PROXY` set to a closed port; and with `SLOPVAC_CACHE_DIR` set to a value that is not valid UTF-8. Snapshot the installed binary before and after each run.
+- **Do:** copy the candidate binary into a scratch install prefix (`bin/slopvac`) and write a cargo-dist install receipt by hand (`slopvac-receipt.json`, layout `cargo-home`) that names the prefix, so the copy counts as receipt-managed. No 3.0 channel writes this receipt, so this step writes one by hand to reach the replacement path of `self update`. Run `self update` with `--offline`; with the network; with `HTTPS_PROXY` set to a closed port; and with `SLOPVAC_CACHE_DIR` set to a value that is not valid UTF-8. Snapshot the installed binary before and after each run.
 
 ```sh
 . "$JLIB"
@@ -350,9 +350,9 @@ rm -f "$XDG_CONFIG_HOME/slopvac/slopvac-receipt.json"
 - **Trace:** `docs/release/distribution.md` (the codes of `self update`: `offline-network-needed`, `update-check-failed`, `self-update-failed`; a latest release that is not newer reports up to date and exits 0).
 - **Result in this campaign:** `update-prerelease-refused`, a successful update, `update-verification-failed`, `update-lock-unsafe`, `update-in-progress`, `update-interrupted` and a failed download need a stable release. The lookup and the downloads are pinned to `github.com` and `api.github.com` over HTTPS (`crates/slopvac-update/src/fetch.rs`), and `3.0.0rc10` has no override of the release source. No stable 3.x release exists, and a candidate is never the latest release.
 
-### S10 -- Install a stable release with the installer or Homebrew {#S10}
+### S10 -- Install a stable release with Homebrew {#S10}
 
-- **Do:** ask GitHub for the latest release, and request the installer script of that release, of the candidate's prerelease and the Homebrew formula of the tap.
+- **Do:** ask GitHub for the latest release, and request the Homebrew formula of the tap and a `slopvac-installer.sh` asset of the latest release and of the candidate's prerelease.
 
 ```sh
 . "$JLIB"
@@ -365,10 +365,10 @@ done
 case "$latest" in v3.*) echo "stable 3.x exists" ;; *) echo "needs: no stable 3.x release" ;; esac
 ```
 
-- **Expect:** on a campaign with a stable 3.x release, `latest v3.x.y` prints, and the installer of the latest release and the Homebrew formula answer `200`. The prerelease of the candidate answers `404` for the installer (candidates get no installers and no formula), and `stable 3.x exists` prints. Before the first stable 3.x release all three answer `404` and `needs: no stable 3.x release` prints.
-- **Expect (negative):** the candidate's prerelease has no installer script and no formula, so no route of this journey installs a candidate with the installer or Homebrew.
-- **Trace:** `docs/release/distribution.md` ("Candidates get no Homebrew formula and no installers"; the installer and the tap serve stable releases), `docs/release/candidates.md`.
-- **Needs:** a stable 3.x release. Before 3.0.0 the line `needs: no stable 3.x release` prints, and the run records the reason kind `candidate`. The installer script and the Homebrew formula therefore have no run, and the installer route of `self update` (S9) has no successful run either.
+- **Expect:** on a campaign with a stable 3.x release, `latest v3.x.y` prints, the Homebrew formula answers `200`, and `stable 3.x exists` prints. Both `slopvac-installer.sh` requests answer `404`: 3.0.0 ships no shell installer. Before the first stable 3.x release all three answer `404` and `needs: no stable 3.x release` prints.
+- **Expect (negative):** no release has a shell installer, and the candidate's prerelease has no formula, so no route of this journey installs a candidate with Homebrew.
+- **Trace:** `docs/release/distribution.md` (What a release contains: a Homebrew formula and no shell installer; the tap serves stable releases), `docs/release/candidates.md`.
+- **Needs:** a stable 3.x release. Before 3.0.0 the line `needs: no stable 3.x release` prints, and the run records the reason kind `candidate`. The Homebrew formula therefore has no run, and the replacement path of `self update` (S9) has no successful run either.
 
 ### S11 -- Load the Elvish completion script {#S11}
 
@@ -446,15 +446,15 @@ echo "more than the top page"
 - SC3: S6 prints 1 man page that renders, and S7 writes one page for each top-level command that `--help` lists and for each `plugins` subcommand that `plugins --help` lists.
 - SC4: S8 refuses 3 `self update` calls with exit 2 and `self-update-unmanaged`, and leaves 2 binaries unchanged.
 - SC5: S4 verifies 1 signed archive and its signed checksum against the published key and refuses 1 tampered copy, or fails with the HTTP status of the missing archive. S4a verifies 1 signed wheel whose SHA-256 equals the PyPI digest.
-- SC6: S2 and S3 each exit 0 and match the metadata and the version line to the candidate, or print a mismatch. S9 gives 4 outcomes for an installer-managed copy with 0 changes to its binary. S11 loads 1 completion script in Elvish. S12 compares the set of declared command paths with the set of written pages, name for name. S10 gives 3 HTTP 200 answers once a stable 3.x release exists.
+- SC6: S2 and S3 each exit 0 and match the metadata and the version line to the candidate, or print a mismatch. S9 gives 4 outcomes for a receipt-managed copy with 0 changes to its binary. S11 loads 1 completion script in Elvish. S12 compares the set of declared command paths with the set of written pages, name for name. S10 gives 1 HTTP 200 answer, for the formula, and 2 HTTP 404 answers, for the shell installer, once a stable 3.x release exists.
 
 ## Known gaps
 
-- G1: S9 runs an installer-managed copy through the codes that need no release: `offline-network-needed`, up to date, `update-check-failed` and `self-update-failed`. It runs no successful update, no `update-prerelease-refused`, `update-verification-failed`, `update-lock-unsafe`, `update-in-progress`, `update-interrupted` or failed download, because the release source is pinned to GitHub and no stable 3.x release exists. A maintainer has not confirmed this gap.
-- G2: The shell installer and Homebrew routes have no run. S10 probes them, and runs once a stable 3.x release exists. Candidates get no installer and no formula (`docs/release/distribution.md`). A maintainer has not confirmed this gap.
+- G1: S9 runs a receipt-managed copy through the codes that need no release: `offline-network-needed`, up to date, `update-check-failed` and `self-update-failed`. It runs no successful update, no `update-prerelease-refused`, `update-verification-failed`, `update-lock-unsafe`, `update-in-progress`, `update-interrupted` or failed download, because the release source is pinned to GitHub and no stable 3.x release exists. A maintainer has not confirmed this gap.
+- G2: The Homebrew route has no run. S10 probes it, and runs once a stable 3.x release exists. Candidates get no formula (`docs/release/distribution.md`). A maintainer has not confirmed this gap.
 - G3: S11 loads the Elvish script with the editor namespace replaced by a local variable, because Elvish defines `edit:` only on a terminal. It does not drive the completer from a terminal session. A maintainer has not confirmed this gap.
 - G4: S4 and S4a need the GitHub prerelease of the candidate. The run record states the HTTP status of the archive. A maintainer has not confirmed this gap.
-- G5: The shell installer of a stable release, which fails closed on a download it cannot verify and takes a `--download-url`, is not attached to candidates, so no step runs it. `release-smoke.yml` tests it after the stable tag. A maintainer has not confirmed this gap.
+- G5: The mise route (`mise use pipx:slopvac`) and the release archives through `cargo binstall` have no step. A maintainer has not confirmed this gap.
 - G6: S2 and S3 compare the installed metadata with `SLOPVAC_RC`. When a newer candidate is on PyPI they print a mismatch, and the run records it. A maintainer has not confirmed this gap.
 
 ## Delta log
@@ -467,3 +467,6 @@ echo "more than the top page"
 - **Δ2** 2026-12-22 · S2, S3, +S9, +S10, +S11, +S12 · behavior-change
   S2 and S3 assert exit 0 and compare both versions with the candidate. S9 runs an installer-managed update through the codes that need no release, and S10 probes the stable-only installer and tap. S11 loads the Elvish script, and S12 derives the man page inventory from the command tree.
   Evidence: `docs/release/distribution.md` (the codes of `self update`), `docs/reference/cli.md` (`slopvac man`, `slopvac completions`) · by: journey-scribe (intent-gated)
+- **Δ3** 2026-12-31 · S8, S9, S10 · behavior-change
+  3.0.0 ships no shell installer. S9 reaches the replacement path of `self update` through a hand-written cargo-dist receipt, and S10 probes the Homebrew formula and expects no `slopvac-installer.sh` asset.
+  Evidence: `docs/contract/policies.md` (section 1.2.1), `docs/contract/threat-model.md` (K16 retired), `docs/release/distribution.md` · by: drop-installer worker

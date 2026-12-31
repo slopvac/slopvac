@@ -6,7 +6,7 @@ Last reviewed: 2026-12-24. This model describes slopvac 3.0, a native Rust binar
 
 ## What slopvac is
 
-Slopvac lints prose and source comments. It ships as one native binary (wheel, release archive and installer), a composite GitHub Action ([action.yml](action.yml)) and pre-commit hooks ([.pre-commit-hooks.yaml](.pre-commit-hooks.yaml)). It runs on a developer machine or in CI, under the invoking user's rights. Slopvac has no server, account system or inbound network listener. `slopvac lsp` speaks the language-server protocol over standard input and output.
+Slopvac lints prose and source comments. It ships as one native binary (wheel, release archive and Homebrew formula), a composite GitHub Action ([action.yml](action.yml)) and pre-commit hooks ([.pre-commit-hooks.yaml](.pre-commit-hooks.yaml)). It runs on a developer machine or in CI, under the invoking user's rights. Slopvac has no server, account system or inbound network listener. `slopvac lsp` speaks the language-server protocol over standard input and output.
 
 What the binary does, and so what can go wrong:
 

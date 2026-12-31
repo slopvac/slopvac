@@ -156,7 +156,7 @@ Usage: slopvac self [OPTIONS] <COMMAND>
 
 #### `slopvac self update`
 
-Update slopvac to the latest release. Works for installs made by the slopvac installer. For any other install it prints the command that upgrades it. The download must carry a valid minisign signature, or nothing is replaced.
+Print the command that upgrades slopvac through the channel that installed it, such as uv, pip, Homebrew or mise, and exit 2. For an install it cannot place, it names the releases page. It replaces the binary itself only when a cargo-dist install receipt lists it, and then only with a download that carries a valid minisign signature.
 
 ```text
 Usage: slopvac self update [OPTIONS]

@@ -8,17 +8,18 @@ The `slopvac` binary ships through cargo-dist (`dist`). The configuration lives 
   - macOS arm64.
   - Linux arm64 and x86_64 (glibc).
   - Linux x86_64 (musl).
-- A shell installer and a Homebrew formula, opened as a pull request on `slopvac/homebrew-tap`.
+- A Homebrew formula, opened as a pull request on `slopvac/homebrew-tap`. The release ships no shell installer.
 - GitHub build attestations, checksums, a CycloneDX SBOM, and binaries built with `cargo-auditable`.
-- A minisign signature (`<file>.minisig`) for every published file: archives, installers, the Homebrew formula, checksum files, and the SBOM.
+- A minisign signature (`<file>.minisig`) for every published file: archives, the Homebrew formula, checksum files, and the SBOM.
 - Third-party notices. Before a release, check that they keep the notice of every MPL-2.0 crate in the binary and name its crates.io source, as [MPL-2.0 section 3.2](https://www.mozilla.org/en-US/MPL/2.0/#distribution-of-executable-form) requires; `cargo-deny` does not check this. They also carry the PCRE2 notice.
 
 ## Windows
 
 3.0 ships no native Windows build. Windows users run the Linux build under WSL. Inside a WSL distribution, any of these installs work:
 
-- the shell installer.
+- uv, pip or mise.
 - Homebrew on Linux.
+- a Linux release archive.
 - `uvx slopvac`.
 
 Native Windows is a 3.x feature (epic `slopvac-8l4.18.8`). The release builds no Windows target, PowerShell installer or Windows wheel, and the release gate needs no Windows item.
@@ -103,11 +104,11 @@ minisign finds `slopvac-x86_64-unknown-linux-gnu.tar.gz.minisig` next to the fil
 
 Each signature also carries a trusted comment that names the file and the release, for example `slopvac-release file:slopvac-x86_64-unknown-linux-gnu.tar.gz version:3.1.0`. The release version has no `v`, and a candidate keeps its suffix, as in `3.1.0-rc.2`. Minisign prints the comment after it verifies the signature, and the signature covers it. `slopvac self update` requires the comment to match the archive and version it requested, so a signed archive from another release or target does not install. It also installs stable releases only, so a signed candidate does not install either.
 
-When `slopvac self update` refuses or fails, it exits 2, leaves the installed binary unchanged and reports one of these codes. The order of the checks is fixed. An install that the installer did not manage gets `self-update-unmanaged`, then offline mode gets `offline-network-needed`. Then a cache variable that is not valid UTF-8 gets `self-update-failed`, and only then does the lookup start. The update notice that `lint`, `doctor` and `prime` print returns before any refresh in that case and shows nothing.
+When `slopvac self update` refuses or fails, it exits 2, leaves the installed binary unchanged and reports one of these codes. The order of the checks is fixed. An install that no cargo-dist install receipt lists gets `self-update-unmanaged`, then offline mode gets `offline-network-needed`. No 3.0 channel writes that receipt, so on every shipped channel `self update` stops at `self-update-unmanaged` and prints the upgrade command of the channel. The later checks and the replacement below run only for a binary that a receipt lists. Then a cache variable that is not valid UTF-8 gets `self-update-failed`, and only then does the lookup start. The update notice that `lint`, `doctor` and `prime` print returns before any refresh in that case and shows nothing.
 
 | Code | When |
 | --- | --- |
-| `self-update-unmanaged` | The binary was not installed by the slopvac shell installer. The message names the upgrade command for a known install method. Cargo-style installs and unknown ones get the releases page, because slopvac is not published on crates.io. |
+| `self-update-unmanaged` | No cargo-dist install receipt lists the binary. The message names the upgrade command for a known install method. Cargo-style installs and unknown ones get the releases page, because slopvac is not published on crates.io. |
 | `offline-network-needed` | Offline mode is on. Self update needs the network. |
 | `update-check-failed` | The version lookup failed, or neither GitHub's latest release nor the newest 100 releases hold a stable `vX.Y.Z`. |
 | `update-prerelease-refused` | The version found is a candidate (`X.Y.Z-rc.N`). Self update installs stable releases only. The lookup already skips candidates, so this refusal is a second guard. |
@@ -253,10 +254,7 @@ Each release of major 3 and later publishes in this order: build, upload to the 
 
 ## Test an installed release
 
-`.github/workflows/release-smoke.yml` installs a published release and runs `slopvac --version` for each route, then compares the output with the tag:
-
-- the archive for each of the four tested targets (Linux x86_64 glibc and musl, Linux arm64, macOS arm64), after checking the published `.sha256` file.
-- the shell installer on Linux and macOS.
+`.github/workflows/release-smoke.yml` installs a published release from the archive of each of the four tested targets (Linux x86_64 glibc and musl, Linux arm64, macOS arm64), after checking the published `.sha256` file. It runs `slopvac --version` and compares the output with the tag.
 
 It starts after the `Release` workflow succeeds on a tag push. The workflow has no `release: published` trigger: the host job publishes the release with the release App token, and a `release: published` trigger could start before the assets exist. To test any release again, run the workflow from the Actions tab and give a `tag` such as `v3.0.0`. The tag must be `vX.Y.Z` or `vX.Y.Z-rc.N`; `scripts/release_smoke.py` rejects anything else, and the tag reaches shell steps only through the environment. Tags of major 2 and earlier are skipped, because dist did not build them.
 

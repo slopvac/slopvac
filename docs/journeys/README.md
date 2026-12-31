@@ -266,7 +266,7 @@ An agent amends a journey only when one of these sources states that the behavio
 ## Notes
 
 - `python3 docs/journeys/journeys.py lint docs/journeys` checks the structure only. A clean result does not show that a journey is ready.
-- The installer path of `slopvac self update` is a Known gap on a candidate. Candidates ship no installers, and `slopvac self update` installs stable releases only ([distribution, Signatures](../release/distribution.md#signatures)). After the stable tag, `release-smoke.yml` tests the installer.
+- The replacement path of `slopvac self update` is a Known gap. It runs only for a binary that a cargo-dist install receipt lists, no 3.0 channel writes one, and it installs stable releases only ([distribution, Signatures](../release/distribution.md#signatures)). J16 S9 writes a receipt by hand to reach it.
 
 ## Step state
 
