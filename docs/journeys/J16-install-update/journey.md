@@ -1,7 +1,7 @@
 ---
 id: J16
 title: Install, update and extend the shell
-version: 4
+version: 5
 status: draft
 last_reviewed: 2026-12-13
 actors: [cli-user]
@@ -12,12 +12,12 @@ trace: [docs/design/0003-release-validation.md#inventory, README.md, docs/releas
 
 ## Goal
 
-A user installs a candidate by each supported route, adds shell completions and man pages, and tries to update. Done means each route installs a binary that prints the candidate version, and the signed archives and wheels of the prerelease verify against the release key and match PyPI. Every completion script and man page the CLI prints is well formed. `slopvac self update` on a wheel install refuses with `self-update-unmanaged` and leaves the binary unchanged.
+A user installs the released stable slopvac by each supported route, adds shell completions and man pages, and tries to update it. No install command takes a prerelease flag. Done means each route runs a binary that prints the released version, and the signed archive of the release and its wheel on PyPI verify against the release key. Every completion script and man page the CLI prints is well formed. `slopvac self update` on a wheel install refuses with `self-update-unmanaged` and leaves the binary unchanged.
 
 ## Preconditions
 
-- P1: The `cli-rc-wheel` environment of `docs/journeys/README.md` is set up for the candidate under test. The steps use `$SLOPVAC`, `$VENV`, `$SLOPVAC_VERSION`, `$SLOPVAC_SEMVER` and `$SLOPVAC_TAG` from that recipe, and the network for PyPI.
-- P2: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh`, and `REPO` holds the absolute path of the checkout under test, which holds `keys/slopvac-release.pub`. The block below keeps every tool directory, cache and Python install directory of uv and pip inside `$JROOT`, and unsets every inherited `PIP_*` variable before it sets the pip values (the recipe already unsets every `UV_*` variable). No route therefore touches `~/.local`, `~/.cargo` or the real uv tool directory. `WANT` is the version line that the candidate prints: `slopvac $SLOPVAC_SEMVER`. `render PAGE` renders a man page as text with `mandoc`, or with `groff -man` when `mandoc` is not installed. S4 and S4a need `minisign` on `PATH`.
+- P1: The `cli-rc-wheel` environment of `docs/journeys/README.md` is set up for the release under test. The steps use `$SLOPVAC`, `$VENV`, `$SLOPVAC_VERSION`, `$SLOPVAC_SEMVER` and `$SLOPVAC_TAG` from that recipe, and the network for PyPI.
+- P2: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh`, and `REPO` holds the absolute path of the checkout under test, which holds `keys/slopvac-release.pub`. The block below keeps every tool directory, cache and Python install directory of uv and pip inside `$JROOT`, and unsets every inherited `PIP_*` variable before it sets the pip values (the recipe already unsets every `UV_*` variable). No route therefore touches `~/.local`, `~/.cargo` or the real uv tool directory. `WANT` is the version line that the release under test prints: `slopvac $SLOPVAC_SEMVER`. `render PAGE` renders a man page as text with `mandoc`, or with `groff -man` when `mandoc` is not installed. S4 and S4a need `minisign` on `PATH`.
 
 ```sh
 case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac
@@ -33,26 +33,27 @@ render() { if command -v mandoc > /dev/null 2>&1; then mandoc -Tascii "$1"; else
 ```
 
 - P3: Step state: shared. All steps of this journey run in one session, in the order of the step list, after the setup blocks of the preconditions. A step reads what the setup blocks and earlier steps created, so a step run alone in a new session can fail or give a wrong result. To re-check one step, run the journey again from S1.
-- P4: Version selection belongs to the harness, not to the user procedure. A run that verifies a candidate sets `SLOPVAC_PIN` to its version, such as `export SLOPVAC_PIN="$SLOPVAC_VERSION"`, before the block of P2, so that S2 and S3 install the version under test. A run that verifies a stable release leaves `SLOPVAC_PIN` unset, and S2 and S3 run the README commands as written.
+- P4: Version selection belongs to the harness, not to the user procedure. Release validation sets `SLOPVAC_VERSION` before the recipe runs (`docs/journeys/README.md`, Run parameters). A run that verifies a candidate also sets `export SLOPVAC_PIN="$SLOPVAC_VERSION"` before the block of P2, so that S1, S2 and S3 run the version under test. A run that verifies a stable release leaves `SLOPVAC_PIN` unset, and S1, S2 and S3 run the README commands as written.
 
 ## Steps
 
-### S1 -- Run the candidate with uvx {#S1}
+### S1 -- Run slopvac with uvx {#S1}
 
-- **Do:** run `uvx --from 'slopvac==<candidate>' slopvac --version`, with PyPI as the only index.
+- **Do:** run `uvx slopvac --version`, as the README says, with PyPI as the only index. The command takes no prerelease flag, and `$SPEC` is `slopvac` unless the harness pins the version under test (P4).
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j16"
-sv_run "uvx" "$OUT" uvx --no-config --default-index https://pypi.org/simple --python "$VENV/bin/python" --from "slopvac==$SLOPVAC_VERSION" slopvac --version
-tail -1 "$OUT"
-test "$(tail -1 "$OUT")" = "$WANT"
-echo "candidate version"
+sv_run "uvx" "$OUT" uvx --no-config --default-index https://pypi.org/simple --python "$VENV/bin/python" --from "$SPEC" slopvac --version
+test "$sv_rc" -eq 0
+L="$(tail -1 "$OUT")"
+echo "$L"
+if test "$L" = "$WANT"; then echo "version line matches the release under test"; else echo "mismatch: uvx prints $L, the release under test prints $WANT"; fi
 ```
 
-- **Expect:** `uvx exit=0` prints, then the candidate version line (`slopvac $SLOPVAC_SEMVER`) and `candidate version`.
-- **Expect (negative):** the last line is not a 2.x version line (`slopvac, version 2.x`): the pin selects the candidate, not the stable release.
-- **Trace:** `docs/release/candidates.md` (Install a candidate: the first command pins one candidate).
+- **Expect:** `uvx exit=0` prints, then the version line (`slopvac $SLOPVAC_SEMVER`) and `version line matches the release under test`. When uvx runs another version, the step prints `mismatch: uvx prints ...` instead, and the run records that mismatch: it is a result, not a pass of S1.
+- **Expect (negative):** the version line is not a 2.x line (`slopvac, version 2.x`).
+- **Trace:** `README.md` (Install: `uvx slopvac`).
 
 ### S2 -- Install with uv tool install {#S2}
 
@@ -100,7 +101,7 @@ if test "$L" = "$WANT"; then echo "version line matches the release under test";
 
 ### S4 -- Verify the release archives and their signatures {#S4}
 
-- **Do:** check that `minisign` is installed. Download the macOS arm64 archive and its `.minisig` file of the candidate from its GitHub release into scratch, and verify them with `minisign -Vm <archive> -p keys/slopvac-release.pub`. Then flip one byte in a scratch copy of the archive and verify the copy against the same signature. The step stops with `needs:` when `minisign` is missing, and it fails when the archive does not answer 200.
+- **Do:** check that `minisign` is installed. Download the macOS arm64 archive of the release under test and its `.minisig` file from its GitHub release into scratch, and verify them with `minisign -Vm <archive> -p keys/slopvac-release.pub`. Then flip one byte in a scratch copy of the archive and verify the copy against the same signature. The step stops with `needs:` when `minisign` is missing, and it fails when the archive does not answer 200.
 
 ```sh
 . "$JLIB"
@@ -136,7 +137,7 @@ if test "$s4" = pass; then
   TRUSTED="$(sed -n 's/^trusted comment: //p' "$ARCHIVE.minisig")"
   echo "trusted comment field: $TRUSTED"
   if test "$sv_rc" -eq 0 && test "$TRUSTED" = "slopvac-release file:$ARCHIVE version:$SLOPVAC_SEMVER"; then
-    echo "verifier accepted; signed comment names the archive and the candidate"
+    echo "verifier accepted; signed comment names the archive and the release"
   else
     echo "fail: the verifier refused or the signed comment is wrong"; s4=fail
   fi
@@ -158,13 +159,13 @@ fi
 echo "S4 result: $s4"
 ```
 
-- **Expect:** `archive http 200` prints, then `minisign checksum exit=0` and `checksum exit=0`: the signed `.sha256` file names the hash of the archive. Then `minisign exit=0` and the `trusted comment` field of the `.minisig` file, `slopvac-release file:slopvac-aarch64-apple-darwin.tar.gz version:$SLOPVAC_SEMVER`, then `verifier accepted; signed comment names the archive and the candidate`. The step reads the verifier's exit status and the signed field, and no sentence of the verifier. `minisign tampered exit=` prints a non-zero number and `minisign original exit=0` prints, then `one flipped byte is the only difference and the verifier refused it`. The last line is `S4 result: pass`. The step never ends the session: a missing `minisign` prints `needs: minisign is not installed` and `S4 result: environment`, and an archive that does not answer 200 prints `fail: JV-0013 archive http <code>` and `S4 result: fail`. A transport error of curl (every transfer has a 15 second connect limit and a 60 second limit) prints `fail: transport error curl exit <n>` and `S4 result: fail`, so a missing asset and a transport failure stay apart. S4a to S8 then still run in the same session.
+- **Expect:** `archive http 200` prints, then `minisign checksum exit=0` and `checksum exit=0`: the signed `.sha256` file names the hash of the archive. Then `minisign exit=0` and the `trusted comment` field of the `.minisig` file, `slopvac-release file:slopvac-aarch64-apple-darwin.tar.gz version:$SLOPVAC_SEMVER`, then `verifier accepted; signed comment names the archive and the release`. The step reads the verifier's exit status and the signed field, and no sentence of the verifier. `minisign tampered exit=` prints a non-zero number and `minisign original exit=0` prints, then `one flipped byte is the only difference and the verifier refused it`. The last line is `S4 result: pass`. The step never ends the session: a missing `minisign` prints `needs: minisign is not installed` and `S4 result: environment`, and an archive that does not answer 200 prints `fail: JV-0013 archive http <code>` and `S4 result: fail`. A transport error of curl (every transfer has a 15 second connect limit and a 60 second limit) prints `fail: transport error curl exit <n>` and `S4 result: fail`, so a missing asset and a transport failure stay apart. S4a to S8 then still run in the same session.
 - **Expect (negative):** the changed archive does not verify (`docs/release/distribution.md`, Signatures), and the step downloads nothing outside the scratch directory.
-- **Trace:** `docs/release/candidates.md` (step 7: the `prerelease` job attaches the archives, checksums, wheels and `.minisig` files to the prerelease, then publishes it; Install a candidate: "The GitHub prerelease also carries the archives for manual download, each with a `.minisig` file"), `docs/release/distribution.md` (Signatures).
+- **Trace:** `README.md` (Install: release archives on the GitHub releases page), `docs/release/distribution.md` (What a release contains; Signatures: the verify command and the trusted comment).
 
-### S4a -- Verify a signed wheel against PyPI {#S4a}
+### S4a -- Verify the PyPI wheel against its release signature {#S4a}
 
-- **Do:** download the Linux x86_64 wheel of the candidate and its `.minisig` file from its GitHub release, and verify the signature. Compare the SHA-256 of the wheel with the digest that the PyPI JSON API gives for the same file name. The step stops with `needs:` when `minisign` is missing.
+- **Do:** download the Linux x86_64 wheel of the release under test from PyPI, and its `.minisig` file from the GitHub release. Verify the wheel with `minisign -Vm <wheel> -p keys/slopvac-release.pub`. The step stops with `needs:` when `minisign` is missing.
 
 ```sh
 . "$JLIB"
@@ -174,30 +175,28 @@ if ! command -v minisign > /dev/null 2>&1; then echo "needs: minisign is not ins
 BASE="https://github.com/slopvac/slopvac/releases/download/$SLOPVAC_TAG"
 WHEEL="slopvac-$SLOPVAC_VERSION-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl"
 if test "$s4a" = pass; then
-  curl -sSfL --connect-timeout 15 --max-time 120 -o "$WHEEL" "$BASE/$WHEEL" || { echo "fail: wheel download"; s4a=fail; }
-  curl -sSfL --connect-timeout 15 --max-time 60 -o "$WHEEL.minisig" "$BASE/$WHEEL.minisig" || { echo "fail: wheel signature download"; s4a=fail; }
   curl -sSfL --connect-timeout 15 --max-time 60 -o pypi.json "https://pypi.org/pypi/slopvac/$SLOPVAC_VERSION/json" || { echo "fail: PyPI metadata download"; s4a=fail; }
 fi
 if test "$s4a" = pass; then
-  sv_run "minisign wheel" "$OUT" minisign -Vm "$WHEEL" -p "$REPO/keys/slopvac-release.pub"
-  test "$sv_rc" -eq 0 || { echo "fail: the wheel signature did not verify"; s4a=fail; }
+  URL="$("$VENV/bin/python" -c 'import json, sys; print(*[u["url"] for u in json.load(open("pypi.json"))["urls"] if u["filename"] == sys.argv[1]])' "$WHEEL")"
+  curl -sSfL --connect-timeout 15 --max-time 120 -o "$WHEEL" "$URL" || { echo "fail: wheel download"; s4a=fail; }
+  curl -sSfL --connect-timeout 15 --max-time 60 -o "$WHEEL.minisig" "$BASE/$WHEEL.minisig" || { echo "fail: wheel signature download"; s4a=fail; }
 fi
 if test "$s4a" = pass; then
-  "$VENV/bin/python" -c '
-import hashlib, json, sys
-name = sys.argv[1]
-want = [u["digests"]["sha256"] for u in json.load(open("pypi.json"))["urls"] if u["filename"] == name]
-got = hashlib.sha256(open(name, "rb").read()).hexdigest()
-print("pypi files with this name:", len(want))
-sys.exit(0 if want == [got] else 1)
-' "$WHEEL" && echo "signed wheel equals the PyPI wheel" || { echo "fail: the wheel differs from PyPI"; s4a=fail; }
+  sv_run "minisign wheel" "$OUT" minisign -Vm "$WHEEL" -p "$REPO/keys/slopvac-release.pub"
+  TRUSTED="$(sed -n 's/^trusted comment: //p' "$WHEEL.minisig")"
+  if test "$sv_rc" -eq 0 && test "$TRUSTED" = "slopvac-release file:$WHEEL version:$SLOPVAC_SEMVER"; then
+    echo "PyPI wheel verified against the release signature"
+  else
+    echo "fail: the verifier refused or the signed comment is wrong"; s4a=fail
+  fi
 fi
 echo "S4a result: $s4a"
 ```
 
-- **Expect:** `minisign wheel exit=0` prints, then `pypi files with this name: 1`, `signed wheel equals the PyPI wheel` and `S4a result: pass`. A missing `minisign` prints `needs: minisign is not installed` and `S4a result: environment`, and the session goes on.
+- **Expect:** `minisign wheel exit=0` prints, then `PyPI wheel verified against the release signature` and `S4a result: pass`. A missing `minisign` prints `needs: minisign is not installed` and `S4a result: environment`, and the session goes on.
 - **Expect (negative):** the step installs nothing and downloads nothing outside the scratch directory.
-- **Trace:** `docs/release/candidates.md` (step 6: `sign` signs the archives, checksums and wheels with minisign; step 8: the prerelease carries the wheels and `.minisig` files), `docs/release/distribution.md` (Signatures: candidate wheels on PyPI carry no `.minisig`; the signed copies are on the GitHub prerelease).
+- **Trace:** `docs/release/distribution.md` (Signatures: a stable release has no wheels on GitHub, and the `.minisig` files of its wheels are release assets).
 
 ### S5 -- Print completion scripts {#S5}
 
@@ -463,17 +462,17 @@ echo "more than the top page"
 - SC2: S5 prints 5 completion scripts with exit 0 that parse in 4 shells (Bash, Zsh, fish, PowerShell), and refuses 2 invalid calls with exit 2 and `usage`.
 - SC3: S6 prints 1 man page that renders, and S7 writes one page for each top-level command that `--help` lists and for each `plugins` subcommand that `plugins --help` lists.
 - SC4: S8 refuses 3 `self update` calls with exit 2 and `self-update-unmanaged`, and leaves 2 binaries unchanged.
-- SC5: S4 verifies 1 signed archive and its signed checksum against the published key and refuses 1 tampered copy, or fails with the HTTP status of the missing archive. S4a verifies 1 signed wheel whose SHA-256 equals the PyPI digest.
-- SC6: S2 and S3 each exit 0 and match the metadata and the version line to the release under test, or print a mismatch. S9 gives 4 outcomes for a receipt-managed copy with 0 changes to its binary. S11 loads 1 completion script in Elvish. S12 compares the set of declared command paths with the set of written pages, name for name. S10 gives 1 HTTP 200 answer, for the formula, and 2 HTTP 404 answers, for the shell installer, once a stable 3.x release exists.
+- SC5: S4 verifies 1 signed archive and its signed checksum against the published key and refuses 1 tampered copy, or fails with the HTTP status of the missing archive. S4a verifies 1 PyPI wheel against its signature file on the GitHub release.
+- SC6: S1, S2 and S3 each exit 0 and match the version line to the release under test, and S2 and S3 match the metadata too, or the step prints a mismatch. S9 gives 4 outcomes for a receipt-managed copy with 0 changes to its binary. S11 loads 1 completion script in Elvish. S12 compares the set of declared command paths with the set of written pages, name for name. S10 gives 1 HTTP 200 answer, for the formula, and 2 HTTP 404 answers, for the shell installer, once a stable 3.x release exists.
 
 ## Known gaps
 
 - G1: S9 runs a receipt-managed copy through the codes that need no release: `offline-network-needed`, up to date, `update-check-failed` and `self-update-failed`. It runs no successful update, no `update-prerelease-refused`, `update-verification-failed`, `update-lock-unsafe`, `update-in-progress`, `update-interrupted` or failed download, because the release source is pinned to GitHub and no stable 3.x release exists. A maintainer has not confirmed this gap.
 - G2: The Homebrew route has no run. S10 probes it, and runs once a stable 3.x release exists. Candidates get no formula (`docs/release/distribution.md`). A maintainer has not confirmed this gap.
 - G3: S11 loads the Elvish script with the editor namespace replaced by a local variable, because Elvish defines `edit:` only on a terminal. It does not drive the completer from a terminal session. A maintainer has not confirmed this gap.
-- G4: S4 and S4a need the GitHub prerelease of the candidate. The run record states the HTTP status of the archive. A maintainer has not confirmed this gap.
+- G4: S4 and S4a need the GitHub release of the version under test. The run record states the HTTP status of the archive. A maintainer has not confirmed this gap.
 - G5: The mise route (`mise use pipx:slopvac`) and the release archives through `cargo binstall` have no step. A maintainer has not confirmed this gap.
-- G6: S2 and S3 compare the installed metadata with `SLOPVAC_VERSION`. When the install is another version, as for a stable run while a newer stable release is on PyPI, they print a mismatch, and the run records it. A maintainer has not confirmed this gap.
+- G6: S1, S2 and S3 compare the version that runs with `SLOPVAC_VERSION`. When the install is another version, as for a stable run while a newer stable release is on PyPI, they print a mismatch, and the run records it. A maintainer has not confirmed this gap.
 
 ## Delta log
 
@@ -491,3 +490,7 @@ echo "more than the top page"
 - **Δ4** 2026-12-31 · S2, S3 · behavior-change
   S2 and S3 run the README install commands, `uv tool install slopvac` and `pip install slopvac`, with no prerelease flag. A release-verification run selects the version under test in its harness, through `SLOPVAC_PIN` (P4).
   Evidence: `README.md` (Install), `docs/journeys/README.md` (the `cli-rc-wheel` recipe) · by: rc.17 docs pre-pass
+
+- **Δ5** 2026-12-31 · S1, S4, S4a · behavior-change
+  The goal is the released stable slopvac. S1 runs `uvx slopvac` with no prerelease flag, and release validation pins the version in its harness (P4). S4 verifies the archive of the release under test. S4a downloads the wheel from PyPI and verifies it against the signature on the GitHub release, because a stable release has no wheels on GitHub.
+  Evidence: `README.md` (Install), `docs/release/distribution.md` (Signatures), `.github/workflows/publish-pypi.yml` (`sign-stable`, `stable-signatures`) · by: rc.17 docs pre-pass
