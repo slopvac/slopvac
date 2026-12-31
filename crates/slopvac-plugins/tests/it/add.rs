@@ -2027,6 +2027,31 @@ fn with_default_index(entries: Vec<IndexEntry>) -> (Server, Fixture) {
     (server, f)
 }
 
+/// A search result only lists a plugin (plugin-index.md, section 10): the plugin store and every
+/// configuration file stay as they were.
+#[test]
+fn a_search_result_leaves_the_plugin_store_and_every_config_file_as_they_were() {
+    let online = Online::new();
+    let (_index, f) = with_default_index(vec![listing("acme", &online.source())]);
+    f.write_config(CONFIG);
+    let store = f.base.path().join("cache");
+    let before = (support::entries(&f.project()), support::entries(&store));
+
+    let ran = search(&f, &online.remote());
+
+    assert_eq!(
+        ran.result.as_ref().map_err(ToString::to_string),
+        Ok(&0),
+        "{}",
+        ran.out
+    );
+    assert!(ran.out.contains("acme/style 2.0.0"), "{}", ran.out);
+    assert_eq!(
+        (support::entries(&f.project()), support::entries(&store)),
+        before
+    );
+}
+
 /// On a fresh machine the search refreshes the revocation list first, so the default index
 /// verifies with no earlier `plugins sync` and no notice.
 #[test]

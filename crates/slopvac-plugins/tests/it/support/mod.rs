@@ -6,11 +6,45 @@
 //! [`Scratch`] restores owner access first, so a test that passes leaves nothing behind.
 #![allow(dead_code, unreachable_pub, reason = "shared across test binaries")]
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::ops::Deref;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
+
+/// Every entry under `root` by its path relative to `root`: a file's bytes, a symlink's
+/// target, or `None` for a directory. Links are never followed. Empty when `root` is missing.
+pub fn entries(root: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
+    let mut out = BTreeMap::new();
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(dir) = pending.pop() {
+        let listed = match fs::read_dir(&dir) {
+            Ok(listed) => listed,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => panic!("cannot list {}: {e}", dir.display()),
+        };
+        for entry in listed {
+            let path = entry.unwrap().path();
+            let kind = fs::symlink_metadata(&path).unwrap().file_type();
+            let content = if kind.is_symlink() {
+                Some(
+                    fs::read_link(&path)
+                        .unwrap()
+                        .into_os_string()
+                        .into_encoded_bytes(),
+                )
+            } else if kind.is_dir() {
+                pending.push(path.clone());
+                None
+            } else {
+                Some(fs::read(&path).unwrap())
+            };
+            out.insert(path.strip_prefix(root).unwrap().to_path_buf(), content);
+        }
+    }
+    out
+}
 
 /// A [`TempDir`] that deletes the tree under it even when the tree is read-only.
 pub struct Scratch(TempDir);
