@@ -4131,3 +4131,143 @@ pointer = "/$defs/Locked/allOf/0/then/required/digest"
 kind = "required-added"
 reason = "Lock schema: a path source that names a project directory has no digest, so digest is now required only for an oci, https or git+https source. Every existing lock stays valid. A 3.0 prerelease before this change refuses a new lock's path entry without a digest, which is acceptable within 3.0 prereleases: locks are 3.0-only and no stable release reads them."
 approved_by = "lead (2026-12-28), #1776 / 8l4.9.221: path directories have no digest"
+
+[[allow]]
+file = "category.schema.json"
+pointer = '/properties/rules/items/$ref(rule.schema.json#/$defs/Rule)/properties/match/$ref(rule.schema.json#/$defs/Match)/oneOf/3/$ref(rule.schema.json#/$defs/MetricMatch)/then/required/pattern'
+kind = "required-added"
+reason = "pattern belongs to the new pattern_per_1000_words metric alone: it is required there and refused on other metrics. A metric match with a pattern was already invalid, so no rule that was valid before is affected."
+approved_by = "slopvac lead (8l4.24.208, contract exception)"
+
+[[allow]]
+file = "category.schema.json"
+pointer = '/properties/rules/items/$ref(rule.schema.json#/$defs/Rule)/properties/match/$ref(rule.schema.json#/$defs/Match)/oneOf/3/$ref(rule.schema.json#/$defs/MetricMatch)/else/not'
+kind = "constraint-added"
+reason = "pattern belongs to the new pattern_per_1000_words metric alone: it is required there and refused on other metrics. A metric match with a pattern was already invalid, so no rule that was valid before is affected."
+approved_by = "slopvac lead (8l4.24.208, contract exception)"
+
+[[allow]]
+file = "config.schema.json"
+pointer = '/properties'
+kind = "constraint-changed"
+reason = "Adds the rule_thresholds key beside the rule maps. The key is new, so no config that was valid before is affected."
+approved_by = "slopvac lead (8l4.24.208, contract exception)"
+
+[[allow]]
+file = "config.schema.json"
+pointer = '/$defs/GenreBlock/properties'
+kind = "constraint-changed"
+reason = "Adds the rule_thresholds key beside the rule maps. The key is new, so no config that was valid before is affected."
+approved_by = "slopvac lead (8l4.24.208, contract exception)"
+
+[[allow]]
+file = "config.schema.json"
+pointer = '/$defs/Override/properties'
+kind = "constraint-changed"
+reason = "Adds the rule_thresholds key beside the rule maps. The key is new, so no config that was valid before is affected."
+approved_by = "slopvac lead (8l4.24.208, contract exception)"
+
+[[allow]]
+file = "rule.schema.json"
+pointer = '/$ref(rule.schema.json#/$defs/Rule)/properties/match/$ref(rule.schema.json#/$defs/Match)/oneOf/3/$ref(rule.schema.json#/$defs/MetricMatch)/then/required/pattern'
+kind = "required-added"
+reason = "pattern belongs to the new pattern_per_1000_words metric alone: it is required there and refused on other metrics. A metric match with a pattern was already invalid, so no rule that was valid before is affected."
+approved_by = "slopvac lead (8l4.24.208, contract exception)"
+
+[[allow]]
+file = "rule.schema.json"
+pointer = '/$ref(rule.schema.json#/$defs/Rule)/properties/match/$ref(rule.schema.json#/$defs/Match)/oneOf/3/$ref(rule.schema.json#/$defs/MetricMatch)/else/not'
+kind = "constraint-added"
+reason = "pattern belongs to the new pattern_per_1000_words metric alone: it is required there and refused on other metrics. A metric match with a pattern was already invalid, so no rule that was valid before is affected."
+approved_by = "slopvac lead (8l4.24.208, contract exception)"
+
+[[allow]]
+file = "rule.schema.json"
+pointer = '/$defs/Match/oneOf/3/$ref(rule.schema.json#/$defs/MetricMatch)/then/required/pattern'
+kind = "required-added"
+reason = "pattern belongs to the new pattern_per_1000_words metric alone: it is required there and refused on other metrics. A metric match with a pattern was already invalid, so no rule that was valid before is affected."
+approved_by = "slopvac lead (8l4.24.208, contract exception)"
+
+[[allow]]
+file = "rule.schema.json"
+pointer = '/$defs/Match/oneOf/3/$ref(rule.schema.json#/$defs/MetricMatch)/else/not'
+kind = "constraint-added"
+reason = "pattern belongs to the new pattern_per_1000_words metric alone: it is required there and refused on other metrics. A metric match with a pattern was already invalid, so no rule that was valid before is affected."
+approved_by = "slopvac lead (8l4.24.208, contract exception)"
+
+[[allow]]
+file = "rule.schema.json"
+pointer = '/$defs/MetricMatch/if'
+kind = "if-changed"
+reason = "pattern belongs to the new pattern_per_1000_words metric alone: it is required there and refused on other metrics. A metric match with a pattern was already invalid, so no rule that was valid before is affected."
+approved_by = "slopvac lead (8l4.24.208, contract exception)"
+
+[[allow]]
+file = "rule.schema.json"
+pointer = '/$defs/MetricMatch/then/required/pattern'
+kind = "required-added"
+reason = "pattern belongs to the new pattern_per_1000_words metric alone: it is required there and refused on other metrics. A metric match with a pattern was already invalid, so no rule that was valid before is affected."
+approved_by = "slopvac lead (8l4.24.208, contract exception)"
+
+[[allow]]
+file = "rule.schema.json"
+pointer = '/$defs/MetricMatch/else/not'
+kind = "constraint-added"
+reason = "pattern belongs to the new pattern_per_1000_words metric alone: it is required there and refused on other metrics. A metric match with a pattern was already invalid, so no rule that was valid before is affected."
+approved_by = "slopvac lead (8l4.24.208, contract exception)"
+
+[[allow]]
+file = "rule.schema.json"
+pointer = '/$defs/Rule/properties/match/$ref(rule.schema.json#/$defs/Match)/oneOf/3/$ref(rule.schema.json#/$defs/MetricMatch)/then/required/pattern'
+kind = "required-added"
+reason = "pattern belongs to the new pattern_per_1000_words metric alone: it is required there and refused on other metrics. A metric match with a pattern was already invalid, so no rule that was valid before is affected."
+approved_by = "slopvac lead (8l4.24.208, contract exception)"
+
+[[allow]]
+file = "rule.schema.json"
+pointer = '/$defs/Rule/properties/match/$ref(rule.schema.json#/$defs/Match)/oneOf/3/$ref(rule.schema.json#/$defs/MetricMatch)/else/not'
+kind = "constraint-added"
+reason = "pattern belongs to the new pattern_per_1000_words metric alone: it is required there and refused on other metrics. A metric match with a pattern was already invalid, so no rule that was valid before is affected."
+approved_by = "slopvac lead (8l4.24.208, contract exception)"
+
+[[allow]]
+file = "rules-output.schema.json"
+pointer = '/properties/rules/items/$ref(rules-output.schema.json#/$defs/RuleOutput)/properties/match/$ref(rule.schema.json#/$defs/Match)/oneOf/3/$ref(rule.schema.json#/$defs/MetricMatch)/then/required/pattern'
+kind = "required-added"
+reason = "pattern belongs to the new pattern_per_1000_words metric alone: it is required there and refused on other metrics. A metric match with a pattern was already invalid, so no rule that was valid before is affected."
+approved_by = "slopvac lead (8l4.24.208, contract exception)"
+
+[[allow]]
+file = "rules-output.schema.json"
+pointer = '/properties/rules/items/$ref(rules-output.schema.json#/$defs/RuleOutput)/properties/match/$ref(rule.schema.json#/$defs/Match)/oneOf/3/$ref(rule.schema.json#/$defs/MetricMatch)/else/not'
+kind = "constraint-added"
+reason = "pattern belongs to the new pattern_per_1000_words metric alone: it is required there and refused on other metrics. A metric match with a pattern was already invalid, so no rule that was valid before is affected."
+approved_by = "slopvac lead (8l4.24.208, contract exception)"
+
+[[allow]]
+file = "rules-output.schema.json"
+pointer = '/$defs/ExplainOutput/properties/match/$ref(rule.schema.json#/$defs/Match)/oneOf/3/$ref(rule.schema.json#/$defs/MetricMatch)/then/required/pattern'
+kind = "required-added"
+reason = "pattern belongs to the new pattern_per_1000_words metric alone: it is required there and refused on other metrics. A metric match with a pattern was already invalid, so no rule that was valid before is affected."
+approved_by = "slopvac lead (8l4.24.208, contract exception)"
+
+[[allow]]
+file = "rules-output.schema.json"
+pointer = '/$defs/ExplainOutput/properties/match/$ref(rule.schema.json#/$defs/Match)/oneOf/3/$ref(rule.schema.json#/$defs/MetricMatch)/else/not'
+kind = "constraint-added"
+reason = "pattern belongs to the new pattern_per_1000_words metric alone: it is required there and refused on other metrics. A metric match with a pattern was already invalid, so no rule that was valid before is affected."
+approved_by = "slopvac lead (8l4.24.208, contract exception)"
+
+[[allow]]
+file = "rules-output.schema.json"
+pointer = '/$defs/RuleOutput/properties/match/$ref(rule.schema.json#/$defs/Match)/oneOf/3/$ref(rule.schema.json#/$defs/MetricMatch)/then/required/pattern'
+kind = "required-added"
+reason = "pattern belongs to the new pattern_per_1000_words metric alone: it is required there and refused on other metrics. A metric match with a pattern was already invalid, so no rule that was valid before is affected."
+approved_by = "slopvac lead (8l4.24.208, contract exception)"
+
+[[allow]]
+file = "rules-output.schema.json"
+pointer = '/$defs/RuleOutput/properties/match/$ref(rule.schema.json#/$defs/Match)/oneOf/3/$ref(rule.schema.json#/$defs/MetricMatch)/else/not'
+kind = "constraint-added"
+reason = "pattern belongs to the new pattern_per_1000_words metric alone: it is required there and refused on other metrics. A metric match with a pattern was already invalid, so no rule that was valid before is affected."
+approved_by = "slopvac lead (8l4.24.208, contract exception)"
