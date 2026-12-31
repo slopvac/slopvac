@@ -2,12 +2,6 @@
 //! decided edge cases of its matcher, one row each, and its level in each genre and legacy
 //! profile. The cases from the docs that prompted the rule are in
 //! `fixtures/contexts/negative-guarantee-nothing.md`.
-#![allow(
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unwrap_used,
-    reason = "test code: a panic is a failed test"
-)]
 
 use crate::common;
 
@@ -24,6 +18,11 @@ const RULE: &str = "core:ai-tells-structure.negative-guarantee-nothing";
 const CORE_RULE: &str = "core:ai-tells-structure.negative-guarantee-core";
 
 /// The shipped `ai-tells-structure` category with only `ids` left in it.
+#[expect(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "test code: a panic is a failed test"
+)]
 fn shipped_rules(ids: &[&str]) -> RuleSet {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../slopvac-plugin-loader/core/categories/ai-tells-structure.json");
@@ -51,6 +50,7 @@ fn shipped_rules(ids: &[&str]) -> RuleSet {
 }
 
 /// One engine over the new rule and the core rule, shared by the cases.
+#[expect(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 fn engine() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
     ENGINE.get_or_init(|| {
@@ -60,6 +60,7 @@ fn engine() -> &'static Engine {
 }
 
 /// The matched texts of `rule` on `markdown`.
+#[expect(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 fn matches(engine: &Engine, rule: &str, markdown: &str) -> Vec<String> {
     engine
         .lint(&Input::markdown("a.md", markdown))
@@ -93,12 +94,15 @@ fn matches(engine: &Engine, rule: &str, markdown: &str) -> Vec<String> {
 #[case::does_useful("The flag does nothing useful.", &[])]
 #[case::does_special("The flag does nothing special.", &[])]
 #[case::does_until("The flag does nothing until you run the hook.", &[])]
+#[case::does_other_than("The worker does nothing other than check the cache.", &[])]
+#[case::does_comma_unless("The worker does nothing, unless the cache is stale.", &[])]
 #[case::undoes("The command undoes nothing.", &[])]
 // `leaves nothing` fires at a clause end or before a place preposition only.
 #[case::leaves_end("The run leaves nothing.", &["leaves nothing"])]
 #[case::leaves_comma("The run leaves nothing, and exits 0.", &["leaves nothing"])]
 #[case::leaves_in("The run leaves nothing in the cache.", &["leaves nothing"])]
 #[case::leaves_outside("The run leaves nothing outside the project.", &["leaves nothing"])]
+#[case::leaves_comma_except("The run leaves nothing, except a log file.", &[])]
 #[case::leaves_unclear("The guide leaves nothing unclear.", &[])]
 #[case::leaves_behind("The run leaves nothing behind.", &[])]
 // Result verbs name the specified output.
@@ -144,6 +148,10 @@ fn matches(engine: &Engine, rule: &str, markdown: &str) -> Vec<String> {
     "| Mode | Effect |\n| --- | --- |\n| `--dry-run` | Writes nothing. |\n",
     &["Writes nothing"]
 )]
+#[case::table_fragment_unpunctuated(
+    "| Mode | Effect |\n| --- | --- |\n| Dry run | Leaves nothing |\n",
+    &["Leaves nothing"]
+)]
 // Forms that other rules or review own.
 #[case::passive("Nothing is written.", &[])]
 #[case::no_noun("The command writes no file.", &[])]
@@ -177,6 +185,7 @@ fn the_core_rule_keeps_its_forms() {
 }
 
 /// The levels of the rule on `BODY` under `engine`, in a document of `genre`.
+#[expect(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 fn levels(engine: &Engine, genre: &str) -> Vec<Severity> {
     const BODY: &str = "The preview writes nothing.";
     let source = format!("---\ngenre: {genre}\n---\n{BODY}\n");
@@ -190,6 +199,7 @@ fn levels(engine: &Engine, genre: &str) -> Vec<Severity> {
         .collect()
 }
 
+#[expect(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 fn engine_with(settings: Settings) -> Engine {
     Engine::new(
         vec![shipped_rules(&["negative-guarantee-nothing"])],
