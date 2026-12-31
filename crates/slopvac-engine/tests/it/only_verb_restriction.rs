@@ -12,7 +12,6 @@
 use crate::common;
 
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 
 use rstest::rstest;
 use serde_json::Value;
@@ -53,10 +52,9 @@ fn engine_with(settings: Settings) -> Engine {
     Engine::new(vec![shipped_rule()], settings).unwrap()
 }
 
-/// One engine over the new rule, shared by the cases.
-fn engine() -> &'static Engine {
-    static ENGINE: OnceLock<Engine> = OnceLock::new();
-    ENGINE.get_or_init(|| engine_with(common::settings()))
+/// One engine over the new rule.
+fn engine() -> Engine {
+    engine_with(common::settings())
 }
 
 /// The matched texts of the rule on `markdown`.
@@ -71,57 +69,114 @@ fn matches(engine: &Engine, markdown: &str) -> Vec<String> {
         .collect()
 }
 
-#[rstest]
-// A restrictive `only` before a verb in -s, -es or -ies fires.
-#[case::prints("With no other flag it only prints the plan.", &["only prints"])]
-#[case::reads("The load only reads the record.", &["only reads"])]
-#[case::passes("The gate only passes a clean run.", &["only passes"])]
-#[case::applies("The style only applies to Markdown.", &["only applies"])]
-#[case::says("The notice only says that the file moved.", &["only says"])]
-#[case::bare_end("This workflow only reads.", &["only reads"])]
-#[case::two("It only reads the file and only reports the count.", &["only reads", "only reports"])]
-#[case::after_comma("By default, only prints the plan.", &["only prints"])]
-#[case::after_and("It counts the items and only prints the total.", &["only prints"])]
-#[case::after_this("This only reads the record.", &["only reads"])]
-#[case::after_status("The status only shows the count.", &["only shows"])]
-#[case::line_break("The load\nonly reads the record.", &["only reads"])]
-#[case::table_cell(
-    "| Mode | Effect |\n| --- | --- |\n| `--check` | The run only reports. |\n",
-    &["only reports"]
-)]
-// `only` before a noun, a determiner or a number.
-#[case::determiner("Only the root config grants trust.", &[])]
-#[case::determiner_lower("It reads only the root config.", &[])]
-#[case::number("It keeps only one entry.", &[])]
-#[case::its("The hook sees only its own files.", &[])]
-#[case::this_("The rule covers only this case.", &[])]
-#[case::plural_noun("It lints only files under docs.", &[])]
-#[case::noun_frames("Descriptor 1 points at standard error so that only frames reach the host.", &[])]
-#[case::noun_ending_ss("The flag affects only class names.", &[])]
-#[case::noun_ending_us("It reads only status lines.", &[])]
-// `only` that scopes a noun after a verb, a determiner, a preposition, `be` or `have`.
-#[case::after_verb("Slopvac writes only reports.", &[])]
-#[case::after_verb_es("The branch carries only fixes.", &[])]
-#[case::after_the("These are the only switches.", &[])]
-#[case::after_the_capital("The only switches are these.", &[])]
-#[case::after_for("The check runs for only builds of main.", &[])]
-#[case::after_has("The entry has only ids.", &[])]
-// `not only`, `if only` and a capitalised `Only`.
-#[case::not_only("It not only prints the plan but also applies it.", &[])]
-#[case::not_only_capital("Not only prints the plan.", &[])]
-#[case::if_only("If only reads were free.", &[])]
-#[case::sentence_start("Only runs created within ten minutes count.", &[])]
-// Forms left to review, hyphenated forms, inline code, quotations and `Expect` lines.
-#[case::base_form("They only print the plan.", &[])]
-#[case::past_form("It only printed the plan.", &[])]
-#[case::only_adverb_after("It prints only when asked.", &[])]
-#[case::hyphenated("The read-only reads stay.", &[])]
-#[case::hyphen_after("An only-reads flag.", &[])]
-#[case::inline_code("Run `it only prints` as the probe.", &[])]
-#[case::quotation("The notice says \"it only prints the plan\" here.", &[])]
-#[case::expect_line("- **Expect:** the command only prints the plan.", &[])]
-fn edge_case(#[case] markdown: &str, #[case] want: &[&str]) {
-    assert_eq!(matches(engine(), markdown), want, "{markdown}");
+/// The decided edge cases of the matcher: each input and the texts it must match. One test
+/// runs them all on one engine, and the rows that fire show that the rule is loaded, so a
+/// silent row fails only on its own exclusion.
+const EDGE_CASES: &[(&str, &[&str])] = &[
+    // A restrictive `only` before a verb in -s, -es or -ies fires: after a pronoun subject, a
+    // subject that a determiner or `of` opens, or before an object or a particle.
+    (
+        "With no other flag it only prints the plan.",
+        &["only prints"],
+    ),
+    ("The load only reads the record.", &["only reads"]),
+    ("The gate only passes a clean run.", &["only passes"]),
+    ("The style only applies to Markdown.", &["only applies"]),
+    ("The notice only says that the file moved.", &["only says"]),
+    ("This workflow only reads.", &["only reads"]),
+    (
+        "It only reads the file and only reports the count.",
+        &["only reads", "only reports"],
+    ),
+    ("By default, only prints the plan.", &["only prints"]),
+    (
+        "It counts the items and only prints the total.",
+        &["only prints"],
+    ),
+    ("This only reads the record.", &["only reads"]),
+    ("The status only shows the count.", &["only shows"]),
+    ("The load\nonly reads the record.", &["only reads"]),
+    (
+        "| Mode | Effect |\n| --- | --- |\n| `--check` | The run only reports. |\n",
+        &["only reports"],
+    ),
+    ("It only edits the record.", &["only edits"]),
+    (
+        "The list of hooks only contains enabled entries.",
+        &["only contains"],
+    ),
+    ("This role only needs read access.", &["only needs"]),
+    (
+        "The mode, which only reports violations, is safe.",
+        &["only reports"],
+    ),
+    (
+        "Run `check` first: `check` only reports drift.",
+        &["only reports"],
+    ),
+    (
+        "A match that only overlaps a recorded span stays.",
+        &["only overlaps"],
+    ),
+    // `only` before a noun, a determiner or a number.
+    ("Only the root config grants trust.", &[]),
+    ("It reads only the root config.", &[]),
+    ("It keeps only one entry.", &[]),
+    ("The hook sees only its own files.", &[]),
+    ("The rule covers only this case.", &[]),
+    ("It lints only files under docs.", &[]),
+    (
+        "Descriptor 1 points at standard error so that only frames reach the host.",
+        &[],
+    ),
+    ("The flag affects only class names.", &[]),
+    ("It reads only status lines.", &[]),
+    // An imperative or a base verb before `only`, which then scopes its object.
+    ("Use only folders below the root.", &[]),
+    ("Keep only dates after 2020.", &[]),
+    ("## Keep only folders", &[]),
+    ("Select only files the user names.", &[]),
+    ("To save space, keep only files on disk.", &[]),
+    ("Lint the docs and keep only files on disk.", &[]),
+    ("You can keep only files on disk.", &[]),
+    // A word that continues into an identifier.
+    ("Use only spaces-delimited values.", &[]),
+    ("Enable only reads.enabled in the config.", &[]),
+    // `only` that scopes a noun after a verb, a determiner, a preposition, `be` or `have`.
+    ("Slopvac writes only reports.", &[]),
+    ("The branch carries only fixes.", &[]),
+    ("The tool selects only files the user names.", &[]),
+    ("These are the only switches.", &[]),
+    ("The only switches are these.", &[]),
+    ("The check runs for only builds of main.", &[]),
+    ("The entry has only ids.", &[]),
+    // `not only`, with any space before `only`, `if only` and a capitalised `Only`.
+    ("It not only prints the plan but also applies it.", &[]),
+    ("It not  only prints the plan but also applies it.", &[]),
+    ("It not\nonly prints the plan but also applies it.", &[]),
+    ("Not only prints the plan.", &[]),
+    ("If only reads were free.", &[]),
+    ("Only runs created within ten minutes count.", &[]),
+    // Forms left to review, hyphenated forms, inline code, quotations and `Expect` lines.
+    ("They only print the plan.", &[]),
+    ("It only printed the plan.", &[]),
+    ("It prints only when asked.", &[]),
+    ("The read-only reads stay.", &[]),
+    ("An only-reads flag.", &[]),
+    ("Run `it only prints` as the probe.", &[]),
+    ("The notice says \"it only prints the plan\" here.", &[]),
+    ("- **Expect:** the command only prints the plan.", &[]),
+];
+
+#[test]
+fn edge_cases() {
+    let engine = engine();
+    let wrong: Vec<_> = EDGE_CASES
+        .iter()
+        .map(|&(markdown, want)| (markdown, want, matches(&engine, markdown)))
+        .filter(|(_, want, got)| got != want)
+        .collect();
+    assert!(wrong.is_empty(), "(input, want, got): {wrong:#?}");
 }
 
 /// The levels of the rule on `BODY` under `engine`, in a document of `genre`.

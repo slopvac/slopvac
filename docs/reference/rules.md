@@ -779,9 +779,9 @@ State the full behaviour, not a restriction
 - **Ships as.** warning
 - **Scope.** prose
 - **Contexts.** skip `expectation`
-- **What.** Flags a restrictive `only` before a verb, such as `only prints the plan` or `only reads the record`, where the sentence could state the full behaviour.
-- **Why.** A restrictive `only` tells the reader what a component leaves out and asks them to work out the rest: who applies the plan, or who writes the record. It often comes with a denial of the same scope, so the sentence states one fact twice.
-- **Fix.** State the full behaviour: `prints the plan, and --apply writes it`. When another component does the rest, name it: `returns a plan, and the host applies it`. Drop a denial that repeats the restriction, and keep one `only` in a sentence at most.
+- **What.** Flags a restrictive `only` before a verb, such as `only prints the plan` or `only reads the record`, whether or not the restriction is accurate.
+- **Why.** The form is the tell: a restrictive `only` reads as model prose even when the restriction holds. It tells the reader what a component leaves out and leaves them to work out the rest: who applies the plan, or who writes the record. It often comes with a denial of the same scope, so the sentence states one fact twice.
+- **Fix.** State the full behaviour in positive terms, what it does and what it leaves: `edits the record and leaves the index as it was`. When another component does the rest, name it: `returns a plan, and the host applies it`. When the limit is the point, state it as its own fact: `needs read access and no other permission`. Drop a denial that repeats the restriction.
 - **Suppressible with.** `quotation`, `normative-keyword`, `enforced-invariant`. Any other reason is reported, not honoured.
 - **Examples.** <https://slopvac.dev/v3/rules/ai-tells-structure/only-verb-restriction/>
 - **AI register signal.** `weak` (unmeasured)

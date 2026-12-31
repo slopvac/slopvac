@@ -470,7 +470,7 @@ Usage: slopvac setup [OPTIONS] [HARNESS]
 | Argument | Description |
 | --- | --- |
 | `<HARNESS>` | Required unless --list is used Values: `agents`, `codex`, `pi`, `omp`, `kiro`, `claude`, `opencode`. |
-| `--apply` | Write the plan of a plugin recipe; without it, setup shows the plan for review |
+| `--apply` | Carry out the file changes of a plugin recipe's plan; without it, setup shows the plan and changes no file |
 | `--allow-path` | Let a plugin recipe write or remove this exact path, which the path policy would refuse; repeat it for each path |
 | `--list` | List supported harnesses |
 | `--remove` | Remove the managed block, skill and reviewer agent; keeps a skill another harness still uses, and refuses before any write if Codex's `AGENTS.override.md` cannot be looked up safely |

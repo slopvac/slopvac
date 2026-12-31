@@ -12,9 +12,9 @@ expression: document
     },
     "weak": {
       "errors": 0,
-      "findings": 4,
-      "per_100_words": 1.026,
-      "warnings": 4
+      "findings": 3,
+      "per_100_words": 0.769,
+      "warnings": 3
     }
   },
   "categories": [
@@ -94,13 +94,13 @@ expression: document
       "budget": null,
       "category": "ai-tells-structure",
       "errors": 0,
-      "findings": 2,
-      "gating_per_100_words": 0.256,
+      "findings": 1,
+      "gating_per_100_words": 0.128,
       "over_budget": false,
-      "per_100_words": 0.513,
-      "score": 97.4,
+      "per_100_words": 0.256,
+      "score": 98.7,
       "suggestions": 0,
-      "warnings": 2
+      "warnings": 1
     },
     {
       "budget": null,
@@ -657,22 +657,6 @@ expression: document
       }
     },
     {
-      "ai_signal": "weak",
-      "category": "ai-tells-structure",
-      "column": 74,
-      "end_column": 86,
-      "end_line": 67,
-      "line": 67,
-      "matched_text": "only applies",
-      "message": "only restriction: only applies -- the reader has to work out what the component leaves out. State the full behaviour, or name who does the rest",
-      "rule_id": "core:ai-tells-structure.only-verb-restriction",
-      "severity": "warning",
-      "span": {
-        "end": 2823,
-        "start": 2811
-      }
-    },
-    {
       "ai_signal": "none",
       "category": "prose-craft",
       "column": 13,
@@ -708,13 +692,13 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "2.69 severity-weighted findings per 100 words, budget 1.5",
-      "score 51.5, minimum 85.0"
+      "2.56 severity-weighted findings per 100 words, budget 1.5",
+      "score 53.4, minimum 85.0"
     ]
   },
   "paragraphs": 20,
   "path": "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186.md",
-  "per_100_words": 5.385,
+  "per_100_words": 5.128,
   "profile": "strict",
   "prose": {
     "errors": 0,
@@ -722,11 +706,11 @@ expression: document
     "per_100_words": 4.103,
     "warnings": 16
   },
-  "score": 51.5,
+  "score": 53.4,
   "sentences": 33,
   "suggestions": 0,
-  "total_findings": 21,
+  "total_findings": 20,
   "unchecked": [],
-  "warnings": 21,
+  "warnings": 20,
   "words": 390
 }

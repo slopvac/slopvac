@@ -1223,7 +1223,7 @@ expression: document
       "end_line": 173,
       "line": 173,
       "matched_text": "only registers",
-      "message": "only restriction: only registers -- the reader has to work out what the component leaves out. State the full behaviour, or name who does the rest",
+      "message": "only restriction: only registers -- a restrictive only is the tell, even when the restriction is true. State the full behaviour in positive terms, or state the restriction as its own fact",
       "rule_id": "core:ai-tells-structure.only-verb-restriction",
       "severity": "warning",
       "span": {

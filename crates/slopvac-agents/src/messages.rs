@@ -737,7 +737,9 @@ pub(crate) enum AgentsPhrase {
     SetupReviewerModel,
     /// Help for the setup --apply flag.
     #[code("agents-help-setup-apply")]
-    #[text("Write the plan of a plugin recipe; without it, setup shows the plan for review")]
+    #[text(
+        "Carry out the file changes of a plugin recipe's plan; without it, setup shows the plan and changes no file"
+    )]
     SetupApply,
     /// Help for the setup --allow-path option.
     #[code("agents-help-setup-allow-path")]
