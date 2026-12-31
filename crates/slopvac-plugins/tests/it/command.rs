@@ -778,6 +778,63 @@ fn k16_rotate_replaces_the_pin_and_names_both_fingerprints() {
     assert_eq!(f.pinned(), [("ghcr.io".to_owned(), "acme".to_owned(), new)]);
 }
 
+/// A rotation runs from local files alone (threat-model.md, section 5.3): online, with a cached
+/// revocation list, it asks neither the registry of the pin nor the revocation source.
+#[test]
+fn an_online_rotate_sends_no_request() {
+    let f = Fixture::new();
+    let registry = Server::start(|_| Response::new(404));
+    let key = f.key_file("old.pub", OLD_PUB);
+    let fp = pub_key(OLD_PUB).fingerprint();
+    let pinned = f.run(
+        &[
+            "pin",
+            "acme",
+            &fp,
+            "--key",
+            &key,
+            "--registry",
+            &registry.registry(),
+        ],
+        false,
+        |s| s,
+    );
+    assert_eq!(pinned.result.unwrap(), 0, "{}", pinned.out);
+    let dir = f.base.path();
+    fs::write(dir.join("rotation.json"), ROTATION).unwrap();
+    fs::write(dir.join("old.minisig"), ROTATION_OLD_SIG).unwrap();
+    fs::write(dir.join("new.minisig"), ROTATION_NEW_SIG).unwrap();
+    let path = |n: &str| dir.join(n).to_string_lossy().into_owned();
+    let new = pub_key(NEW_PUB).fingerprint();
+    let fetched = f.list.fetches();
+
+    let ran = f.run(
+        &[
+            "rotate",
+            "acme",
+            &new,
+            "--registry",
+            &registry.registry(),
+            "--statement",
+            &path("rotation.json"),
+            "--old-signature",
+            &path("old.minisig"),
+            "--new-signature",
+            &path("new.minisig"),
+        ],
+        true,
+        |s| s,
+    );
+
+    assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
+    assert_eq!(f.pinned(), [(registry.registry(), "acme".to_owned(), new)]);
+    assert_eq!(
+        (registry.requests().len(), f.list.fetches()),
+        (0, fetched),
+        "the rotation sent a request"
+    );
+}
+
 /// `rotate` with a statement that cannot be a rotation reports the fixed cause from the
 /// catalog, with the code `rotation-invalid`. The statement holds the marker `LEAKME`, and no
 /// output and no `source()` text quotes it.
@@ -4602,6 +4659,31 @@ fn trust_refused_before_it_records_leaves_the_trust_store_as_it_was(
         .unwrap_err();
 
     assert_eq!((err.code(), err.exit_code()), (code, 2), "{err}");
+    assert_eq!(trust_files(&f), before);
+}
+
+#[cfg(unix)]
+#[test]
+fn trust_that_cannot_resolve_the_tree_leaves_the_trust_store_as_it_was() {
+    let f = Fixture::new();
+    trust_another(&f);
+    f.write_lock(&[fake_code_entry()]);
+    let loader = UnresolvableTreeLoader::new(f.base.path());
+    let before = trust_files(&f);
+    let ran = f.run(&["trust", "fake"], false, |s| s.loader(&loader));
+    // Root resolves a path below a mode 000 directory, so the test cannot trigger the refusal.
+    let searchable = fs::canonicalize(&loader.inner.root).is_ok();
+    loader.set_mode(0o755);
+    if searchable {
+        eprintln!(
+            "skipped: this user resolves a path below a mode 000 directory (running as root)"
+        );
+        return;
+    }
+    assert_eq!(
+        ran.result.unwrap_err().code(),
+        "plugins-trust-inputs-failed"
+    );
     assert_eq!(trust_files(&f), before);
 }
 

@@ -217,6 +217,46 @@ mod conformance {
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 
+    /// In CI the refusal comes before any process starts (threat-model.md, TM-93). `PATH` holds
+    /// only stand-ins for `gh` and `git`, which record each start, and an existing record keeps
+    /// its bytes.
+    #[rstest]
+    fn a_consent_change_in_ci_starts_no_process(
+        #[values("CI", "GITHUB_ACTIONS")] var: &str,
+        #[values("on", "off")] arg: &str,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let record = br#"{"schema":1,"consent":"off","recorded":5,"unattended":[]}"#;
+        stage(dir.path(), record);
+        let bin = tempfile::tempdir().unwrap();
+        let started = bin.path().join("started");
+        for name in ["gh", "git"] {
+            let stand_in = bin.path().join(name);
+            fs::write(
+                &stand_in,
+                format!("#!/bin/sh\necho {name} >> '{}'\n", started.display()),
+            )
+            .unwrap();
+            fs::set_permissions(&stand_in, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+
+        let out = slopvac(dir.path())
+            .env(var, "true")
+            .env("PATH", bin.path())
+            .args(["report", "consent", arg])
+            .output()
+            .unwrap();
+
+        assert_eq!(out.status.code(), Some(2), "{}", stderr(&out));
+        assert!(
+            stderr(&out).contains("error[report-ci-refused]"),
+            "{}",
+            stderr(&out)
+        );
+        assert!(!started.exists(), "{:?}", fs::read_to_string(&started));
+        assert_eq!(fs::read(record_path(dir.path())).unwrap(), record);
+    }
+
     #[test]
     fn show_still_works_in_ci() {
         let dir = tempfile::tempdir().unwrap();

@@ -34,6 +34,7 @@ use slopvac_plugins::provenance::{ProvenanceHooks, ProvenanceStore};
 use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PinScope};
 use slopvac_plugins::sync::{Network, Store};
+use slopvac_plugins::trust::TrustStore;
 use slopvac_plugins::{Dirs, ProjectConfig, RunError, Runner, command, run, run_json};
 
 const NOW: &str = "2026-11-22T00:00:00Z";
@@ -2055,6 +2056,64 @@ fn a_search_result_leaves_the_plugin_store_and_every_config_file_as_they_were() 
         (support::entries(&f.project()), support::entries(&store)),
         before
     );
+}
+
+/// A listing only shows a plugin (threat-model.md, R18 and N14): a third-party index lists
+/// `acme/style`. A search installs nothing and records no trust; `plugins add` installs the
+/// plugin, `plugins sync` keeps it, and neither records trust; only `plugins trust` does.
+#[test]
+fn a_third_party_listing_is_trusted_only_by_plugins_trust() {
+    let online = Online::new();
+    let server = index_server(vec![("acme", vec![listing("acme", &online.source())])]);
+    let f = Fixture::new().with_indexes(vec![index_spec(&server, "acme")]);
+    // `trust` checks the signature against the pins of the trust store.
+    let client = client();
+    let remote = Remote {
+        client: Some(&client),
+        policy: common::pinned_in_store(
+            &f.base.path().join("state"),
+            &[(
+                PinScope::new(&online.registry.registry(), "acme"),
+                Key::primary().public(),
+            )],
+        ),
+    };
+    let records = || {
+        TrustStore::open(f.base.path().join("state"))
+            .records()
+            .unwrap()
+            .len()
+    };
+
+    let searched = search(&f, &remote);
+    assert_eq!(searched.result.unwrap(), 0, "{}", searched.out);
+    assert!(
+        searched.out.contains("acme/style 2.0.0"),
+        "{}",
+        searched.out
+    );
+    assert_eq!((f.trees(), records()), (Vec::new(), 0));
+
+    let added = f.add_with(&["style"], &["first"], &Config::Own, &remote);
+    assert_eq!(added.result.unwrap(), 0, "{}", added.out);
+    assert!(!f.trees().is_empty(), "add installs");
+    assert_eq!(records(), 0);
+    let synced = f.run_words(
+        &["plugins", "sync"],
+        &["first", "style"],
+        &Config::Own,
+        &remote,
+    );
+    assert_eq!(records(), 0, "{}", synced.out);
+
+    let trusted = f.run_words(
+        &["plugins", "trust", "style"],
+        &["first", "style"],
+        &Config::Own,
+        &remote,
+    );
+    assert_eq!(trusted.result.unwrap(), 0, "{}", trusted.out);
+    assert_eq!(records(), 1);
 }
 
 /// On a fresh machine the search refreshes the revocation list first, so the default index
