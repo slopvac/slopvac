@@ -151,14 +151,25 @@ fn the_shipped_prerelease_rule_warns_in_consumer_docs_only() {
     );
 }
 
-/// `docs-discipline.no-longer-change` from the shipped core data: off where the delta is the
-/// point, in a detected changelog and in informal writing, and a suggestion in a decision
-/// record. Reference docs keep the error.
+/// `docs-discipline.no-longer-change` and `history-narration` from the shipped core data: off
+/// where the delta is the point, in a detected changelog and in informal writing, and a
+/// suggestion in a decision record. Reference docs keep the error.
 #[test]
-fn the_shipped_no_longer_rule_follows_the_genre() {
-    const RULE: &str = "core:docs-discipline.no-longer-change";
-    const BODY: &str = "The tool no longer supports XML.\n";
-    let set = one_core_rule_set("docs-discipline", "no-longer-change");
+fn the_shipped_delta_rules_follow_the_genre() {
+    for (rule, body) in [
+        ("no-longer-change", "The tool no longer supports XML.\n"),
+        (
+            "history-narration",
+            "The loader was previously named the resolver.\n",
+        ),
+    ] {
+        assert_delta_rule_follows_the_genre(rule, body);
+    }
+}
+
+fn assert_delta_rule_follows_the_genre(rule: &str, body: &str) {
+    let id = format!("core:docs-discipline.{rule}");
+    let set = one_core_rule_set("docs-discipline", rule);
     let core = Engine::new(vec![set], settings()).unwrap();
     let cases = [
         ("CHANGES.md", None, "change-comms", vec![]),
@@ -177,7 +188,7 @@ fn the_shipped_no_longer_rule_follows_the_genre() {
         ),
     ];
     for (path, declared, genre, want) in cases {
-        let mut input = Input::markdown(path, BODY);
+        let mut input = Input::markdown(path, body);
         if let Some(declared) = declared {
             input = input.with_declared_genre(declared);
         }
@@ -185,11 +196,11 @@ fn the_shipped_no_longer_rule_follows_the_genre() {
         let got: Vec<Severity> = doc
             .findings
             .iter()
-            .filter(|f| f.rule_id().as_str() == RULE)
+            .filter(|f| f.rule_id().as_str() == id)
             .map(slopvac_model::Finding::severity)
             .collect();
-        assert_eq!(doc.genre.id.as_str(), genre, "{path}");
-        assert_eq!(got, want, "{genre}");
+        assert_eq!(doc.genre.id.as_str(), genre, "{rule}: {path}");
+        assert_eq!(got, want, "{rule}: {genre}");
     }
 }
 

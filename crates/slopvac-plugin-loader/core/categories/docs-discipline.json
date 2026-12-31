@@ -160,6 +160,11 @@
         "source": "Split from docs-discipline.history-narration (issue 255)",
         "url": "https://github.com/srobroek/slopvac/issues/255",
         "note": "\"no longer\" before a change verb narrates a delta. In the prototype run 81 of 83 uses described runtime state (\"the run is no longer live\"), so the phrase alone does not fire. It fires before a change verb, and before a verb that follows `which` or `that` and at most three words. In that clause form, a heuristic for runtime state keeps these silent: a be-verb before the phrase, `that` after a check such as `verify`, and an adjective after the phrase. The adjective is a word from a list of states such as `valid` or `public`, or a word that ends in -ed, -en, -able, -ible, -ful, -ive, -ent, -ant or -ing. The heuristic can miss a state outside the list, and it can skip a verb with one of those endings. Excluded at relaxed for the same genre reason as history-narration."
+      },
+      "contexts": {
+        "skip": [
+          "change-note"
+        ]
       }
     },
     {

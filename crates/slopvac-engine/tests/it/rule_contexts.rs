@@ -423,9 +423,9 @@ fn the_one_instruction_fix_recommends_only_a_form_the_rule_does_not_flag() {
 }
 
 /// The cases of `no-longer-change.md` that a pull request runs: the clause branch's three- and
-/// four-word limit, a noun that names a check before `which`, and the runtime-state and
-/// adjective negatives. The nightly sweep runs every case.
-const NO_LONGER_CHANGE_PR_CASES: [&str; 8] = [
+/// four-word limit, a noun that names a check before `which`, the runtime-state and adjective
+/// negatives, and the change-note context. The nightly sweep runs every case.
+const NO_LONGER_CHANGE_PR_CASES: [&str; 10] = [
     "a relative clause with a verb outside the change-verb list (owner 2026-12-31)",
     "a subject of three words",
     "four words between the pronoun and the phrase",
@@ -434,6 +434,8 @@ const NO_LONGER_CHANGE_PR_CASES: [&str; 8] = [
     "an adjective from the list of states",
     "a runtime adjective, `public`",
     "an adjective that ends in -able",
+    "a labelled change note in a reference doc",
+    "the same sentence outside the change note",
 ];
 
 #[test]

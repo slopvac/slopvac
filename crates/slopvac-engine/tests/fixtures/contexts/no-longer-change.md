@@ -84,3 +84,27 @@ The page lists a setting which the old sync tool no longer parses.
 
 <!-- silent: a quoted relative clause -->
 The reviewer flagged "the layout, which benchhand no longer opens" in the draft.
+
+<!-- silent: a labelled change note in a reference doc -->
+---
+genre: reference
+---
+
+# Loader
+
+## Changes in the resolver
+
+The loader no longer supports globs.
+
+
+<!-- fires: the same sentence outside the change note -->
+<!-- matches: no longer supports -->
+---
+genre: reference
+---
+
+# Loader
+
+## Paths
+
+The loader no longer supports globs.
