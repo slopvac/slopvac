@@ -85,13 +85,14 @@ FLAGS = (
     "release-build",
 )
 
-# The fast stage: the lint and generated-file checks (`fast-checks`), the Rust static checks and
-# the static-checks job (the secrets, supply-chain and workflow-security scans) and the hygiene
-# job (cargo-shear, vulture and the complexity report). Every other plan
+# The fast stage: the lint and generated-file checks (`fast-checks`), `dist plan` (`dist-plan`),
+# the Rust static checks, the static-checks job (the secrets, supply-chain and workflow-security
+# scans) and the hygiene job (cargo-shear, vulture and the complexity report). Every other plan
 # key is slow: it runs more than about 2 minutes, or starts late in the queue.
 FAST = frozenset(
     {
         "fast-checks",
+        "dist-plan",
         "rust-static",
         "static-checks",
         "hygiene",
@@ -227,6 +228,9 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
         # the root release version or a release build or publish workflow. A pull request and a
         # dispatch never run it; the tag's workflows fetch what it built.
         "release-build": releases,
+        # `dist plan` and `dist generate --check` on every pull request and merge queue entry,
+        # whatever the change touched; a dispatch and the schedule skip it.
+        "dist-plan": event in ("pull_request", "merge_group"),
     }
 
 

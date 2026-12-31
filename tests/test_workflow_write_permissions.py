@@ -11,7 +11,9 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -87,6 +89,20 @@ MINTED_WRITERS = [
         "release-token",
         ("pull-requests",),
         (("Relabel the merged release PR", "env", "GH_TOKEN"),),
+    ),
+    Writer(
+        "release-after.yml",
+        "branch",
+        "release-token",
+        ("contents",),
+        (("Delete the release branch", "env", "GH_TOKEN"),),
+    ),
+    Writer(
+        "release-please.yml",
+        "stable-release",
+        "app-token",
+        ("contents",),
+        (("Create the release branch at the release commit", "env", "GH_TOKEN"),),
     ),
     Writer(
         "publish-pypi.yml",
@@ -295,10 +311,16 @@ MUTATIONS = {
 }
 
 
+@cache
+def committed_workflows() -> dict[str, dict[str, Any]]:
+    """The committed workflows, parsed once for the mutation cases; each copies its job."""
+    return load_workflows()
+
+
 @pytest.mark.parametrize("mutation", MUTATIONS)
 @pytest.mark.parametrize("writer", MINTED_WRITERS, ids=WRITER_IDS)
 def test_a_broken_token_setup_is_reported(writer, mutation):
-    job = deepcopy(load_workflows()[writer.workflow]["jobs"][writer.job])
+    job = deepcopy(committed_workflows()[writer.workflow]["jobs"][writer.job])
     MUTATIONS[mutation](job, writer)
     assert token_problems(job, writer) != []
 

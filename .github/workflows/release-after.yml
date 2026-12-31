@@ -10,8 +10,11 @@ name: After the release
 # `smoke` starts release-smoke.yml with the tag, which installs the published release.
 #
 # `pypi` starts publish-pypi.yml on the tag. PyPI Trusted Publishing names that file, and PyPI
-# refuses a trusted publisher inside a reusable workflow, so the upload cannot be a dist job. The
-# tag was created with GITHUB_TOKEN, whose pushes start no workflow; a workflow_dispatch does.
+# refuses a trusted publisher inside a reusable workflow, so the upload cannot be a dist job.
+# publish-pypi.yml starts on the push of rc/v* tags only, so this dispatch is the one stable run.
+#
+# `branch` deletes release-verify/vX.Y.Z, the branch release-please.yml created for this run, once
+# the other three succeeded. Until then a rerun of the failed jobs still has its branch.
 on:
   workflow_call:
     inputs:
@@ -91,3 +94,42 @@ jobs:
           set -euo pipefail
           tag="$(jq -r '.announcement_tag' <<<"$PLAN")"
           gh workflow run release-smoke.yml --repo "$GITHUB_REPOSITORY" --ref main -f tag="$tag"
+
+  branch:
+    name: Delete the release branch
+    needs: [tagged, pypi, smoke]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: release-app
+    permissions: {}
+    steps:
+      - name: Mint the release token
+        id: release-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+
+      # Only the branch of this run's tag, and only while it still points at the released commit.
+      - name: Delete the release branch
+        env:
+          GH_TOKEN: ${{ steps.release-token.outputs.token }}
+          PLAN: ${{ inputs.plan }}
+          RELEASE_REF: ${{ github.ref }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          tag="$(jq -r '.announcement_tag' <<<"$PLAN")"
+          branch="release-verify/$tag"
+          if [ "$RELEASE_REF" != "refs/heads/$branch" ]; then
+            echo "::error::this run released $tag from $RELEASE_REF, not from $branch"
+            exit 1
+          fi
+          at="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$branch" --jq .object.sha)"
+          if [ "$at" != "$RELEASE_SHA" ]; then
+            echo "::error::$branch points at $at, not at the released commit $RELEASE_SHA"
+            exit 1
+          fi
+          gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$branch"

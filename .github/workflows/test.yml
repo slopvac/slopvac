@@ -123,7 +123,6 @@ jobs:
       fuzz-locks: ${{ steps.filter.outputs.fuzz-locks }}
       fuzz-crate: ${{ steps.filter.outputs.fuzz-crate }}
       generated: ${{ steps.filter.outputs.generated }}
-      release-workflow: ${{ steps.filter.outputs.release-workflow }}
       diagram-adapter: ${{ steps.filter.outputs.diagram-adapter }}
       a11y: ${{ steps.filter.outputs.a11y }}
       accuracy: ${{ steps.filter.outputs.accuracy }}
@@ -962,28 +961,6 @@ jobs:
           steps.rust.outcome == 'success' && steps.uv.outcome == 'success' &&
           steps.ts-generator.outcome == 'success' }}
         run: python3 scripts/generated.py
-
-      # release.yml is `dist generate` output, committed unedited. `dist plan` runs on every pull
-      # request, queue entry and dispatch, whatever the change touched: it fails on a dist config
-      # that a later release could not plan (the owner's rule), and ci-gate requires this job. The
-      # installer checks dist's sha256; the job holds contents: read and no secret.
-      - name: "release-workflow: install dist"
-        id: dist
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.rust.outcome == 'success' }}
-        run: bash scripts/install_cargo_dist.sh
-
-      - name: "release-workflow: dist plan"
-        if: ${{ !cancelled() && steps.dist.outcome == 'success' }}
-        run: dist plan
-
-      # `dist generate --check` fails on a hand edit of release.yml and on a config change that
-      # was not regenerated.
-      - name: "release-workflow: regenerate and compare"
-        if: >-
-          ${{ !cancelled() && (
-          needs.changes.outputs.force_all == 'true' || needs.changes.outputs['release-workflow'] == 'true') &&
-          steps.dist.outcome == 'success' }}
-        run: dist generate --check --mode ci
 
       # Type-check the generated TypeScript: protocol.ts (through the package's tsconfig, strict)
       # and every declaration file of api/ (tsconfig.api.json). The generated check above
@@ -2354,6 +2331,28 @@ jobs:
       contents: read
       actions: read
 
+  # `dist plan` and `dist generate --check` on every ready pull request and every merge queue
+  # entry, whatever the change touched (the owner's rule). A dist config that a release could not
+  # plan, or a release.yml that differs from the pinned dist's output, fails ci-gate. A draft runs
+  # no CI, so it runs no plan either. The action installs dist at cargo-dist-version, checked
+  # against its sha256, and holds no secret.
+  dist-plan:
+    name: dist plan
+    needs: changes
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: sjors-agentic/ci-workflows/actions/dist-plan@f32ad98863851fee2aa4ecc3839f8118fb759cd0 # v3.13.0
+        with:
+          dist-version: 0.34.0
+          dist-sha256: 7fee44ff3ff71ed0064b32d4ec62fee6b58bd37c5887b12a86aedddc5af0c7b5
+
   # The required gate: the shared ci-gate (sjors-agentic/ci-workflows). It passes only when
   # `changes` succeeded with its plan, every job the plan selected succeeded, and every
   # other gated job skipped; a draft pull request fails it. There is no fast gate: `heavy`
@@ -2382,6 +2381,7 @@ jobs:
       - action-contract
       - docs-site
       - release-build
+      - dist-plan
     if: >-
       ${{ always() && github.event_name != 'push' && !(
       github.event_name == 'pull_request' &&

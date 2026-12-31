@@ -450,17 +450,6 @@ release-build:
   # The queue's archives are `dist build` output, and a stable release ships them as they are.
   - 'dist-workspace.toml'
 
-# The committed release.yml must equal `dist generate` output (`dist generate --check`). Every
-# input of that generation is listed.
-release-workflow:
-  - '.github/workflows/release.yml'
-  - 'dist-workspace.toml'
-  - 'Cargo.toml'
-  - 'Cargo.lock'
-  - 'crates/*/Cargo.toml'
-  - 'scripts/install_cargo_dist.sh'
-  - 'scripts/install_release_archive.sh'
-
 diagram-adapter:
   - '.github/workflows/**'
   - 'crates/slopvac-diagrams/**'

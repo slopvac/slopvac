@@ -24,6 +24,7 @@ from tests.ci_plan_runner import WHOLE, run_plan
 from tests.workflow_expr import evaluate, render, run_jobs
 from tests.workflow_files import load
 
+ROOT = Path(__file__).resolve().parents[1]
 JOBS: dict[str, Any] = load("release.yml")["jobs"]
 VERIFIED = "custom-release-verified"
 BUILDS = {"build-global-artifacts"}
@@ -257,15 +258,21 @@ def history(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     return repo, commits
 
 
-def bump_check(repo: Path, sha: str, tag: str) -> subprocess.CompletedProcess[str]:
-    """Run the hand-over's commit check at ``sha`` for a dispatch with ``tag``, as dist plans it."""
+def bump_check(
+    repo: Path, sha: str, tag: str, ref: str = "refs/heads/release-verify/v3.0.0"
+) -> subprocess.CompletedProcess[str]:
+    """Run the hand-over's commit check at ``sha`` for a dispatch on ``ref`` with ``tag``, as
+    dist plans it."""
     _ = git(repo, "checkout", "-q", "--detach", sha)
-    step = next(s for s in VERIFIED_JOBS["archives"]["steps"] if s.get("name") == BUMP_STEP)
+    step = next(
+        s for s in VERIFIED_JOBS["archives"]["steps"] if s.get("name") == BUMP_STEP
+    )
     # A dry run plans the version in Cargo.toml, so its plan still names a tag.
     announced = "v3.0.0" if tag == "dry-run" else tag
     context = {
         "inputs.plan": json.dumps({"announcement_tag": announced}),
         "github.event.inputs.tag": tag,
+        "github.ref": ref,
     }
     env = {key: render(value, context) for key, value in step["env"].items()}
     return subprocess.run(
@@ -285,24 +292,35 @@ def test_the_run_releases_the_merge_that_moved_the_version(history):
 
 
 def test_a_later_merge_of_the_same_version_is_never_released(history):
-    """A merge after the release PR's, dispatched or rerun on main, holds the same version and
-    may have its own queue build; the hand-over refuses it, so host, the tap pull request, the
-    tag, the release and the relabel never run for it."""
+    """A merge after the release PR's holds the same version and may have its own queue build;
+    the hand-over refuses it on any ref, so host, the tap pull request, the tag, the release and
+    the relabel never run for it."""
     repo, commits = history
-    done = bump_check(repo, commits["later"], "v3.0.0")
-    assert done.returncode != 0
-    assert commits["later"] in done.stdout
+    for ref in ("refs/heads/release-verify/v3.0.0", "refs/heads/main"):
+        done = bump_check(repo, commits["later"], "v3.0.0", ref)
+        assert done.returncode != 0, ref
+    assert commits["later"] in bump_check(repo, commits["later"], "v3.0.0").stdout
     assert_blocks(VERIFIED, PUBLISHES)
+
+
+def test_a_release_dispatched_on_main_is_refused(history):
+    """Only the release branch binds the run to the merge commit: a dispatch on main releases
+    nothing, even while main's head is that commit."""
+    repo, commits = history
+    done = bump_check(repo, commits["bump"], "v3.0.0", "refs/heads/main")
+    assert done.returncode != 0
+    assert "release-verify/v3.0.0" in done.stdout
 
 
 def test_a_tag_the_merge_did_not_move_to_is_refused(history):
     repo, commits = history
-    assert bump_check(repo, commits["bump"], "v3.0.1").returncode != 0
+    branch = "refs/heads/release-verify/v3.0.1"
+    assert bump_check(repo, commits["bump"], "v3.0.1", branch).returncode != 0
 
 
 def test_a_dry_run_hands_over_any_commit(history):
     repo, commits = history
-    done = bump_check(repo, commits["later"], "dry-run")
+    done = bump_check(repo, commits["later"], "dry-run", "refs/heads/main")
     assert done.returncode == 0, done.stdout + done.stderr
 
 
@@ -315,61 +333,269 @@ def test_the_hand_over_checks_out_the_parent_commit_too():
     assert names.index(BUMP_STEP) < names.index("Attest build provenance")
 
 
-# --- Every pull request runs `dist plan`, and ci-gate fails with it ---------------------
+# --- The dispatch binds the release to the merge commit, through main moving on -----------
+
+STABLE_RELEASE: dict[str, Any] = load("release-please.yml")["jobs"]["stable-release"]
+# A `gh` stand-in over a branch store: one `<branch> <sha>` line per branch in $BRANCHES. It reads,
+# creates and deletes a branch ref through `gh api`, as GitHub's git refs API does (a missing
+# ref is a 404, a non-zero exit), and records each `gh workflow run` in $DISPATCHES.
+REFS_GH = """#!/usr/bin/env bash
+set -euo pipefail
+touch "$BRANCHES"
+if [ "$1" = api ] && [ "$2" = --method ]; then
+  method="$3" url="$4"
+  shift 4
+  if [ "$method" = POST ]; then
+    ref="" sha=""
+    while [ $# -gt 0 ]; do
+      case "$2" in ref=*) ref="${2#ref=}" ;; sha=*) sha="${2#sha=}" ;; esac
+      shift 2
+    done
+    branch="${ref#refs/heads/}"
+    if grep -q "^$branch " "$BRANCHES"; then exit 1; fi
+    printf '%s %s\n' "$branch" "$sha" >> "$BRANCHES"
+  elif [ "$method" = DELETE ]; then
+    branch="${url#*/git/refs/heads/}"
+    grep -q "^$branch " "$BRANCHES" || exit 1
+    grep -v "^$branch " "$BRANCHES" > "$BRANCHES.new" || true
+    mv "$BRANCHES.new" "$BRANCHES"
+  else
+    exit 2
+  fi
+elif [ "$1" = api ]; then
+  branch="${2#*/git/ref/heads/}"
+  line="$(grep "^$branch " "$BRANCHES")" || exit 1
+  printf '%s\n' "${line#* }"
+elif [ "$1 $2" = "workflow run" ]; then
+  printf '%s\n' "$*" >> "$DISPATCHES"
+else
+  exit 2
+fi
+"""
+
+
+@pytest.fixture
+def github(tmp_path: Path) -> dict[str, Path]:
+    """The branch store and the dispatch log behind the `gh` stand-in."""
+    bin_dir = tmp_path / "gh-bin"
+    bin_dir.mkdir()
+    _ = (bin_dir / "gh").write_text(REFS_GH)
+    (bin_dir / "gh").chmod(0o755)
+    return {
+        "bin": bin_dir,
+        "branches": tmp_path / "branches",
+        "dispatches": tmp_path / "dispatches",
+    }
+
+
+def run_steps(
+    steps: list[dict[str, Any]],
+    context: dict[str, object],
+    github: dict[str, Path],
+    cwd: Path,
+) -> subprocess.CompletedProcess[str] | None:
+    """Run the `run` steps whose `if` holds, in order, with ``context`` and each step's outputs;
+    return the failed step's process, or None when all succeeded. A `uses` step is skipped."""
+    output = cwd.parent / "github-output"
+    for step in steps:
+        if "run" not in step:
+            continue
+        if "if" in step and not evaluate(str(step["if"]), context):
+            continue
+        _ = output.write_text("")
+        env = {
+            key: render(str(value), context) for key, value in step.get("env", {}).items()
+        }
+        done = subprocess.run(
+            ["bash", "-e", "-c", step["run"]],
+            cwd=cwd,
+            env={
+                "PATH": f"{github['bin']}:{os.environ['PATH']}",
+                **GIT_ENV,
+                "GITHUB_REPOSITORY": "slopvac/slopvac",
+                "GITHUB_OUTPUT": str(output),
+                "BRANCHES": str(github["branches"]),
+                "DISPATCHES": str(github["dispatches"]),
+                **env,
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if done.returncode != 0:
+            return done
+        for line in output.read_text().splitlines():
+            key, _, value = line.partition("=")
+            context[f"steps.{step['id']}.outputs.{key}"] = value
+    return None
+
+
+def stable_release(repo: Path, sha: str, github: dict[str, Path]):
+    """Run the stable-release job for the push of ``sha`` to main."""
+    _ = git(repo, "checkout", "-q", "--detach", sha)
+    context: dict[str, object] = {
+        "github.event_name": "push",
+        "github.ref": "refs/heads/main",
+        "github.sha": sha,
+    }
+    assert evaluate(str(STABLE_RELEASE["if"]), context)
+    return run_steps(STABLE_RELEASE["steps"], context, github, repo)
+
+
+def lines(path: Path) -> list[str]:
+    return path.read_text().splitlines() if path.exists() else []
+
+
+def test_a_stable_bump_dispatches_release_on_a_branch_at_its_merge_commit(
+    history, github
+):
+    repo, commits = history
+    assert stable_release(repo, commits["bump"], github) is None
+    assert lines(github["branches"]) == [f"release-verify/v3.0.0 {commits['bump']}"]
+    (dispatch,) = lines(github["dispatches"])
+    assert "--ref release-verify/v3.0.0 -f tag=v3.0.0" in dispatch
+
+
+def test_a_candidate_or_an_unchanged_version_dispatches_nothing(history, github):
+    repo, commits = history
+    for name in ("rc", "later"):
+        assert stable_release(repo, commits[name], github) is None, name
+    assert lines(github["branches"]) == []
+    assert lines(github["dispatches"]) == []
+
+
+def test_main_moving_on_releases_and_retries_the_bump_and_never_tags_the_later_merge(
+    history, github
+):
+    """The lead's regression: bump A, then the same-version merge B, with main at B when the
+    release runs. The dispatch, its rerun and the run on the branch all release A's verified
+    build; B dispatches nothing and its own run is refused."""
+    repo, commits = history
+    a, b = commits["bump"], commits["later"]
+    assert stable_release(repo, a, github) is None
+    # B lands before the dispatched run starts: main is at B, the branch still at A.
+    assert stable_release(repo, b, github) is None
+    # A rerun of A's push job finds its branch at A and dispatches the same run again.
+    assert stable_release(repo, a, github) is None
+    assert lines(github["branches"]) == [f"release-verify/v3.0.0 {a}"]
+    dispatches = lines(github["dispatches"])
+    assert len(dispatches) == 2
+    assert all("--ref release-verify/v3.0.0 -f tag=v3.0.0" in d for d in dispatches)
+    # A run dispatched on the branch runs at the branch's commit, A, and so does any rerun of
+    # it. Its verified fetch reads that commit's queue build, and the tag goes to that commit.
+    (released,) = [line.split()[1] for line in lines(github["branches"])]
+    done = bump_check(repo, released, "v3.0.0")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "sha" not in VERIFIED_JOBS["verified"]["with"], (
+        "the fetch must read github.sha"
+    )
+    tag_step = next(
+        s for s in SIGN_JOBS["tag"]["steps"] if "RELEASE_SHA" in s.get("env", {})
+    )
+    assert tag_step["env"]["RELEASE_SHA"] == "${{ github.sha }}"
+    # B never becomes the release: on main or on a branch moved to it, the hand-over refuses it.
+    for ref in ("refs/heads/main", "refs/heads/release-verify/v3.0.0"):
+        assert bump_check(repo, b, "v3.0.0", ref).returncode != 0, ref
+
+
+def test_a_release_branch_at_another_commit_stops_the_dispatch(history, github):
+    repo, commits = history
+    _ = github["branches"].write_text(f"release-verify/v3.0.0 {commits['later']}\n")
+    done = stable_release(repo, commits["bump"], github)
+    assert done is not None
+    assert "not at the release commit" in done.stdout
+    assert lines(github["dispatches"]) == []
+
+
+BRANCH_JOB = AFTER_JOBS["branch"]
+
+
+def delete_branch(github: dict[str, Path], ref: str, sha: str, tmp_path: Path):
+    context: dict[str, object] = {
+        "inputs.plan": json.dumps({"announcement_tag": "v3.0.0"}),
+        "github.ref": ref,
+        "github.sha": sha,
+    }
+    return run_steps(BRANCH_JOB["steps"], context, github, tmp_path)
+
+
+def test_the_branch_is_deleted_after_every_other_post_announce_job(github, tmp_path):
+    assert set(BRANCH_JOB["needs"]) == {"tagged", "pypi", "smoke"}
+    _ = github["branches"].write_text(f"release-verify/v3.0.0 {'a' * 40}\n")
+    assert (
+        delete_branch(github, "refs/heads/release-verify/v3.0.0", "a" * 40, tmp_path)
+        is None
+    )
+    assert lines(github["branches"]) == []
+
+
+def test_a_branch_that_moved_off_the_released_commit_is_kept(github, tmp_path):
+    _ = github["branches"].write_text(f"release-verify/v3.0.0 {'b' * 40}\n")
+    done = delete_branch(github, "refs/heads/release-verify/v3.0.0", "a" * 40, tmp_path)
+    assert done is not None
+    assert lines(github["branches"]) == [f"release-verify/v3.0.0 {'b' * 40}"]
+
+
+# --- Every ready pull request and queue entry runs `dist plan`, and ci-gate needs it -------
 
 TEST_JOBS: dict[str, Any] = load("test.yml")["jobs"]
-DIST_PLAN_STEP = "release-workflow: dist plan"
-STATUS_FUNCTION = re.compile(r"\b(?:always|cancelled|success|failure)\(\)")
+DIST_PLAN_ACTION = "sjors-agentic/ci-workflows/actions/dist-plan@"
 
 
-DIST_STEPS = ("release-workflow: install dist", DIST_PLAN_STEP)
-
-
-def dist_steps_on_an_unrelated_pr(fail: frozenset[str] = frozenset()) -> tuple[str, set[str]]:
-    """Run the conditions of the `dist` steps of `fast-checks` for a pull request that no path
-    class matched, after the checkout and the setup steps succeeded.
-
-    Every `needs.changes.outputs` key reads as null, as for a change to an unrelated file. A
-    step named in ``fail`` fails, and the job's status follows it.
-    """
+def dist_plan_runs(event: str, *, draft: bool = False) -> bool:
+    """Whether the `dist-plan` job runs for ``event``, after `changes` ran or skipped."""
     context: dict[str, object] = {
-        "github.event_name": "pull_request",
-        **{f"steps.{id_}.outcome": "success" for id_ in ("checkout", "rust", "uv")},
+        "github.event_name": event,
+        "github.event.action": "synchronize",
+        "github.event.pull_request.draft": draft,
     }
-    by_name = {s.get("name"): s for s in TEST_JOBS["fast-checks"]["steps"]}
-    status, ran = "success", set()
-    for name in DIST_STEPS:
-        step = by_name[name]
-        condition = str(step.get("if", "success()")).strip()
-        if not STATUS_FUNCTION.search(condition):
-            bare = condition.removeprefix("${{").removesuffix("}}")
-            condition = f"success() && ({bare})"
-        outcome = "skipped"
-        if evaluate(condition, context, status=status):
-            ran.add(name)
-            outcome = "failure" if name in fail else "success"
-            if outcome == "failure" and step.get("continue-on-error", "false") != "true":
-                status = "failure"
-        if "id" in step:
-            context[f"steps.{step['id']}.outcome"] = outcome
-    return status, ran
+    jobs = {name: TEST_JOBS[name] for name in ("changes", "dist-plan")}
+    return "dist-plan" in run_jobs(jobs, context, {})
 
 
-def test_every_pull_request_runs_dist_plan():
-    """The owner's rule: `dist plan` checks dist's config on every pull request, not only on
-    a change to the release workflow."""
-    status, ran = dist_steps_on_an_unrelated_pr()
-    assert status == "success"
-    assert set(DIST_STEPS) <= ran
-    step = next(s for s in TEST_JOBS["fast-checks"]["steps"] if s.get("name") == DIST_PLAN_STEP)
-    assert step["run"].split()[:2] == ["dist", "plan"]
-
-
-def test_a_failed_dist_plan_fails_the_ci_gate_verdict():
-    """`fast-checks` is in every plan, so ci-gate / verdict requires it to succeed."""
-    status, _ = dist_steps_on_an_unrelated_pr(frozenset({DIST_PLAN_STEP}))
-    assert status == "failure"
-    assert "fast-checks" in TEST_JOBS["ci-gate"]["needs"]
-    plan, printed = run_plan({"EVENT_NAME": "pull_request", **WHOLE})
+@pytest.mark.parametrize("event", ["pull_request", "merge_group"])
+def test_every_ready_pull_request_and_queue_entry_runs_dist_plan(event):
+    """The owner's rule: `dist plan` checks dist's config whatever the change touched. The plan
+    selects the job, so ci-gate fails when it fails, is cancelled or skips."""
+    assert dist_plan_runs(event)
+    plan, printed = run_plan({"EVENT_NAME": event, **WHOLE})
     assert plan is not None, printed
-    assert plan["fast-checks"] is True
+    assert plan["dist-plan"] is True
+    assert "dist-plan" in TEST_JOBS["ci-gate"]["needs"]
+
+
+def test_a_draft_runs_no_dist_plan_and_a_dispatch_plans_none():
+    assert not dist_plan_runs("pull_request", draft=True)
+    assert not dist_plan_runs("workflow_dispatch")
+    plan, printed = run_plan({"EVENT_NAME": "workflow_dispatch", **WHOLE})
+    assert plan is not None, printed
+    assert plan["dist-plan"] is False
+
+
+def test_dist_plan_installs_the_pinned_dist_once():
+    """The action installs the dist that dist-workspace.toml names, checked against the digest
+    scripts/install_cargo_dist.sh pins; no other job of test.yml installs dist."""
+    (action,) = [
+        s
+        for s in TEST_JOBS["dist-plan"]["steps"]
+        if s.get("uses", "").startswith(DIST_PLAN_ACTION)
+    ]
+    workspace = (ROOT / "dist-workspace.toml").read_text(encoding="utf-8")
+    assert f'cargo-dist-version = "{action["with"]["dist-version"]}"' in workspace
+    installer = (ROOT / "scripts" / "install_cargo_dist.sh").read_text(encoding="utf-8")
+    assert (
+        f"x86_64-unknown-linux-gnu) sha256={action['with']['dist-sha256']} ;;"
+        in installer
+    )
+    assert action["with"].get("check-generated", "true") == "true"
+    runs = [
+        str(step.get("run", ""))
+        for name, job in TEST_JOBS.items()
+        for step in job.get("steps", [])
+        if name != "dist-plan"
+    ]
+    assert not [
+        r
+        for r in runs
+        if "install_cargo_dist.sh" in r or re.search(r"\bdist (plan|generate)\b", r)
+    ]

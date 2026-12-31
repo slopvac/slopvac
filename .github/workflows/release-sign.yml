@@ -29,7 +29,8 @@ jobs:
     name: Sign the release artifacts
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    # The signing key lives in this environment, which only main and v* tags can deploy to.
+    # The signing key lives in this environment, which only main, the release-verify/v* branches
+    # that release-please.yml creates, and v* tags can deploy to.
     environment: release
     permissions:
       contents: read

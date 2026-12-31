@@ -304,12 +304,22 @@ def test_every_file_the_release_publishes_carries_a_valid_signature(tmp_path, re
         assert minisign_verifies(pub, tmp_path / "uploads" / wheel, signature), wheel
 
 
-def test_a_run_without_the_signature_artifact_stops_before_the_tag(tmp_path, release_run):
-    """A rerun that lost `artifacts-minisign` would announce every file unsigned, so the tap
-    job's check, which the tag job waits for, fails over the same set."""
+def test_a_rerun_of_every_job_checks_the_signatures_again_before_the_tag(
+    tmp_path, release_run
+):
+    """The documented retry reruns every job (docs/release/distribution.md). In that attempt the
+    tap job's check fails over a set without `artifacts-minisign`, and the tag job requires that
+    check to succeed in the same attempt, so `announce` never runs. An `announce` rerun alone
+    skips both and would publish the set unsigned: threat-model R29, a residual risk."""
     unsigned = {k: v for k, v in release_run.items() if k != "artifacts-minisign"}
     assert tap_verification(tmp_path, unsigned).returncode != 0
     assert "dist-manifest.json" in {p.name for p in announced(tmp_path, unsigned).iterdir()}
+    sign = yaml.safe_load(SIGN.read_text(encoding="utf-8"))["jobs"]
+    tag_env = next(s["env"] for s in sign["tag"]["steps"] if "RUN_ATTEMPT" in s.get("env", {}))
+    assert tag_env["RUN_ATTEMPT"] == "${{ github.run_attempt }}"
+    required = ROOT / "scripts" / "release" / "create_tag.py"
+    tap_job = f"custom-release-sign / {sign[TAP_JOB]['name']}"
+    assert f'"{tap_job}"' in required.read_text(encoding="utf-8")
 
 
 def test_an_unsigned_run_manifest_stops_before_the_tag(tmp_path, release_run):

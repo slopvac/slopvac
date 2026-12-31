@@ -271,12 +271,14 @@ ALWAYS = {
     "static-checks",
     "hygiene",
 }
-# Gated jobs that run on one event only, whatever the classification.
+# Gated jobs that run on some events only, whatever the classification.
 EVENT_ONLY = {
-    "codeql": "workflow_dispatch",
-    "heavy": "workflow_dispatch",
-    "rust-cache-warm": "push",
+    "codeql": {"workflow_dispatch"},
+    "heavy": {"workflow_dispatch"},
+    "rust-cache-warm": {"push"},
+    "dist-plan": {"pull_request", "merge_group"},
 }
+ON_PULL_REQUEST = {job for job, events in EVENT_ONLY.items() if "pull_request" in events}
 # Gated jobs that the changed files route on every event, forced or not: the OS-surface legs
 # (scripts/ci/os_surface.py; tests/test_ci_os_surface.py checks their routing).
 DIFF_ROUTED = {"rust-os"}
@@ -289,7 +291,7 @@ CLASS_ROUTED = {"accuracy", "release-build"}
 def every_suite(event: str) -> set[str]:
     """The gated jobs a forced run selects on `event`."""
     jobs = set(PLAN_KEYS) - DIFF_ROUTED - CLASS_ROUTED
-    jobs -= {job for job, only in EVENT_ONLY.items() if only != event}
+    jobs -= {job for job, events in EVENT_ONLY.items() if event not in events}
     return jobs
 
 
@@ -383,14 +385,14 @@ RUST_JOBS = {
     ],
 )
 def test_the_plan_selects_the_jobs_of_each_matched_class(flags, jobs):
-    assert selected(flags) == ALWAYS | jobs
+    assert selected(flags) == ALWAYS | ON_PULL_REQUEST | jobs
 
 
 @pytest.mark.parametrize("event", ["pull_request", "merge_group", "push", "workflow_dispatch"])
 def test_a_forced_run_selects_every_gated_job_of_its_event(event):
     assert selected({"force_all"}, event) == every_suite(event)
-    for job, only in EVENT_ONLY.items():
-        assert (job in selected({"force_all"}, event)) is (event == only)
+    for job, events in EVENT_ONLY.items():
+        assert (job in selected({"force_all"}, event)) is (event in events)
 
 
 def plan_outputs_file(env: dict[str, str]) -> dict[str, str]:
@@ -1099,6 +1101,7 @@ def test_a_failing_example_build_fails_the_run_and_runs_no_test(nextest_fixture)
 FAST_KEYS = frozenset(
     {
         "fast-checks",
+        "dist-plan",
         "rust-static",
         "static-checks",
         "hygiene",
