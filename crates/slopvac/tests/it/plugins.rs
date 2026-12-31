@@ -550,22 +550,9 @@ mod conformance {
             stderr.starts_with("error[plugins-trust-inputs-failed]: "),
             "{stderr}"
         );
-        assert!(stderr.contains("` from the project root"), "{stderr}");
-        let named = stderr
-            .split('`')
-            .find(|part| part.starts_with("slopvac plugins validate "));
-        assert!(named.is_some(), "names no validate command: {stderr}");
-        let words = named.unwrap().trim_start_matches("slopvac ");
-        // The shell splits the command as a user who pastes it would.
-        let split = Command::new("sh")
-            .arg("-c")
-            .arg(format!("printf '%s\\0' {words}"))
-            .output()
-            .unwrap();
-        assert!(split.status.success(), "{named:?}: {split:?}");
-        let split = String::from_utf8(split.stdout).unwrap();
-        let args: Vec<&str> = split.split_terminator('\0').collect();
-        assert_eq!(args.last(), Some(&rel), "{named:?}");
+        let args = suggested_validate(&stderr);
+        assert_eq!(args.last().map(String::as_str), Some(rel), "{stderr}");
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
         // `plugins validate` reports its findings on standard output.
         let (exit, stdout, stderr) = offline(&args);
         assert_eq!(exit, Some(1), "{stdout}{stderr}");
@@ -625,13 +612,20 @@ mod conformance {
             "{stdout}"
         );
 
+        // `plugins trust` has no JSON output: assert its code, and run the command it names.
         let (exit, _, stderr) = offline(&["plugins", "trust", id]);
         assert_eq!(exit, Some(2), "{stderr}");
         assert!(
-            stderr.contains(&format!(
-                "run `slopvac plugins validate -- {rel}` from the project root"
-            )),
+            stderr.starts_with("error[plugins-trust-inputs-failed]: "),
             "{stderr}"
+        );
+        let args = suggested_validate(&stderr);
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let (exit, stdout, errors) = offline(&args);
+        assert_eq!(exit, Some(1), "{stdout}{errors}");
+        assert!(
+            stdout.starts_with("error[plugin-too-many-entries]: "),
+            "{stdout}"
         );
         assert!(!trust_file(&sandbox).exists(), "{stderr}");
 
@@ -651,6 +645,27 @@ mod conformance {
             .filter_map(|n| n["code"].as_str())
             .collect();
         assert!(codes.contains(&"plugin-too-many-entries"), "{report}");
+    }
+
+    /// The arguments of the `slopvac plugins validate` command that `stderr` names, split by
+    /// a shell as for a user who pastes it.
+    fn suggested_validate(stderr: &str) -> Vec<String> {
+        let named = stderr
+            .split('`')
+            .find(|part| part.starts_with("slopvac plugins validate "));
+        assert!(named.is_some(), "names no validate command: {stderr}");
+        let words = named.unwrap().trim_start_matches("slopvac ");
+        let split = Command::new("sh")
+            .arg("-c")
+            .arg(format!("printf '%s\\0' {words}"))
+            .output()
+            .unwrap();
+        assert!(split.status.success(), "{named:?}: {split:?}");
+        String::from_utf8(split.stdout)
+            .unwrap()
+            .split_terminator('\0')
+            .map(str::to_owned)
+            .collect()
     }
 
     /// The `.error` object of a `--json` run of the `plugins` group.
