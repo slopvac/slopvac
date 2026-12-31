@@ -421,7 +421,7 @@ python scripts/contract/convert_rules_v2_to_v3.py OUT_DIR [--rules-dir DIR] [--t
 ```
 
 It writes one `<category>.json` per category. `--prune` deletes every other `*.json` in `OUT_DIR`.
-`--check` writes nothing: it converts into a temporary directory and exits 1 when a `*.json` file that the conversion writes is missing from `OUT_DIR` or differs by bytes. An extra file in `OUT_DIR` fails the check only with `--check --prune`, which reports it as obsolete and deletes nothing. `scripts/generated.py` runs `--check --prune` when it checks for drift.
+`--check` converts into a temporary directory, leaves `OUT_DIR` as it was, and exits 1 when a `*.json` file that the conversion writes is missing from `OUT_DIR` or differs by bytes. An extra file in `OUT_DIR` fails the check only with `--check --prune`, which reports it as obsolete and keeps it. `scripts/generated.py` runs `--check --prune` when it checks for drift.
 `tests/contract/test_rule_conversion.py` converts every shipped rule and validates the result. The converted core category files are committed under `crates/slopvac-plugin-loader/core/categories/`. The converter regenerates them, and `tests/contract/test_rules_fixtures.py` checks them for drift.
 
 The mapping:
