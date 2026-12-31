@@ -141,6 +141,14 @@ pub(crate) enum RulesMessage {
         "a rule of the check `diagram-prose-restates-labels` cannot set `{field}`, because the check weighs whole paragraphs; remove it"
     )]
     RestatementField { field: String },
+    /// A `pattern_per_1000_words` metric has no `pattern` to count.
+    #[code("rules-metric-pattern-missing")]
+    #[text("the metric `pattern_per_1000_words` needs a `pattern`")]
+    MetricPatternMissing,
+    /// A metric other than `pattern_per_1000_words` sets a `pattern`.
+    #[code("rules-metric-pattern-unread")]
+    #[text("only the metric `pattern_per_1000_words` reads a `pattern`")]
+    MetricPatternUnread,
     /// A list built in code has fewer items than it needs.
     #[code("rules-list-too-short")]
     #[text("{count} items, at least {min} needed")]

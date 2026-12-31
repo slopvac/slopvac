@@ -166,6 +166,16 @@ impl Pattern {
         Ok(self.0.find_all(text)?)
     }
 
+    /// Hand each non-overlapping match, left to right, to `f` as it is found, keeping none.
+    /// `f` must not search.
+    pub fn for_each_match(
+        &self,
+        text: &str,
+        f: impl FnMut(std::ops::Range<usize>),
+    ) -> Result<(), TextError> {
+        Ok(self.0.for_each_match(text, f)?)
+    }
+
     /// Whether the pattern matches anywhere in `text`.
     pub fn is_match(&self, text: &str) -> Result<bool, TextError> {
         Ok(self.0.is_match(text)?)

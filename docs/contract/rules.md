@@ -87,7 +87,7 @@ A plugin can add a metric. A rule that names a metric nothing measures is report
 3.0 adds `pattern_per_1000_words`. It counts the matches of the rule's `match.pattern` in the document's markup, with code blocks, front matter, inline code and HTML comments masked, per 1,000 prose words, as `dash_per_1000_words` does.
 Only this metric takes a `pattern`, and it needs one: a rule file that breaks either half does not load.
 The pattern compiles as written: `(?i)` makes it ignore case.
-A metric message may show `{lines}`, the lines of the counted matches.
+A metric message may show `{lines}`, the lines of the counted matches: each line once, in ascending order, separated by commas. Past 20 lines it shows the first 20 and then `+N more`, where `N` counts the other lines.
 A project replaces the `threshold` of a metric rule with `rule_thresholds` ([config.md](config.md), section 4).
 
 `structure` and `vocabulary` rules carry no data of their own.

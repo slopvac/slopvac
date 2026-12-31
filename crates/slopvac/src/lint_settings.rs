@@ -394,11 +394,14 @@ fn threshold_without_metric(
 }
 
 /// Check the names in a document's `slopvac:` front matter as a config file's are: an unknown
-/// or ambiguous category and an ambiguous rule id stop the document, and an unknown rule id is
-/// a warning notice. The message names the document, not its text.
+/// or ambiguous category and an ambiguous rule id stop the document, a `rule_thresholds` key
+/// for a rule that is no metric stops it too, and an unknown rule id is a warning notice. The
+/// rule keys of its inline directives, under `rules` and `rule_thresholds`, are checked the
+/// same way. The message names the document, not its text.
 ///
 /// # Errors
-/// `config-unknown-category`, `ambiguous-category` or `ambiguous-rule`.
+/// `config-unknown-category`, `ambiguous-category`, `ambiguous-rule` or
+/// `config-rule-threshold-not-metric`.
 pub(crate) fn validate_front_matter(
     blocks: &DocumentBlocks,
     rules: &Catalog,
@@ -407,10 +410,14 @@ pub(crate) fn validate_front_matter(
     let mut notes = RuleNotes::default();
     check_names(&blocks.front_matter.settings, rules, root, &mut notes)
         .map_err(|located| located.error)?;
-    // An inline directive that names a renamed id is read as the new one, as front matter is.
-    notes
-        .renamed
-        .extend(renamed_rules(&blocks.directives.settings));
+    let directive_rule_keys: Vec<Setting> = blocks
+        .directives
+        .settings
+        .iter()
+        .filter(|s| s.path.first().is_some_and(|head| is_rule_map(head)))
+        .cloned()
+        .collect();
+    check_names(&directive_rule_keys, rules, root, &mut notes).map_err(|located| located.error)?;
     rule_notices(notes)
 }
 
@@ -3465,6 +3472,15 @@ pub(crate) mod tests {
         "---\nslopvac:\n  v: 3\n  rule_thresholds:\n    cat.density: 2\n---\n# T\n",
         Some(2.0)
     )]
+    #[case::a_directive_sets_it_above_front_matter(
+        format!(
+            "{HEAD}[frontmatter]\nallow = [\"rule_thresholds\"]\n\n\
+             [rule_thresholds]\n\"{DENSITY}\" = 5\n"
+        ),
+        "---\nslopvac:\n  v: 3\n  rule_thresholds:\n    cat.density: 4\n---\n\
+         <!-- slopvac: rule_thresholds.core:cat.density=2 -->\n# T\n",
+        Some(2.0)
+    )]
     fn rule_thresholds_layer_as_rules_do(
         #[case] config: String,
         #[case] doc: &str,
@@ -3472,6 +3488,50 @@ pub(crate) mod tests {
     ) {
         let settings = document_settings(&config, doc).expect("the settings build");
         assert_eq!(threshold(&settings, DENSITY), expected);
+    }
+
+    /// A `rules` directive names a rule by its whole id, dots included, and sets its level.
+    #[test]
+    fn a_rules_directive_sets_the_level_of_a_dotted_rule_id() {
+        let settings = document_settings(
+            &format!("{HEAD}[frontmatter]\nallow = [\"rules\"]\n"),
+            "<!-- slopvac: rules.core:cat.word=off -->\n# T\n",
+        )
+        .expect("the settings build");
+        assert_eq!(
+            settings
+                .rule_levels
+                .get(&RuleId::new(WORD).expect("a rule id")),
+            Some(&Level::Off)
+        );
+    }
+
+    /// The names of a document's front matter and inline directives, checked as a lint run
+    /// checks them.
+    fn checked_document(config: &str, doc: &str) -> Result<Vec<Notice>, CliError> {
+        let (_dir, loaded) = loaded(config);
+        let blocks = DocumentBlocks::read(doc, "doc.md", Kind::Markdown, Some(&loaded));
+        validate_front_matter(&blocks, &threshold_catalog(), &loaded.root)
+    }
+
+    /// An inline directive's `rule_thresholds` key is checked as a config key is: one for a
+    /// rule that is no metric is refused, and one that no rule has is an unknown rule.
+    #[test]
+    fn a_directive_threshold_is_checked_as_a_config_threshold_is() {
+        let config = format!("{HEAD}[frontmatter]\nallow = [\"rule_thresholds\"]\n");
+        let refused = checked_document(
+            &config,
+            "<!-- slopvac: rule_thresholds.core:cat.word=2 -->\n# T\n",
+        )
+        .expect_err("a token rule has no threshold");
+        assert_eq!(refused.code, "config-rule-threshold-not-metric");
+        let notices = checked_document(
+            &config,
+            "<!-- slopvac: rule_thresholds.core:no.such=2 -->\n# T\n",
+        )
+        .expect("an unknown rule is a notice");
+        let codes: Vec<&str> = notices.iter().map(|n| n.code.as_str()).collect();
+        assert_eq!(codes, ["config-unknown-rule"]);
     }
 
     /// The names that the project file of `config` uses, checked as [`validate`] checks them,

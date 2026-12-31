@@ -338,6 +338,20 @@
     "MetricMatch": {
       "additionalProperties": false,
       "description": "A counted measurement compared with a threshold. The finding fires when `measured <comparison> threshold` holds.",
+      "else": {
+        "not": {
+          "required": [
+            "pattern"
+          ]
+        }
+      },
+      "if": {
+        "properties": {
+          "metric": {
+            "const": "pattern_per_1000_words"
+          }
+        }
+      },
       "patternProperties": {
         "^x-": true
       },
@@ -374,6 +388,11 @@
         "metric",
         "threshold"
       ],
+      "then": {
+        "required": [
+          "pattern"
+        ]
+      },
       "type": "object"
     },
     "PatternMatch": {

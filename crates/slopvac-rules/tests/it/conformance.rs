@@ -59,6 +59,15 @@ mod conformance {
         ("judgement-error-severity.json", "must be `suggestion`"),
         ("judgement-with-exceptions.json", "no exceptions"),
         ("kind-payload-mismatch.json", "missing field `tokens`"),
+        (
+            "metric-pattern-missing.json",
+            "the metric `pattern_per_1000_words` needs a `pattern`",
+        ),
+        ("metric-pattern-null.json", "invalid type: null"),
+        (
+            "metric-pattern-unread.json",
+            "only the metric `pattern_per_1000_words` reads a `pattern`",
+        ),
         ("metric-trailing-newline.json", "invalid metric name"),
         ("missing-citation.json", "missing field `citation`"),
         ("no-schema-version.json", "missing field `schema_version`"),

@@ -184,7 +184,7 @@
       "metric": "pattern_per_1000_words",
       "threshold": 3,
       "comparison": "gt",
-      "pattern": "(?i)(?<![\\w-])(?<!\\bnot\\s)every(?![\\w-])(?!\\s{1,3}(?:\\d|other\\b|few\\b|(?:time|day|night|morning|evening|week|weekday|weekend|month|quarter|year|hour|minute|second)s?\\b))",
+      "pattern": "(?i)(?<![\\w-])(?<!\\bnot\\s)(?<!\\bnot\\s\\s)(?<!\\bnot\\s\\s\\s)every(?![\\w-])(?!\\s{1,3}(?:\\d|other\\b|few\\b|(?:time|day|night|morning|evening|week|weekday|weekend|month|quarter|year|hour|minute|second)s?\\b))",
       "examples": [
         {
           "bad": "The inventory covers every command, flag and output format.",

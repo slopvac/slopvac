@@ -62,10 +62,11 @@ fn page(words: usize, phrases: &[&str]) -> String {
 #[case::just_under(1034, &["every", "every", "every"], false)]
 // 3 in 967 words is 3.10 per 1,000.
 #[case::just_over(967, &["every", "every", "every"], true)]
-// Time phrases and `not every` are not blanket universals.
+// Time phrases and `not every` are not blanket universals. Under 333 words, one match that
+// leaks is over 3 per 1,000, so each exemption must hold.
 #[case::time_phrases_and_not_every(
-    600,
-    &["every day", "every 5 minutes", "every other", "not every", "Every week"],
+    300,
+    &["every day", "every 5 minutes", "every other", "not every", "not  every", "Every week"],
     false
 )]
 #[case::capitalised(600, &["Every", "every", "Every"], true)]

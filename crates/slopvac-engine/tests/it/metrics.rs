@@ -401,8 +401,33 @@ fn a_pattern_metric_without_its_case_flag_matches_the_case_it_names() {
     assert_eq!(hits(&doc), []);
 }
 
+/// The shipped `core:ai-tells-formatting.em-dash-density` rule, as the core plugin ships it.
+fn shipped_dash_rule() -> Value {
+    let category = common::read_json(
+        &common::root()
+            .join("crates/slopvac-plugin-loader/core/categories/ai-tells-formatting.json"),
+    );
+    category["rules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == "em-dash-density")
+        .expect("the shipped rule")
+        .clone()
+}
+
 #[test]
-fn the_dash_pattern_measures_what_the_dash_metric_measures() {
+fn the_shipped_dash_rule_counts_its_pattern() {
+    assert_eq!(
+        shipped_dash_rule()["match"]["metric"],
+        "pattern_per_1000_words"
+    );
+}
+
+/// The shipped rule measures what the legacy `dash_per_1000_words` metric measures, which stays
+/// the independent oracle: the same value on prose, tables, arrows and code.
+#[test]
+fn the_shipped_dash_rule_measures_what_the_dash_metric_measures() {
     let text = "A — b -- c. The x--y and <-- arrow stay.\n\n| — | -- |\n|---|---|\n\n`a -- b` d.\n";
     let dash = lint(
         &metric(
@@ -413,11 +438,38 @@ fn the_dash_pattern_measures_what_the_dash_metric_measures() {
         ),
         text,
     );
-    let mut generic = counted("—|(?<![-\\w])--(?![-\\w>])", 1.0, &json!({}));
-    generic["message"] = json!("Got {match} over {replacement}.");
-    let generic = lint(&generic, text);
+    let mut shipped = shipped_dash_rule();
+    shipped["match"]["threshold"] = json!(1.0);
+    shipped["message"] = json!("Got {match} over {replacement}.");
+    let shipped = lint(&shipped, text);
     assert_eq!(dash.findings.len(), 1);
-    assert_eq!(hits(&generic), hits(&dash));
+    assert_eq!(hits(&shipped), hits(&dash));
+}
+
+/// Masking turns each byte of inline code into a space, so a pattern that matches a space can
+/// match inside a character of the source, here inside `é`. The finding still reports its line.
+#[test]
+fn a_match_inside_a_masked_character_reports_its_line() {
+    let doc = lint(&counted("[ ]", 1.0, &json!({})), "A `é` word.\n");
+    let hits = hits(&doc);
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    assert_eq!(hits[0].0, 1);
+    assert!(hits[0].1.ends_with(" on 1."), "{hits:?}");
+}
+
+/// `{lines}` names the first 20 lines that hold a match and counts the rest.
+#[test]
+fn the_lines_of_the_matches_stop_at_twenty_and_count_the_rest() {
+    let text = "every word here.\n".repeat(25);
+    let doc = lint(&counted("every", 5.0, &json!({})), &text);
+    let first: Vec<String> = (1..=20).map(|n| n.to_string()).collect();
+    assert_eq!(
+        hits(&doc),
+        [(
+            1,
+            format!("Got 333.33 over 5.00 on {}, +5 more.", first.join(", "))
+        )]
+    );
 }
 
 #[rstest]

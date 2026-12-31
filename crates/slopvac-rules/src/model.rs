@@ -566,6 +566,11 @@ impl SubstitutionMatch {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[schemars(rename = "MetricMatch")]
 #[schemars(transform = x_extensions, transform = Kind("metric"))]
+#[schemars(extend(
+    "if" = {"properties": {"metric": {"const": MetricMatch::PATTERN_DENSITY}}},
+    "then" = {"required": ["pattern"]},
+    "else" = {"not": {"required": ["pattern"]}}
+))]
 pub struct MetricMatch {
     /// Metric name. docs/contract/rules.md, section "Reference behavior", lists the metrics
     /// the engine measures. An active rule that names another metric does not run: the
@@ -579,7 +584,11 @@ pub struct MetricMatch {
     /// What `pattern_per_1000_words` counts: each match of this pattern in the document's
     /// prose, code masked. Only that metric reads it, and that metric needs it. Case matters
     /// unless the pattern sets `(?i)`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub pattern: Option<Pcre2Pattern>,
     #[serde(flatten)]
     #[schemars(skip)]
@@ -595,10 +604,10 @@ impl MetricMatch {
     fn check(&self) -> Result<(), String> {
         let counts_pattern = self.metric.as_str() == Self::PATTERN_DENSITY;
         if counts_pattern && self.pattern.is_none() {
-            return Err("the metric `pattern_per_1000_words` needs a `pattern`".into());
+            return Err(RulesMessage::MetricPatternMissing.to_string());
         }
         if !counts_pattern && self.pattern.is_some() {
-            return Err("only the metric `pattern_per_1000_words` reads a `pattern`".into());
+            return Err(RulesMessage::MetricPatternUnread.to_string());
         }
         Ok(())
     }
@@ -1517,6 +1526,9 @@ impl TryFrom<RuleFields> for Rule {
             f.exceptions.as_ref(),
             f.cases.as_deref(),
         )?;
+        if let Match::Metric(metric) = &f.match_ {
+            metric.check()?;
+        }
         let judgement = matches!(f.match_, Match::Judgement(_));
         let severity = f.severity.unwrap_or(if judgement {
             Severity::Suggestion

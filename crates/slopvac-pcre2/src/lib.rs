@@ -430,8 +430,20 @@ impl Regex {
 
     /// Every non-overlapping match left to right, with Python `re.finditer` semantics.
     pub fn find_all(&self, subject: &str) -> Result<Vec<Range<usize>>, MatchError> {
+        let mut matches = Vec::new();
+        self.for_each_match(subject, |found| matches.push(found))?;
+        Ok(matches)
+    }
+
+    /// Hand each non-overlapping match, left to right with Python `re.finditer` semantics, to
+    /// `f` as it is found, so a caller that counts the matches keeps none of them. The scan
+    /// holds this thread's contexts while `f` runs, so `f` must not search.
+    pub fn for_each_match(
+        &self,
+        subject: &str,
+        mut f: impl FnMut(Range<usize>),
+    ) -> Result<(), MatchError> {
         self.run(|re, data, contexts| {
-            let mut matches = Vec::new();
             let mut position = 0;
             let mut not_empty = false;
             while position <= subject.len() {
@@ -446,9 +458,9 @@ impl Regex {
                 }
                 position = found.end;
                 not_empty = found.is_empty();
-                matches.push(found);
+                f(found);
             }
-            Ok(matches)
+            Ok(())
         })
     }
 

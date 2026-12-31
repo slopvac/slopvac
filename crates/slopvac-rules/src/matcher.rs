@@ -133,6 +133,15 @@ impl LexicalMatcher {
         self.pattern.find_all(text)
     }
 
+    /// Hand each non-overlapping match, left to right, to `f` as it is found, keeping none.
+    /// `f` must not search.
+    ///
+    /// # Errors
+    /// A match limit was exhausted.
+    pub fn for_each_match(&self, text: &str, f: impl FnMut(Range<usize>)) -> Result<(), TextError> {
+        self.pattern.for_each_match(text, f)
+    }
+
     /// Whether the pattern matches anywhere in `text`.
     ///
     /// # Errors

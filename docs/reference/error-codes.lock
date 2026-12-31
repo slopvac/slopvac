@@ -2639,6 +2639,8 @@ rules-list-item-repeats text
 rules-list-items-not-unique text
 rules-list-too-short text
 rules-match-failed text
+rules-metric-pattern-missing text
+rules-metric-pattern-unread text
 rules-parse-failed text
 rules-pattern-invalid text
 rules-pattern-too-long error

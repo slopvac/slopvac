@@ -106,9 +106,48 @@ pub(crate) struct Hit<'t> {
     pub(crate) shown: String,
     /// The threshold, as `{replacement}` shows it.
     pub(crate) limit: String,
-    /// Where each counted match starts, for `{lines}`: the matches of a
-    /// `pattern_per_1000_words` pattern. Empty for every other metric.
-    pub(crate) marks: Vec<usize>,
+    /// The lines of the counted matches, for `{lines}`: set for a `pattern_per_1000_words`
+    /// metric whose message shows them, `None` for every other metric.
+    pub(crate) lines: Option<MatchLines>,
+}
+
+/// How many distinct lines `{lines}` names before it counts the rest.
+pub(crate) const SHOWN_LINES: usize = 20;
+
+/// The distinct lines that hold a counted match, in ascending order. Only the first
+/// [`SHOWN_LINES`] are kept; the others are counted, so a document of any size keeps a fixed
+/// number of lines.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct MatchLines {
+    /// The first lines, 1-based.
+    pub(crate) shown: Vec<usize>,
+    /// How many further distinct lines hold a match.
+    pub(crate) more: usize,
+    /// The last line added.
+    last: usize,
+}
+
+impl MatchLines {
+    /// Add `line`, which is no lower than any line added before.
+    fn add(&mut self, line: usize) {
+        if line == self.last {
+            return;
+        }
+        if self.shown.len() < SHOWN_LINES {
+            self.shown.push(line);
+        } else {
+            self.more += 1;
+        }
+        self.last = line;
+    }
+}
+
+/// What a `pattern_per_1000_words` metric counts: the compiled `pattern`, and whether its
+/// message shows the lines of the matches (`{lines}`).
+#[derive(Clone, Copy)]
+pub(crate) struct Counted<'m> {
+    pub(crate) pattern: &'m LexicalMatcher,
+    pub(crate) lines: bool,
 }
 
 /// Whether the engine measures `metric`.
@@ -310,13 +349,13 @@ impl<'a> Subject<'a> {
     }
 
     /// Every hit of `m`. `text_type` is the rule's: a sentence-length rule skips sentences
-    /// of another type. `counted` is the compiled `pattern` of a `pattern_per_1000_words`
-    /// metric; without it that metric measures nothing.
+    /// of another type. `counted` is what a `pattern_per_1000_words` metric counts; without it
+    /// that metric measures nothing.
     pub(crate) fn measure(
         &'a self,
         m: &MetricMatch,
         text_type: TextType,
-        counted: Option<&LexicalMatcher>,
+        counted: Option<Counted<'_>>,
     ) -> Result<Vec<Hit<'a>>, TextError> {
         let (cmp, limit) = (m.comparison, m.threshold);
         match m.metric.as_str() {
@@ -463,7 +502,7 @@ impl<'a> Subject<'a> {
                         focus,
                         shown: n.saturating_add(offset).to_string(),
                         limit: whole(limit, offset),
-                        marks: Vec::new(),
+                        lines: None,
                     });
                 }
             }
@@ -498,7 +537,7 @@ impl<'a> Subject<'a> {
                     focus: None,
                     shown: n.to_string(),
                     limit: whole(limit, 0),
-                    marks: Vec::new(),
+                    lines: None,
                 });
             }
         }
@@ -514,24 +553,38 @@ impl<'a> Subject<'a> {
                 focus: None,
                 shown: format!("{value:.2}"),
                 limit: format!("{limit:.2}"),
-                marks: Vec::new(),
+                lines: None,
             }]
         } else {
             Vec::new()
         }
     }
 
-    /// The matches of `counted` in the markup per 1000 words of prose, with where each starts.
+    /// The matches of `counted` in the markup per 1000 words of prose, with their lines when
+    /// the message shows them.
+    ///
+    /// The scan counts each match as it is found and keeps none, so its memory does not grow
+    /// with the number of matches. Masking turns each byte of inline code into a space, so a
+    /// match can start inside a character of the source: its line is read from the byte
+    /// offset alone, never through a column.
     fn pattern_density(
         &self,
-        counted: &LexicalMatcher,
+        counted: Counted<'_>,
         cmp: Comparison,
         limit: f64,
     ) -> Result<Vec<Hit<'a>>, TextError> {
-        let found = counted.find_all(self.markup()?)?;
-        let mut hits = self.density(found.len(), cmp, limit);
-        for hit in &mut hits {
-            hit.marks = found.iter().map(|r| r.start).collect();
+        let markup = self.markup()?;
+        let mut count = 0_usize;
+        let mut lines = counted.lines.then(MatchLines::default);
+        counted.pattern.for_each_match(markup, |found| {
+            count += 1;
+            if let Some(lines) = &mut lines {
+                lines.add(self.lines.line_of(found.start));
+            }
+        })?;
+        let mut hits = self.density(count, cmp, limit);
+        if let Some(hit) = hits.first_mut() {
+            hit.lines = lines;
         }
         Ok(hits)
     }
@@ -598,6 +651,51 @@ mod tests {
         // Four hits read the first block's text and two the second's, with no copy.
         assert_eq!(texts[..4], [starts[0]; 4]);
         assert_eq!(texts[4..], [starts[1]; 2]);
+    }
+
+    /// A pattern metric keeps no line of a match unless its message shows `{lines}`, and then
+    /// keeps the first 20 lines and counts the rest, so the lines it keeps do not grow with the
+    /// matches.
+    #[rstest]
+    #[case::without_lines(false, None)]
+    #[case::with_lines(true, Some(((1..=20).collect(), 5)))]
+    fn a_pattern_metric_keeps_lines_only_for_a_message_that_shows_them(
+        #[case] shows_lines: bool,
+        #[case] kept: Option<(Vec<usize>, usize)>,
+    ) {
+        let category = serde_json::json!({
+            "schema_version": 3, "id": "cat", "title": "t", "description": "d",
+            "rules": [{
+                "id": "m", "name": "n", "message": "m", "severity": "suggestion",
+                "scope": "document", "citation": {"source": "s"},
+                "match": {"kind": "metric", "metric": "pattern_per_1000_words",
+                          "threshold": 1, "pattern": "every"}
+            }]
+        });
+        let set = slopvac_rules::RuleSet::from_sources(
+            &slopvac_model::PluginId::new("core").unwrap(),
+            vec![(std::path::PathBuf::from("cat.json"), category.to_string())],
+            &slopvac_rules::CompileOptions::default(),
+        )
+        .unwrap();
+        let loaded = &set.categories()[0].rules()[0];
+        let slopvac_rules::Match::Metric(m) = &loaded.rule().match_ else {
+            panic!("a metric rule");
+        };
+        let source = "every word here.\n".repeat(25);
+        let body = Span::new(0, source.len()).unwrap();
+        let parsed = slopvac_parse::parse_markdown(&source, body).unwrap();
+        let prepared = Prepared::new(&source, &parsed).unwrap();
+        let lines = Lines::new(&source);
+        let subject = Subject::new(&prepared, &parsed, &lines, None);
+        let counted = Counted {
+            pattern: loaded.matcher().unwrap(),
+            lines: shows_lines,
+        };
+        let hits = subject.measure(m, TextType::Any, Some(counted)).unwrap();
+        assert_eq!(hits.len(), 1);
+        let got = hits[0].lines.as_ref().map(|l| (l.shown.clone(), l.more));
+        assert_eq!(got, kept);
     }
 
     /// The bold spans the bold-spray metric counts in a Markdown `source`.

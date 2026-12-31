@@ -2840,11 +2840,13 @@ impl Run<'_> {
                 .collect();
             // A metric measures prose whatever its scope, so it skips what a prose rule skips.
             let skip = self.rule_skip(rule, Scope::Prose, &inline_code);
+            // Only a message that shows `{lines}` keeps the lines of the matches.
+            let counted = loaded.matcher().map(|pattern| metrics::Counted {
+                pattern,
+                lines: rule.message.as_str().contains("{lines}"),
+            });
             matcher_work::entered(MatchKind::Metric);
-            for hit in self
-                .subject
-                .measure(&metric, rule.text_type, loaded.matcher())?
-            {
+            for hit in self.subject.measure(&metric, rule.text_type, counted)? {
                 // The guards read the measured sentence or paragraph. A document-wide
                 // measurement has no unit to guard.
                 if let Some(unit) = &hit.unit
@@ -2866,7 +2868,7 @@ impl Run<'_> {
                     continue;
                 }
                 let line = self.index.line_col(hit.at)?.line();
-                let lines = self.mark_lines(&hit.marks)?;
+                let lines = hit.lines.as_ref().map_or_else(String::new, shown_lines);
                 let message = NonEmptyString::new(format_message(
                     rule.message.as_str(),
                     &hit.shown,
@@ -2898,22 +2900,6 @@ impl Run<'_> {
             }
         }
         Ok(out)
-    }
-
-    /// The lines of `marks`, each once in ascending order and comma-separated, as `{lines}`
-    /// shows them.
-    fn mark_lines(&self, marks: &[usize]) -> Result<String, EngineError> {
-        let mut lines = Vec::with_capacity(marks.len());
-        for &at in marks {
-            lines.push(self.index.line_col(at)?.line());
-        }
-        lines.sort_unstable();
-        lines.dedup();
-        Ok(lines
-            .iter()
-            .map(usize::to_string)
-            .collect::<Vec<_>>()
-            .join(", "))
     }
 
     /// Where a metric finding sits: the span of the sentence or paragraph it measured, or of
@@ -3901,4 +3887,14 @@ pub(crate) fn count_unicode_dashes(source: &str, ranges: Option<&[RangeInclusive
         .filter(|(_, n)| ranges.iter().any(|r| r.contains(n)))
         .map(|(line, _)| line.chars().filter(|c| is_dash(*c)).count())
         .sum()
+}
+
+/// The lines of the counted matches as `{lines}` shows them: comma-separated in ascending
+/// order, and past [`metrics::SHOWN_LINES`] lines, `+N more` for the rest.
+fn shown_lines(lines: &metrics::MatchLines) -> String {
+    let mut shown: Vec<String> = lines.shown.iter().map(usize::to_string).collect();
+    if lines.more > 0 {
+        shown.push(format!("+{} more", lines.more));
+    }
+    shown.join(", ")
 }
