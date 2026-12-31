@@ -1,13 +1,13 @@
 # Validation plugins
 
-These packs exercise every plugin surface of slopvac 3.0: the data-only `provides` slots and
+These packs exercise the plugin surfaces of slopvac 3.0: the data-only `provides` slots and
 the eight SDK hook kinds. Each pack has one valid sentinel, except the negative controls, whose sentinel
 in the index is `none` or `control: none`. Most also have one refusal (`none` marks a pack without
 one). The Python set adds a
 second, realistic plugin per hook kind for the docs site. The GA walk-through
 copies them into its scratch projects, and the docs site lists them as SDK examples.
 
-`index.toml` lists every pack with its type, language, hook kind, sentinel, refusal and cards.
+`index.toml` lists the packs with their type, language, hook kind, sentinel, refusal and cards.
 `scripts/docs/validation_plugin_pages.py` renders the docs-site table from it. Each pack has a
 fixture, `fixtures/<fixture>/cases.json`, with the exact expected result of each case. A case
 names the packs to install, the config and the input files. Each of its steps names the
@@ -54,7 +54,7 @@ line and stages the other packs. So check that each pack you asked for has `<out
 
 ## Install a pack and reset
 
-Every case starts from a new project and new per-user directories. A trust record, a journal
+A case starts from a new project and new per-user directories. A trust record, a journal
 entry or a config line from one case never reaches the next. In fish, export `V` as the absolute
 path of the staging directory, here the `/tmp/vp` of the example above. Then start a second shell that
 holds its own per-user directories under a scratch root:
@@ -110,8 +110,8 @@ slopvac --offline plugins trust py-tagger
 
 ## What the tests check
 
-`crates/slopvac/tests/it/validation_plugins.rs` runs every case of every pack through the built
-`slopvac`, and every SDK plugin through the conformance suite (`slopvac-plugin-conformance`,
+`crates/slopvac/tests/it/validation_plugins.rs` runs the cases of the packs through the built
+`slopvac`, and the SDK plugins through the conformance suite (`slopvac-plugin-conformance`,
 P1 to P24), which must give the statuses of the SDK examples of the same hook kind. A pack's
 `referee_skip` in `index.toml` names the cases it leaves out. Run it with
 `cargo nextest run -p slopvac --test it -E 'test(/^validation_plugins::/)'`; the nextest setup scripts stage the
@@ -132,7 +132,7 @@ checks both.
 makes two checks:
 
 1. **Artifact check.** The offline installer (`install_offline`) installs the staged copy and
-   verifies the lock and every wheel hash. This proves the shipped artifact.
+   verifies the lock and the wheel hashes. This proves the shipped artifact.
 2. **CLI check.** `plugins add`, `plugins sync` offline and `plugins trust`, then the steps of the
    first case of the pack's fixture through the managed runtime. The case's `slopvac`
    command runs the plugin in its managed environment, and each step checks the exit code and the fields of the JSON report. The

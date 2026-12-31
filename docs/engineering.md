@@ -140,8 +140,8 @@ Each heading names the crate or edge that a rule covers.
 - A synced plugin's taggers register after the core's, under the same pattern cap, and its patterns count toward the run's compiled-pattern budget.
 - A tagger that takes the id of another tagger, or emits a tag that a core tagger emits, is refused.
 - The built-in ids and tags include the declared-context tagger's id and the context tags of the built-in genres, which `slopvac-context` reports.
-- Every `Plugins` constructor that can take a plugin (`new`, `new_within`, `with_synced`, `with_synced_within` and `with_synced_charging`) requires a reserved set of the context tags that the caller's config declares for its genres.
-- Every one of these refusals is `PluginLoadError::TaggerCollision`, with the code `plugin-tagger-collision`, and its message names the plugin and the tagger id, never a pattern.
+- The `Plugins` constructors that can take a plugin (`new`, `new_within`, `with_synced`, `with_synced_within` and `with_synced_charging`) require a reserved set of the context tags that the caller's config declares for its genres.
+- Each of these refusals is `PluginLoadError::TaggerCollision`, with the code `plugin-tagger-collision`, and its message names the plugin and the tagger id, never a pattern.
 - A plugin whose rule has the id of a core one, or whose qualified rule id another plugin supplies, is refused with `plugin-rule-id-collision`.
 - A plugin category may share a bare id with a core category, because the engine keys categories by plugin and id, so the code `plugin-category-id-collision` is retired.
 - The core rule ids are collected before any plugin is checked.
@@ -162,13 +162,13 @@ Each heading names the crate or edge that a rule covers.
 
 - `slopvac lint` loads the plugins that the root config lists, once per run, and hands their rules to the engine.
 - In a data-plugin run (config.md, section 1.3.5) it loads the plugins of each input's nearest config instead, once per config.
-- Every load of the run charges one rule-load budget. `Plugins::with_synced_charging` takes it, and charges the embedded core once.
+- The loads of a run all charge one rule-load budget. `Plugins::with_synced_charging` takes it, and charges the embedded core once.
 - The reserved tags are the context tags that the run's genres declare.
 - The trust store decides whether each code plugin loads.
 - `Plugins::tag_registry` hands the run's taggers to the engine.
 - It lists the built-in taggers first, then each synced plugin's declarative taggers in load order, under their bare ids.
 - Each plugin tagger is the one that the load compiled.
-- When the run lists a synced plugin, the binary keeps that registry in the run's `RunContext`, and every lint engine, genre probe and language server engine of that load shares it.
+- When the run lists a synced plugin, the binary keeps that registry in the run's `RunContext`, and the lint engines, genre probes and language server engines of that load all share it.
 - Without a synced plugin, each engine builds the built-in registry.
 
 - Source: [`synced.rs`](../crates/slopvac-plugin-loader/src/synced.rs), [`expand.rs`](../crates/slopvac-plugin-loader/src/expand.rs), [`verified.rs`](../crates/slopvac-plugins/src/sync/verified.rs).
@@ -194,7 +194,7 @@ Each heading names the crate or edge that a rule covers.
 - `slopvac-agents` and `slopvac-update` depend on no crate that depends on `slopvac-schemas`.
 - `crates/slopvac-agents/src/schema.rs` holds the schema-side invariants of the claims and review-plan outputs: the `allOf` conditions that the `#[schemars(transform = ...)]` attributes on those types attach, which state what the producers already keep by construction.
 - Nothing depends on `slopvac-schemas`, so no edge forms a cycle.
-- It is the top-level generator crate: it depends on the libraries whose types it renders, and no library depends on it, so every edge points downward.
+- It is the top-level generator crate: it depends on the libraries whose types it renders, and no library depends on it, so its edges all point downward.
 - `slopvac-plugin-loader` stays free of schema code beyond `schemars` attributes and schema-only helper types that the generator reads.
 - Source: [`artifacts.rs`](../crates/slopvac-schemas/src/artifacts.rs), [`Cargo.toml`](../crates/slopvac-schemas/Cargo.toml).
 
@@ -217,7 +217,7 @@ Each heading names the crate or edge that a rule covers.
 - `slopvac-extract` re-exports them, and its `validate.rs` calls `check_extraction` on its own segment types.
 - The SDK driver and the host therefore check a reply by the same function.
 - Two functions call it.
-- [`Engine::read`](../crates/slopvac-engine/src/binary.rs) validates every reply the engine reads, native and plugin alike, because the plugin extractor in [`formats.rs`](../crates/slopvac/src/rule_catalog/formats.rs) implements `try_extract` of the same trait.
+- [`Engine::read`](../crates/slopvac-engine/src/binary.rs) validates all replies the engine reads, native and plugin alike, because the plugin extractor in [`formats.rs`](../crates/slopvac/src/rule_catalog/formats.rs) implements `try_extract` of the same trait.
 - [`checked`](../crates/slopvac-plugins/src/binary.rs) validates a plugin's wire reply inside the wire adapter, so the host refuses a bad reply before it reaches the engine.
 - A plugin reply therefore meets the same rules as a first-party one, and `slopvac-plugins` carries no copy of them.
 - `slopvac-plugins` depends on `slopvac-extract` because the wire adapter calls the validator, and because the hook format list comes from the core through `slopvac_extract::BinaryFormat` ([`protocol.rs`](../crates/slopvac-plugins/src/protocol.rs)).
@@ -233,7 +233,7 @@ Each heading names the crate or edge that a rule covers.
 - It holds the hook wire types with their per-hook validators (`hooks`), the binary extractor contract (`binary`) and the lifecycle names (`protocol`).
 - `slopvac-extract` depends on it for the binary format list and the reply rules.
 - It holds the Content-Length codec, the strict JSON reader with its out-of-range number side-channel and the object-only typed decode.
-- It also holds the JSON-RPC envelope check and the checks that every reply shares: the error object, the id echo of a batch and span bounds.
+- It also holds the JSON-RPC envelope check and the checks that all replies share: the error object, the id echo of a batch and span bounds.
 - The section 10 code numbers, the shared limits and the in-flight table for the plugin side of the section 6 cancel rules sit there too.
 - Its errors are typed and carry no registry text.
 - The host renders each one through its own registry, so the host's diagnostics and codes are the same as before the move.
@@ -253,7 +253,7 @@ Each heading names the crate or edge that a rule covers.
 - The protocol acceptance harness runs the `frame`, `message` and `reply:error` cases through both the core and the host.
 - It runs the `requests` cases, the plugin side of section 6, through the core only; host tests cover the host side.
 - It runs the other kinds through the host only.
-- `tests/protocol_host_text.rs` compares the host's outcome and text for every host-read case with one snapshot recorded from the merge-base host by `scripts/record_protocol_host_text.sh`.
+- `tests/protocol_host_text.rs` compares the host's outcome and text for each host-read case with one snapshot recorded from the merge-base host by `scripts/record_protocol_host_text.sh`.
 - Phase 2, bead `slopvac-8l4.9.216.19`, moved the per-hook validators, the wire types, the schema derives, the binary validator and the recipe collision keys into the core.
 - The SDK driver keeps its own order of checks where it reports several faults of one output, so what it logs to standard error is unchanged.
 - The `driver/hooks.rs` tests pin both that order and the error object.
@@ -274,7 +274,7 @@ Each heading names the crate or edge that a rule covers.
 - The driver's reader and writer threads do not attach to the interpreter.
 - `Builder.run` serves detached and exits the process from the reader thread, and a worker attaches only to call a Python bridge function (`slopvac_plugin/_bridge.py`) and convert plain values.
 - The bridge builds the value dataclasses, which `scripts/gen_sdk_models.py` generates from `schemas/v3` into `_values.py`, so no value type is written by hand.
-- Every rule of a reply is the driver's.
+- The rules of a reply are all the driver's.
 - Source: [`lib.rs`](../crates/slopvac-plugin-py/src/lib.rs), [`_bridge.py`](../packages/slopvac-plugin/src/slopvac_plugin/_bridge.py).
 
 #### slopvac-office
@@ -298,15 +298,15 @@ Each heading names the crate or edge that a rule covers.
 The command preflight in the `slopvac` crate resolves the configuration once for the working directory, through `slopvac-config`, before a command runs (config.md, section 2.2).
 
 - Network: the `[network]` settings come from that resolution, and the binary passes them to `slopvac-update`, which takes them as arguments and has no `toml` dependency.
-- Per-input commands: for `lint`, `genre` and `review` the preflight is `Mode::PerInput`. Each command resolves the config of its inputs itself, so a broken config of the working directory stops only the inputs under it. A `lint` or `genre` run replaces the preflight's `[network]` settings with the policy of the configs its inputs use, since each input takes every key from its own nearest config. `review` takes `[review]` and offline mode from the `--config` file or the config of the revised file, and shows no update notice.
-- Mode: `mode` is file-local too, and `--mode` overrides it for every input. Without the flag, discovery lists the files of either mode. `engine.rs` keeps each named or walked file that the `mode` of its own nearest config selects, read once for each directory.
+- Per-input commands: for `lint`, `genre` and `review` the preflight is `Mode::PerInput`. Each command resolves the config of its inputs itself, so a broken config of the working directory stops only the inputs under it. A `lint` or `genre` run replaces the preflight's `[network]` settings with the policy of the configs its inputs use, since each input takes all its keys from its own nearest config. `review` takes `[review]` and offline mode from the `--config` file or the config of the revised file, and shows no update notice.
+- Mode: `mode` is file-local too, and `--mode` overrides it for all inputs. Without the flag, discovery lists the files of either mode. `engine.rs` keeps each named or walked file that the `mode` of its own nearest config selects, read once for each directory.
 - Standard input: it takes the `mode` of the `--config` file. Without that flag, it takes the `mode` of the config nearest its `--stdin-filename` identity, or of the config nearest the working directory when it has no identity. When neither walk finds a config, standard input is prose. `run.rs` resolves `--stdin-filename` once and carries the result to the mode, the `--out` check and the engine request.
 
 Source: [`preflight.rs`](../crates/slopvac/src/preflight.rs), [`run.rs`](../crates/slopvac/src/run.rs), [`engine.rs`](../crates/slopvac/src/engine.rs), [`Cargo.toml`](../crates/slopvac-update/Cargo.toml).
 
 #### slopvac-agents to slopvac-context
 
-`slopvac-agents` depends on `slopvac-context` so that `claims` splits a paragraph under the same sentence budget as a lint run, through `slopvac_context::sentence_budget`, and reports an overrun as `slopvac_context::Error::SentenceLimit`. The alignment of the two texts has a budget of its own, on the steps it takes, and reports an overrun as `AgentsError::WorkBudget`, which reuses the `context-budget-exceeded` code. `slopvac-context` depends on none of the crates above it, so the edge points downward. Source: [`claims.rs`](../crates/slopvac-agents/src/claims.rs), [`Cargo.toml`](../crates/slopvac-agents/Cargo.toml). It depends on `aho-corasick` so that `claims` finds every literal of the unaligned sentences in the revision in one pass, not one search for each literal. The automaton is built only after its worst-case size is charged to the same work meter.
+`slopvac-agents` depends on `slopvac-context` so that `claims` splits a paragraph under the same sentence budget as a lint run, through `slopvac_context::sentence_budget`, and reports an overrun as `slopvac_context::Error::SentenceLimit`. The alignment of the two texts has a budget of its own, on the steps it takes, and reports an overrun as `AgentsError::WorkBudget`, which reuses the `context-budget-exceeded` code. `slopvac-context` depends on none of the crates above it, so the edge points downward. Source: [`claims.rs`](../crates/slopvac-agents/src/claims.rs), [`Cargo.toml`](../crates/slopvac-agents/Cargo.toml). It depends on `aho-corasick` so that `claims` finds all literals of the unaligned sentences in the revision in one pass, not one search for each literal. The automaton is built only after its worst-case size is charged to the same work meter.
 
 #### slopvac-plugins and regex
 
@@ -368,7 +368,7 @@ Source: [`preflight.rs`](../crates/slopvac/src/preflight.rs), [`run.rs`](../crat
 
 - `slopvac-config` holds schema-only wire types in `wire.rs` that describe `slopvac.toml`, the front-matter block and a style preset for the generator, and `config_schema()`, `frontmatter_schema()` and `style_schema()` return their schemas.
 - No code reads a value of them.
-- The reader keeps validating with the `Shape` tree, because that tree gives every value its file, line and column.
+- The reader keeps validating with the `Shape` tree, because that tree gives each value its file, line and column.
 - The enum lists, the numeric and string minimums, the budget sentinel and the defaults for mode, front matter, guidance, network and locale are constants in `schema.rs`.
 - The reader, the resolver and the wire types read them.
 - The default profile name (`DEFAULT_PROFILE`) and the default exclude list (`DEFAULT_EXCLUDE`) are constants in `schema.rs` too, and `resolve.rs` reads them.
@@ -379,7 +379,7 @@ Source: [`preflight.rs`](../crates/slopvac/src/preflight.rs), [`run.rs`](../crat
 - The `Level` enum in `slopvac-config` is the one declaration of the levels.
 - `Level::as_str` returns the spelling, `Level::ALL` is the ordered list, and `RULE_LEVELS` is the list of spellings that the reader and the schema read.
 - `slopvac-styles` re-exports `Level` and declares no level of its own.
-- The resolver decodes and prints levels through `Level` as well, so `ConfigLevel` holds no spelling, and tests in `slopvac-styles/tests/stack.rs` resolve a style's rule level, category level and floor for every value of `Level::ALL`.
+- The resolver decodes and prints levels through `Level` as well, so `ConfigLevel` holds no spelling, and tests in `slopvac-styles/tests/stack.rs` resolve a style's rule level, category level and floor for each value of `Level::ALL`.
 - The two budget values are documented `pub const` items in `lib.rs` over the internal constants in `schema.rs`.
 - The schema version and the string floor have one source each too.
 - `SUPPORTED` in `slopvac-config` takes `SchemaVersion::VALUE`, so the config-side reader, the style loader and the schema agree.
@@ -430,7 +430,7 @@ Source: [`preflight.rs`](../crates/slopvac/src/preflight.rs), [`run.rs`](../crat
 - The error keeps the conversion error as its source, and `slopvac-schemas` carries it in `Error::Build`.
 - The budget sentinel reads `BUDGET_NONE`, and the schema version reads `SchemaVersion::VALUE`.
 - Each signal kind has one spelling, `SignalKind::as_str`, which the reader, the schema's list of kinds and its per-kind conditions all read.
-- `RuleLevel` is `slopvac_config::Level`, so the genre code has no level enum or name list of its own, and every string floor is `slopvac_config::has_min_length` or `MinString`.
+- `RuleLevel` is `slopvac_config::Level`, so the genre code has no level enum or name list of its own, and all string floors are `slopvac_config::has_min_length` or `MinString`.
 - The reader still takes a level, a signal kind and the budget sentinel as a plain name or as a one-entry map with a null value, through `schema::unit_variant`.
 - The schema and the config reader take the plain name only, so the reader accepts more than the schema and refuses nothing valid.
 - Bead `slopvac-wrz4` makes the reader refuse the map form at enum fields.
@@ -515,7 +515,7 @@ Source: [`preflight.rs`](../crates/slopvac/src/preflight.rs), [`run.rs`](../crat
 
 #### Sync installs from a private copy
 
-The sync install works from a private copy of the cached archive. The copy is made in `blobs/.tmp` by [`sync/cache.rs`](../crates/slopvac-plugins/src/sync/cache.rs) with an exclusive create, mode 0600 and a no-follow open. The copy is hashed as it is written. Extraction reads that copy, and the cached file is not opened a second time. Sync verifies every locked plugin before it extracts the first one.
+The sync install works from a private copy of the cached archive. The copy is made in `blobs/.tmp` by [`sync/cache.rs`](../crates/slopvac-plugins/src/sync/cache.rs) with an exclusive create, mode 0600 and a no-follow open. The copy is hashed as it is written. Extraction reads that copy, and the cached file is not opened a second time. Sync verifies all locked plugins before it extracts the first one.
 
 #### The trust gate and run copies
 
@@ -528,7 +528,7 @@ The sync install works from a private copy of the cached archive. The copy is ma
 - Bead `slopvac-8l4.9.118` tracks that name.
 - Slopvac refuses a run directory that is a link, belongs to another user or has a group or other permission bit.
 - When the gate is built, it canonicalizes the part of the path that exists and keeps the run directory's own name as given.
-- Each spawn opens every directory from the root through its parent's handle without following a link.
+- Each spawn opens each directory from the root through its parent's handle without following a link.
 - It refuses an ancestor that belongs to a user other than root or the current user, or that a group or other user may write, unless root owns it and it is sticky.
 - On macOS it also reads each ancestor's access control list through `slopvac_fs::acl` and refuses an `allow` entry with a write-like right, or an ACL that cannot be read.
 - The lookup reads the ACL through the held directory handle.
@@ -603,11 +603,11 @@ The crates `slopvac-plugins` and `slopvac-plugin-loader` each list themselves as
 
 #### slopvac-migrate and the overrides list
 
-`slopvac-migrate` reads the 2.x `overrides` list in one module, [`overrides.rs`](../crates/slopvac-migrate/src/overrides.rs). Its `check` refuses an entry that is not a table, in plain and `--preserve-behavior` runs alike, and names the line of that entry. Every rewrite changes the list through the `Checked` value that `check` returns, so none drops an entry it cannot read.
+`slopvac-migrate` reads the 2.x `overrides` list in one module, [`overrides.rs`](../crates/slopvac-migrate/src/overrides.rs). Its `check` refuses an entry that is not a table, in plain and `--preserve-behavior` runs alike, and names the line of that entry. The rewrites all change the list through the `Checked` value that `check` returns, so none drops an entry it cannot read.
 
 #### slopvac-migrate and slopvac-plugin-loader
 
-`slopvac-migrate` has `slopvac-plugin-loader` as a dev-dependency only. The test `tests/preserve_2x.rs`, contract test M1, loads the core plugin through `Plugins::core` to resolve each file under every genre of that plugin, with its real genre chains. The crate `slopvac-plugin-loader` does not depend on `slopvac-migrate`, so the edge points downward and forms no cycle. Source: [`preserve_2x.rs`](../crates/slopvac-migrate/tests/it/preserve_2x.rs).
+`slopvac-migrate` has `slopvac-plugin-loader` as a dev-dependency only. The test `tests/preserve_2x.rs`, contract test M1, loads the core plugin through `Plugins::core` to resolve each file under all genres of that plugin, with its real genre chains. The crate `slopvac-plugin-loader` does not depend on `slopvac-migrate`, so the edge points downward and forms no cycle. Source: [`preserve_2x.rs`](../crates/slopvac-migrate/tests/it/preserve_2x.rs).
 
 #### slopvac-migrate and slopvac-agents to slopvac-parse
 
@@ -699,7 +699,7 @@ Detail and tool choice: [`testing-rust.md`](testing-rust.md).
 
 Cognitive complexity is capped at 15 per function. The shared ci-workflows hygiene check (`complexity`) measures every language with one tool each: complexipy for Python, `lizard -Ecognitive` for Rust and the rest. CI runs it at the commit that the `hygiene` job's `uses: …/hygiene.yml@<sha>` line in `test.yml` pins. `task complexity` runs it at `CIWF_REF` in `Taskfile.yml`, a separate pin: bump both together, because changing one leaves the other at its old version. Run `task complexity` before you push a change to code.
 
-- Baseline. `.ciwf/complexity-baseline.json` maps `<file>::<function>` to the score a function above 15 may keep. A function over the limit that is new, or that scores higher than its entry, fails `task hygiene:ci` (`task complexity` and `task hygiene` only report). The file replaced `complexipy-snapshot.json` and `whitelizard.txt`; it holds every function they listed, at the same Python scores, and adds the functions the wider scan reads (`docs`, `fuzz`, `examples`, `crates/**/tools`).
+- Baseline. `.ciwf/complexity-baseline.json` maps `<file>::<function>` to the score a function above 15 may keep. A function over the limit that is new, or that scores higher than its entry, fails `task hygiene:ci` (`task complexity` and `task hygiene` only report). The file replaced `complexipy-snapshot.json` and `whitelizard.txt`; it holds all the functions they listed, at the same Python scores, and adds the functions the wider scan reads (`docs`, `fuzz`, `examples`, `crates/**/tools`).
 - Excluded paths. The `exclude-paths` of the `hygiene` job in `.github/workflows/test.yml` and the `complexity-run` task in `Taskfile.yml` name the same trees: `tests/golden`, every `fixtures` directory, and the three generated files of `slopvac_plugin`.
 - Update the baseline only to shrink it. No Taskfile task wraps the writer, because `ciwf-hygiene baseline` truncates the tracked file in place, so an interrupt leaves invalid JSON and loses uncommitted edits. Copy the tracked tree to a temp directory, write there, check the result and move it into place:
 
@@ -729,8 +729,8 @@ Cognitive complexity is capped at 15 per function. The shared ci-workflows hygie
   The helper accepts only a root inside a git repository and lists tracked files only, hence the `git init` and `git add -A` of the copy; without the `add` it writes an empty baseline. Run the block once with `SAME=1` on a clean tree to prove it reproduces the file, then again after you simplify a function.
 
   Check in `git diff` that no score rose and no entry appeared, and commit the file. Add an entry only with `--grow "<reason>"` (after `baseline`) and a reviewer's agreement.
-- What CI enforces. The `hygiene` job fails on cargo-shear, vulture and complexity findings (`enforce: shear vulture complexity`). On a pull request it fails only on a finding new to the base; a merge group and a dispatch judge every finding. The lizard step in `.github/workflows/test.yml` (lint suite `complexity`) now measures only the Go tables generator, because the frozen 2.x package is gone.
-- Scan excludes and finding suppression. `exclude-paths` drops files from the file list that every check reads. Vulture still reads an excluded file inside a `vulture-paths` root and the helper drops its findings afterwards, so the exclude suppresses findings and does not narrow the scan. The roots include `crates/slopvac-engine/src/rst/driver.py`, the Python that the Rust engine embeds and runs.
+- What CI enforces. The `hygiene` job fails on cargo-shear, vulture and complexity findings (`enforce: shear vulture complexity`). On a pull request it fails only on a finding new to the base; a merge group and a dispatch judge all findings. The lizard step in `.github/workflows/test.yml` (lint suite `complexity`) now measures only the Go tables generator, because the frozen 2.x package is gone.
+- Scan excludes and finding suppression. `exclude-paths` drops files from the file list that the checks read. Vulture still reads an excluded file inside a `vulture-paths` root and the helper drops its findings afterwards, so the exclude suppresses findings and does not narrow the scan. The roots include `crates/slopvac-engine/src/rst/driver.py`, the Python that the Rust engine embeds and runs.
 
 ## Approved departures
 
@@ -803,7 +803,7 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: a second link resolver in `slopvac-agents`, on ambient absolute paths, beside the handle-relative one in `fsx.rs`
 - Standard: [Handle-relative link resolution in slopvac-agents](#handle-relative-link-resolution-in-slopvac-agents), the one resolver for setup's targets
 - Reason:
-  - The `init` preflight compares the targets of several harnesses and the config before any of them exists. So it must follow every link, also a dangling one, an absolute one and one that leaves the project. `Project::resolve` refuses the last two by policy, and `Project::retained_identity` sees only files that exist.
+  - The `init` preflight compares the targets of several harnesses and the config before any of them exists. So it must follow all links, also a dangling one, an absolute one and one that leaves the project. `Project::resolve` refuses the last two by policy, and `Project::retained_identity` sees only files that exist.
   - So `landing.rs` walks the absolute path one name at a time and follows each link it finds. It only reads link metadata and link text.
   - A lookup that fails for any reason but a missing name refuses with `setup-io`. A name below a file that is no directory counts as missing, as in `retained_path_identity`. The refusal covers a path past `PATH_MAX` and a permission error. Such a name could still be a link, so the walk never takes it for a plain name. A project root deep enough that a target passes `PATH_MAX` therefore refuses `init`, even where the handle-relative install would succeed.
   - The walk reads the tree once. Each install still checks its own targets through `fsx.rs` before it writes, and that check is the write guard.
@@ -873,7 +873,7 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: `slopvac-plugin-py`, the Python SDK binding, carries the `unsafe` that the PyO3 0.30.1 macros emit
 - Standard: Workspace `unsafe_code = "forbid"` and "no `unsafe` outside `src/ffi.rs` in `slopvac-pcre2`"
 - Reason:
-  - The owner chose PyO3 for the Python SDK (2026-12-22): every SDK wraps the one Rust driver, and Python loads it as an abi3 extension module.
+  - The owner chose PyO3 for the Python SDK (2026-12-22): the SDKs all wrap the one Rust driver, and Python loads it as an abi3 extension module.
   - The crate's own source has no `unsafe` and keeps `lints.workspace = true`, so `forbid` holds for it; the lint does not see the expansion of an external proc macro.
   - Audit of PyO3 =0.30.1 (`RUSTC_BOOTSTRAP=1 cargo rustc -p slopvac-plugin-py --lib -- -Zunpretty=expanded`, 2026-12-22): 23 `unsafe` sites, all generated. 2 `unsafe impl PyTypeInfo`, one per `#[pyclass]` (`Builder`, `Request`), return PyO3's lazily built type object. 8 `unsafe fn` trampolines, one per method, getter and constructor, take the `self`, argument and keyword pointers the interpreter passes. 10 `unsafe` blocks inside them call PyO3's `extract_arguments_fastcall`, `extract_pyclass_ref_trusted` and `tp_new_impl` on those pointers. 2 `unsafe extern "C" fn` and 1 `#[unsafe(export_name = "PyInit__core")]` are the module's init and exec slots.
   - No site takes a pointer from this crate's code, and no `unsafe` reaches `slopvac-plugin`, which keeps `forbid`.
@@ -927,10 +927,10 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Reason:
   - markdown 1.0.0 panics on small MDX inputs, and the upstream fixes are open pull requests with no release (`vendor/markdown/VENDOR.md` lists each change and its upstream pull request).
   - A contained panic still fails the file with `lint-failed` and exit 2.
-  - No crate that depends on `markdown` is published (`publish = false`), so every build of this repository uses the copy.
+  - No crate that depends on `markdown` is published (`publish = false`), so all builds of this repository use the copy.
   - Alternatives considered: wait for a release (each panic stays a `lint-failed` file until then), or a git dependency on a fork (`deny.toml` allows no git source).
   - Residual risk: the copy does not follow upstream; a markdown-rs release must be checked against `VENDOR.md` before the copy is dropped.
-  - Revisit when a markdown-rs release carries every change in `VENDOR.md`.
+  - Revisit when a markdown-rs release carries all the changes in `VENDOR.md`.
 - Source: [`Cargo.toml`](../Cargo.toml), [`VENDOR.md`](../vendor/markdown/VENDOR.md)
 
 ### jsonschema without default features
@@ -952,7 +952,7 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: `slopvac-plugins` `TrustError::Io`, `PyEnvError::Io` and `SyncError::Source` keep an `io` source with only the kind and the raw OS code (`scrub_io` in `error.rs`)
 - Standard: "`map_err` keeps the source error"
 - Reason:
-  - Reason: the trust store and the Python environment store sit in per-user directories outside every project.
+  - Reason: the trust store and the Python environment store sit in per-user directories outside all projects.
   - A `tempfile` error names the directory it failed in.
   - Policies section 1.7 forbids such a path in an error chain.
   - The scrubbed source's `Display` names no path, and the error's own text names the operation and, when it includes a path, shows the file as `<external>/<file name>`.
@@ -1033,7 +1033,7 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - Rejected: the chain would print the manifest text.
   - Alternative two: keep only the line and column, as `TomlCause` does.
   - Rejected: the user cannot act on the position.
-  - The next step is the same for every manifest that names no kind, and only the publisher can fix the published tree.
+  - The next step is the same for all manifests that name no kind, and only the publisher can fix the published tree.
   - Residual risk: a caller loses the wording and the position of the TOML failure.
   - Scope: the TOML error in `ManifestHead::parse` in `manifest_head.rs` and `SyncError::ManifestNoKind` in `sync/error.rs` only.
   - Revisit if `toml` stops printing the source line, or if policies section 1.7 changes.
@@ -1167,7 +1167,7 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - It has no other permission.
   - General access: any step or action in a job can read the token through the `github.token` context, even when the workflow does not pass it.
   - The GitHub Docs page [Use GITHUB_TOKEN for authentication in workflows](https://docs.github.com/en/actions/tutorials/authenticate-with-github_token) says so.
-  - So no list of actions is complete, and every action in these jobs is pinned by commit SHA.
+  - So no list of actions is complete, and the actions in these jobs are all pinned by commit SHA.
   - Explicit forwarding: only the `Run the live tests` step in `live` receives the token as the `GITHUB_TOKEN` environment variable, and only the cleanup step in `cleanup` receives it as `GH_TOKEN`.
   - The build step gets none.
   - `actions/checkout` has a `token` input that defaults to the same token, and `persist-credentials: false` keeps it out of the checkout.
@@ -1266,7 +1266,7 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 
 ### Escaping in scripts/action_v3.py
 
-- Departure: The Action's Python script `scripts/action_v3.py` escapes git's stderr, the changed-file names and every `::error`, `::warning` and `::notice` message it prints. It uses `escape_workflow_data` from the shared module `scripts/workflow_escape.py`. The binary escapes its own stderr with `workflow_data` when `GITHUB_ACTIONS` is set (`crates/slopvac/src/workflow_stderr.rs`), and the Action passes that stderr through as it is. It does so only for a binary whose `--version` line is `slopvac X.Y.Z` or `slopvac X.Y.Z-rc.N` at 3.0.0-rc.3 or later. For any other binary, older or unreadable, it still relays the stderr through `escape_workflow_data`. The audit step sends the audit's stderr to a private file that nothing prints, and on a failure prints one fixed line with the exit code. The script's diagnostics are fixed text on stdout, with no linter output and no traceback. Each expected failure is a fixed message, and any other exception ends in one line that names only its type. The interpreter runs isolated (`-I`), so a file in the checkout cannot shadow an import. The guard covers untrusted data (file names, document text and report values) that passes through the audit's code. It does not cover code that a pull request adds, because that pull request could edit the workflow as well. The remaining prints are fixed text, counts, the audit commit hash and the three Markdown suffixes the file filter allows.
+- Departure: The Action's Python script `scripts/action_v3.py` escapes git's stderr, the changed-file names and all `::error`, `::warning` and `::notice` messages it prints. It uses `escape_workflow_data` from the shared module `scripts/workflow_escape.py`. The binary escapes its own stderr with `workflow_data` when `GITHUB_ACTIONS` is set (`crates/slopvac/src/workflow_stderr.rs`), and the Action passes that stderr through as it is. It does so only for a binary whose `--version` line is `slopvac X.Y.Z` or `slopvac X.Y.Z-rc.N` at 3.0.0-rc.3 or later. For any other binary, older or unreadable, it still relays the stderr through `escape_workflow_data`. The audit step sends the audit's stderr to a private file that nothing prints, and on a failure prints one fixed line with the exit code. The script's diagnostics are fixed text on stdout, with no linter output and no traceback. Each expected failure is a fixed message, and any other exception ends in one line that names only its type. The interpreter runs isolated (`-I`), so a file in the checkout cannot shadow an import. The guard covers untrusted data (file names, document text and report values) that passes through the audit's code. It does not cover code that a pull request adds, because that pull request could edit the workflow as well. The remaining prints are fixed text, counts, the audit commit hash and the three Markdown suffixes the file filter allows.
 - Standard: "Escape output through `slopvac-sanitize` only"
 - Reason:
   - The Action runs the binary and cannot call `workflow_data`.

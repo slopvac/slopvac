@@ -14,7 +14,7 @@ python3 scripts/release_gate.py --candidate TAG --tag TAG2         # TAG2 is rc/
 
 | Exit | Meaning |
 | --- | --- |
-| 0 | Every item passed. |
+| 0 | All items passed. |
 | 1 | At least one item failed. |
 | 2 | A tool such as `bd`, `cargo`, or `cargo-nextest` is missing, or the tracker output is empty or malformed, so an item could not run. Exit 2 is never a pass. Without `--candidate`, the `release-validation` item is incomplete, so a full run with no other failure exits 2 (see [Recorded approvals](#recorded-approvals)). |
 
@@ -27,10 +27,10 @@ The reusable workflow `.github/workflows/release-gate.yml` runs this mode in the
 - It runs on `ubuntu-24.04` with `contents: read`, no secrets and no environment. One step lifts the AppArmor limit on unprivileged user namespaces, because the `landing-real` item runs the docs scenarios in a network namespace (`unshare -rn`).
 - `release-build.yml` calls it in the merge queue entry of every 3.x release PR, with the tag that the entry's `.release-please-manifest.json` names, before the tag exists. A failure fails `ci-gate`, so the release PR does not merge and nothing is tagged. `publish-pypi.yml` runs no gate on the tag: its publishing jobs need `verified`, the fetch of that entry's build, which exists only when the entry's run succeeded.
 - `release.yml` calls it on pushes of gated 3.x tags, and never on a pull request. It passes `peer-workflow: publish-pypi.yml`, so its call runs none of the gate's jobs, and a stable tag runs the command items once. Its one job, "Release gate (peer run)", waits for the gate, axe and TypeScript SDK referee jobs of the `publish-pypi.yml` run of the same push, and fails unless all three succeeded.
-- The same workflow has a second job, "HTML report accessibility", which calls `.github/workflows/a11y.yml`. It runs axe-core on the HTML report snapshots in the light and the dark scheme, for row H1 of the policies.md section 4 table. It needs Node and a browser, so it runs as a job and not as a command item. Its result is part of the `release-gate` result: a failed axe run stops every job that needs the gate. On a stable tag, the peer workflow check (`check-peer-gate`) also requires the peer run's axe job to have succeeded, and it refuses a finished peer run that has none. A change to `a11y.yml` or `tests/a11y/` also triggers the pull request run; a report change runs the HTML snapshots and the `a11y` job in pull request CI instead.
+- The same workflow has a second job, "HTML report accessibility", which calls `.github/workflows/a11y.yml`. It runs axe-core on the HTML report snapshots in the light and the dark scheme, for row H1 of the policies.md section 4 table. It needs Node and a browser, so it runs as a job and not as a command item. Its result is part of the `release-gate` result: a failed axe run stops all jobs that need the gate. On a stable tag, the peer workflow check (`check-peer-gate`) also requires the peer run's axe job to have succeeded, and it refuses a finished peer run that has none. A change to `a11y.yml` or `tests/a11y/` also triggers the pull request run; a report change runs the HTML snapshots and the `a11y` job in pull request CI instead.
 - A pull request that changes `.github/workflows/release-gate.yml`, `scripts/release_gate.py`, `scripts/release-gate.toml`, `.github/workflows/a11y.yml`, `tests/a11y/` or the gate's tests also runs the workflow on its own trigger. The job runs once the pull request is marked ready for review, and on each push after that. The run checks out the pull request's head and runs the same command items, with the same permissions and one concurrency group per pull request. A change to the gate is therefore tested before it merges.
 - Each release call passes its tag as the workflow's required `tag` input, and the job hands it to the script as `--tag`. The pull request run has no tag, so its compatibility items report as on a release candidate.
-- A call with a tag also passes `--nightly-repo`, which adds the `nightly-green` item. It judges the latest full-suite `nightly.yml` run on `main`, titled `Nightly (full suite)`, and the latest completed daily run started by its schedule when that one is newer. A full-suite run reruns every daily job, so it supersedes an older daily run, and a daily pass does not clear a failure that only the whole suite shows. The daily run query filters on `event=schedule`, so it skips a manual dispatch. The full-suite run is either the weekly scheduled one or a manual dispatch on `main` with the `scope` input set to `full`, whichever is newer. The run list carries no dispatch inputs, so the gate reads the scope from the title: `nightly.yml` sets its `run-name` to `Nightly (full suite)` for the Monday schedule and for `scope: full`, and to `Nightly` otherwise. A second query, filtered on `event=workflow_dispatch`, lists the dispatched runs. A full-suite run counts only when its `head_sha` is an ancestor of the release commit, the checkout's `HEAD`, and its `created_at` is at most 7 days old. The gate job checks out the whole history so that git can answer the ancestor question. A newer run that misses either condition is skipped, and the newest run that meets both is judged. With no such run among the latest 30 scheduled and 30 dispatched runs, the item is incomplete and names why each full-suite run did not count. Each judged run must have succeeded, or each of its failed jobs needs an entry in `scripts/nightly-waivers.toml` that names that run id, the job, a bead and a reason. A waiver for another run does not count. On a release candidate the item only reports: a failed or incomplete result passes with its status and evidence, because the release build's own `heavy` run tests that commit. A stable release still fails on it. The item reads every page of the jobs of the run attempt that completed, so a rerun that starts later does not change the list. A reply it cannot read whole, or one whose job total changes between pages, is incomplete, exit 2. The pull request run passes no tag and skips the item.
+- A call with a tag also passes `--nightly-repo`, which adds the `nightly-green` item. It judges the latest full-suite `nightly.yml` run on `main`, titled `Nightly (full suite)`, and the latest completed daily run started by its schedule when that one is newer. A full-suite run reruns every daily job, so it supersedes an older daily run, and a daily pass does not clear a failure that only the whole suite shows. The daily run query filters on `event=schedule`, so it skips a manual dispatch. The full-suite run is either the weekly scheduled one or a manual dispatch on `main` with the `scope` input set to `full`, whichever is newer. The run list carries no dispatch inputs, so the gate reads the scope from the title: `nightly.yml` sets its `run-name` to `Nightly (full suite)` for the Monday schedule and for `scope: full`, and to `Nightly` otherwise. A second query, filtered on `event=workflow_dispatch`, lists the dispatched runs. A full-suite run counts only when its `head_sha` is an ancestor of the release commit, the checkout's `HEAD`, and its `created_at` is at most 7 days old. The gate job checks out the whole history so that git can answer the ancestor question. A newer run that misses either condition is skipped, and the newest run that meets both is judged. With no such run among the latest 30 scheduled and 30 dispatched runs, the item is incomplete and names why each full-suite run did not count. Each judged run must have succeeded, or each of its failed jobs needs an entry in `scripts/nightly-waivers.toml` that names that run id, the job, a bead and a reason. A waiver for another run does not count. On a release candidate the item only reports: a failed or incomplete result passes with its status and evidence, because the release build's own `heavy` run tests that commit. A stable release still fails on it. The item reads all pages of the jobs of the run attempt that completed, so a rerun that starts later does not change the list. A reply it cannot read whole, or one whose job total changes between pages, is incomplete, exit 2. The pull request run passes no tag and skips the item.
 - A call with a tag also passes `--release-repo`, which adds the `latest-release` item. GitHub's `releases/latest` must be a published stable app release, `vX.Y.Z`. A plugin, SDK or candidate release there fails the item, with the command that marks the newest `vX.Y.Z` as latest. An unreadable reply is incomplete, exit 2. The nightly runs the same check, `scripts/release/latest_release.py`, as its `latest-release` job. The pull request run passes no tag and skips the item.
 - Every 3.x job that signs, publishes, uploads, attests, hosts or announces waits for it, so an exit of 1 or 2 stops them. The 2.x job `publish-legacy-release` does not wait for it.
 
@@ -41,7 +41,7 @@ The comparison with 2.x is a comparison with recorded data. The 2.x package is g
 Full mode stays the promotion check. Before a candidate is promoted to stable, the maintainer checks out the candidate tag and runs `python3 scripts/release_gate.py --candidate rc/vX.Y.Z-rc.N`, which adds two groups of items to the command items:
 
 - the tracker items `release-beads`, `no-stubs` and `soft-blocked`, which need `bd`;
-- every recorded approval in `release-evidence.toml`: the security review, the four signed-artifact triples, the policies doc, the accessibility pass and the release validation (see [Recorded approvals](#recorded-approvals)).
+- all recorded approvals in `release-evidence.toml`: the security review, the four signed-artifact triples, the policies doc, the accessibility pass and the release validation (see [Recorded approvals](#recorded-approvals)).
 
 ## Items
 
@@ -71,7 +71,7 @@ Before its command items, the gate job runs `scripts/generated.py` on the releas
 
 ## Pinned runners
 
-Each item runs one trusted command. The `run` array of its entry in `scripts/release-gate.toml` must equal the argv in `TRUSTED_COMMANDS` in `scripts/release_gate.py`, word for word. The script rejects another executable, a changed filter or flag, an extra command, and a non-string id. It never runs a rejected command, and it runs every accepted command from the repository root.
+Each item runs one trusted command. The `run` array of its entry in `scripts/release-gate.toml` must equal the argv in `TRUSTED_COMMANDS` in `scripts/release_gate.py`, word for word. The script rejects another executable, a changed filter or flag, an extra command, and a non-string id. It never runs a rejected command, and it runs all accepted commands from the repository root.
 
 A module filter selects the tests whose name starts with a module path. The crates `slopvac`, `slopvac-engine` and `slopvac-plugins` link their integration tests into one `it` binary, which names each test after its former file first, such as `stdin::compat::preserve::invalid_utf8_names_stdin_and_the_first_bad_byte`. So the filter allows one leading module before the path, `test(/^([a-z0-9_]+::)?<path>/)`, and names no binary, because nextest refuses a `binary()` that matches none. In the tests of origin/main and of this layout it selects the same tests as the old `test(/^<path>/)`, mapped through the rename. The `perf-budgets` row uses this form with its own path.
 
@@ -111,15 +111,15 @@ A missing or unreadable `pending.toml`, a top-level key other than `row` (a miss
 
 - a peak RSS over its reference, as `note: over the peak RSS reference: <scenario>: peak_rss_kb <value> > <reference>`;
 - a measured scenario with no entry in the file;
-- an entry that a run of every scenario did not measure.
+- an entry that a run of all scenarios did not measure.
 
-With `--budgets` and `--enforce`, the run exits 1 when a scenario has no measurement, or when a run of every scenario measured none. Each such failure prints a `run failed:` line. A scenario has no measurement when its command or a setup step exits with a code that is not accepted.
+With `--budgets` and `--enforce`, the run exits 1 when a scenario has no measurement, or when a run of all scenarios measured none. Each such failure prints a `run failed:` line. A scenario has no measurement when its command or a setup step exits with a code that is not accepted.
 
 Each run measures and reports these values:
 
 - **Peak RSS** shows the fixed cost of starting a command: the binary code it touches and the rule set-up. In the measured scenarios that cost does not grow with the input. The README scenarios, the largest inputs, show a cost that starts to grow with it.
 - **Output bytes** show a command that prints more: a diagnostic printed twice, a notice on every run, or a JSON listing that grew. The count is the bytes of the command's standard output and standard error in one more run of each scenario after the timed runs. The harness sends both streams to one temporary file and counts its bytes, so it holds none of the output in memory. That run does not go through `scripts/perf/maxrss.c`, which sends the output of the timed runs to `/dev/null`.
-- **Bytes read and written** come from one more run per scenario on Linux. It goes through `scripts/perf/maxrss.c --io`, which reads its own `/proc/self/io` before the fork and after the wait, with no ptrace. The kernel adds the counters of every child a process waited for to its own, so the figure covers the command and its descendants, as `read` and `write` calls saw them. The report shows `n/a` on macOS, and also when the I/O run fails, exits with a code the scenario does not accept, or has not ended after 60 seconds. At that deadline the harness kills the run's process group. Such a run fails nothing, and a note on stderr gives the reason.
+- **Bytes read and written** come from one more run per scenario on Linux. It goes through `scripts/perf/maxrss.c --io`, which reads its own `/proc/self/io` before the fork and after the wait, with no ptrace. The kernel adds the counters of each child a process waited for to its own, so the figure covers the command and its descendants, as `read` and `write` calls saw them. The report shows `n/a` on macOS, and also when the I/O run fails, exits with a code the scenario does not accept, or has not ended after 60 seconds. At that deadline the harness kills the run's process group. Such a run fails nothing, and a note on stderr gives the reason.
 
 The binary size has no budget (owner decision, 2026-12-30). Each run still reports it below the table and in the JSON result.
 
@@ -127,7 +127,7 @@ A peak RSS reference is 1.25 times its base, rounded up to a multiple of 1024 Ki
 
 Peak RSS differs between Linux and macOS, so only the reference runner sets that base. The budgets file names the build, the run and the date of each base. The harness fixes what the output bytes depend on:
 
-- Each measured command gets only `PATH` and `TMPDIR` from the harness's environment. Every other variable it sees is set by the harness: `HOME` and the four `XDG_*_HOME` directories in a scratch directory of the scenario, `LANG=C`, `NO_COLOR=1` and `SLOPVAC_NO_UPDATE_CHECK=1`. No other variable of the shell or the CI job reaches the command. `SLOPVAC_LOG`, `COLUMNS`, `GITHUB_ACTIONS` and the user's trust and cache settings then leave the count unchanged. So does `LD_DEBUG`, which makes the loader print to standard error before slopvac starts. `SLOPVAC_OFFLINE` stays unset, because `slopvac review` refuses to run offline; each setup step passes `--offline` itself.
+- Each measured command gets only `PATH` and `TMPDIR` from the harness's environment. The harness sets all other variables it sees: `HOME` and the four `XDG_*_HOME` directories in a scratch directory of the scenario, `LANG=C`, `NO_COLOR=1` and `SLOPVAC_NO_UPDATE_CHECK=1`. No other variable of the shell or the CI job reaches the command. `SLOPVAC_LOG`, `COLUMNS`, `GITHUB_ACTIONS` and the user's trust and cache settings then leave the count unchanged. So does `LD_DEBUG`, which makes the loader print to standard error before slopvac starts. `SLOPVAC_OFFLINE` stays unset, because `slopvac review` refuses to run offline; each setup step passes `--offline` itself.
 - A scenario runs in the repository root, or in its copied project. slopvac prints its input relative to that directory.
 
 The output of one binary on one input is then the same from run to run, from host to host, and from a shell to a CI job.
@@ -157,7 +157,7 @@ The `perf-budgets` item runs the tests in `mod perf_budget` of `crates/slopvac/t
 
 ## Recorded approvals
 
-A person gives these approvals, so the script reads them from `scripts/release-evidence.toml`. The lead creates and fills that file from the template `scripts/release-evidence.toml.example`, and the filled file is never committed: `.gitignore` lists it. A missing file fails every item below.
+A person gives these approvals, so the script reads them from `scripts/release-evidence.toml`. The lead creates and fills that file from the template `scripts/release-evidence.toml.example`, and the filled file is never committed: `.gitignore` lists it. A missing file fails all items below.
 
 | Item id | Approval | Bead |
 | --- | --- | --- |
@@ -205,7 +205,7 @@ The smoke run reads releases with the workflow's `GITHUB_TOKEN` and uses no secr
 The stable tree is the final candidate's tree with only the version changed, so the docs a user installs from must describe the stable release before the final candidate is cut. The `docs-released` item reads these files:
 
 - `README.md`, `crates/slopvac/PYPI.md` and `action.yml`
-- `docs/ci/*.md`, `docs/hooks.md`, `docs/migrate-2-to-3.md` and every file under `docs/guides/`
+- `docs/ci/*.md`, `docs/hooks.md`, `docs/migrate-2-to-3.md` and all files under `docs/guides/`
 - `plugins/*/README.md` and `packages/*/README.md`
 
 It looks for these matches, in any case:
@@ -240,9 +240,9 @@ approver = "alias"
 date = 2026-11-14
 ```
 
-An item passes only when `status` is `pass`, `evidence` holds at least one link and every link starts with `https://`, `approver` is not empty, and `date` is a TOML date. The script rejects unknown keys, unknown item ids, and duplicate items, and reports them in an `evidence-file` row.
+An item passes only when `status` is `pass`, `evidence` holds at least one link and all links start with `https://`, `approver` is not empty, and `date` is a TOML date. The script rejects unknown keys, unknown item ids, and duplicate items, and reports them in an `evidence-file` row.
 
-The script parses `release-gate.toml`, the evidence file and `pending.toml` from their bytes, as UTF-8. A bare carriage return, which TOML forbids, is therefore refused and not read as a line break. An evidence file that is missing, is not UTF-8 or does not parse fails every approval.
+The script parses `release-gate.toml`, the evidence file and `pending.toml` from their bytes, as UTF-8. A bare carriage return, which TOML forbids, is therefore refused and not read as a line break. An evidence file that is missing, is not UTF-8 or does not parse fails all approvals.
 
 `release-validation` takes one more key, `candidate`, the full 40-hex commit SHA of the final candidate. The four `signed-artifacts-<triple>` records take `candidate` and `candidate_tag`, the `rc/vX.Y.Z-rc.N` tag that the smoke run tested. Every other item rejects both as unknown keys. Each of these five items passes only when all of these hold:
 

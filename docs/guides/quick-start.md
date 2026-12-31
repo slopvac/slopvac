@@ -7,7 +7,7 @@ order: 20
 
 On a new project, `slopvac init` creates a config and `slopvac lint` checks your documents. When a finding is unclear, `slopvac explain` describes its rule. The steps below run these commands on a one-sentence note, then fix the note and lint it again. The last step explains the exit codes that scripts and CI read.
 
-Every command and result on this page comes from a recorded run. When a pull request changes the docs site, CI replays the commands on this page against the built binary. It checks the listed expectations, such as exit codes, rule ids and file names. A change that breaks one of them fails before it merges.
+The commands and results on this page come from a recorded run. When a pull request changes the docs site, CI replays the commands on this page against the built binary. It checks the listed expectations, such as exit codes, rule ids and file names. A change that breaks one of them fails before it merges.
 
 ## Before you start
 
@@ -28,7 +28,7 @@ With `--skip-agents`, `init` writes the config and nothing else. Without the fla
 
 <!-- embed: scenario/quick-start/write-the-config -->
 
-After the run, the directory holds your note and the new `slopvac.toml`. Commit the config with your project, so that every contributor and CI job lints with the same settings.
+After the run, the directory holds your note and the new `slopvac.toml`. Commit the config with your project, so that contributors and CI jobs lint with the same settings.
 
 Running `init` a second time is safe. When `slopvac.toml` already exists, `init` keeps it. It still brings the steering files up to date, so add `--skip-agents` to leave them alone. The recorded run writes a short config first. It then runs `init` and checks that the file is byte for byte the same:
 
@@ -90,8 +90,8 @@ A path that does not exist gives exit 2, because slopvac cannot check a file it 
 
 Where you go next depends on what you want slopvac to do for you:
 
-- To run the same lint on every pull request, read [Lint in CI](ci.md).
+- To run the same lint on pull requests, read [Lint in CI](ci.md).
 - To pick a report format for a person, an editor or a code-review tool, read [Choose an output format](output-formats.md).
 - To steer a coding agent toward prose that passes the gate, read the [agent setup guide](agent-setup.md).
 - To change the profile, the thresholds or the rule levels, read the [configuration guide](configuration.md). The [config contract](../contract/config.md) has the full rules.
-- Every command and flag is in the [command-line reference](../reference/cli.md).
+- The [command-line reference](../reference/cli.md) lists the commands and flags.

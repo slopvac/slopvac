@@ -30,7 +30,7 @@ Source: `hook-wiring-design-r3.md`, sections 1 (Tagger), 2 (Extractor), 5 (Score
 | **Failure.** An extractor process that dies leaves its file unchecked under the failure's code, and the run exits 2. | `hooks_s2_extractor::heavy_an_extractor_process_that_dies_leaves_the_file_unchecked` | refusal |
 | `[[hooks.scorers]]` entries: a hook and an optional `min`. | `hooks_s2_scorer::cfg` | behavior |
 | A trusted world with the scorers `ids`, configured as `entries`. | `hooks_s2_scorer::world` | behavior |
-| The scorer `id` answers every document with `result`. | `hooks_s2_scorer::answers` | behavior |
+| The scorer `id` answers each document with `result`. | `hooks_s2_scorer::answers` | behavior |
 | **Field.** A document gains `plugin_scores`, one entry per route in `[[hooks.scorers]]` order. `hook` is `<plugin>:<hook>`, and `score` is a finite number of at least 0 present only for `scored` and `below-min`. `min` is present only when set, and `status` is one of `scored`, `below-min`, `missing` and `failed`.  `scored`: no effect on  | `hooks_s2_scorer::heavy_a_scorer_without_min_is_scored_and_leaves_the_exit_alone` | behavior |
 | **Field.** With no scorer route the field is absent, so such a report matches one from 3.0.0. A listed plugin whose scorer hook `[[hooks.scorers]]` does not name never starts. | `hooks_s2_scorer::heavy_without_a_scorer_route_the_field_is_absent_and_the_plugin_never_starts` | refusal |
 | **Field.** The built-in `score` and its gates do not change, and **Summary**: the run summary gets no plugin score aggregate. | `hooks_s2_scorer::nightly_a_scorer_changes_neither_the_built_in_score_nor_the_summary_shape` | behavior, nightly |
@@ -52,12 +52,12 @@ Source: `hook-wiring-design-r3.md`, sections 1 (Tagger), 2 (Extractor), 5 (Score
 | A document with the word in two sentences and a free word in a third paragraph. | `hooks_s2_tagger::text` | behavior |
 | `[hooks] taggers = [...]` for the listed `hooks`. | `hooks_s2_tagger::cfg` | behavior |
 | A trusted world with the `domain` tagger, listed in `[hooks]`, that tags `SENT1` with `acme-sentinel` for the text of [`text`]. | `hooks_s2_tagger::world` | behavior |
-| The tagger `domain` answers every document with `tags`. | `hooks_s2_tagger::script_tags` | behavior |
+| The tagger `domain` answers each document with `tags`. | `hooks_s2_tagger::script_tags` | behavior |
 | Lint `doc.md` and return the run. | `hooks_s2_tagger::lint` | behavior |
 | **Enable.** `[hooks] taggers = ["acme:domain"]`. The manifest hook declares `tags`, the context kinds it may emit, as a list of at least one slug. | `hooks_s2_tagger::a_listed_tagger_tags_a_sentence_and_a_gated_rule_fires_only_in_it` | behavior |
 | A listed plugin whose hook isn't named in `[hooks]` stays off: the process never starts, and the gated rule never fires. | `hooks_s2_tagger::a_tagger_hook_that_hooks_does_not_name_changes_nothing` | behavior |
 | A code plugin's process starts only for a route, and an untrusted plugin never starts. Preflight calls `TrustGate::state` and accepts only an authorized hash: `Untrusted` is `plugin-untrusted`, and the command stops with exit 2 before any document is linted. | `hooks_s2_tagger::an_untrusted_tagger_plugin_never_starts` | refusal |
-| Order. `collect_tags_with` runs every registered tagger over the same `DocumentView`, so no tagger reads another's tags. | `hooks_s2_tagger::nightly_permuting_the_tagger_list_changes_no_report_and_no_tagger_reads_another` | behavior, nightly |
+| Order. `collect_tags_with` runs all registered taggers over the same `DocumentView`, so no tagger reads another's tags. | `hooks_s2_tagger::nightly_permuting_the_tagger_list_changes_no_report_and_no_tagger_reads_another` | behavior, nightly |
 | Reserved kinds. Each code tagger's `tags` and `<plugin>:tagger/<id>` go through `check_taggers` before spawn. | `hooks_s2_tagger::a_code_tagger_may_not_emit_a_reserved_kind` | refusal |
 | Reserved kinds. A reused tagger id is refused: a code tagger's `<plugin>:tagger/<id>` may not repeat the id of a declarative tagger of the same plugin. | `hooks_s2_tagger::heavy_a_code_tagger_may_not_reuse_a_declarative_tagger_id` | refusal |
 | Reply validation. For each document, before any tag is built, every tag's `kind` is in the hook's declared `tags`. Every span lies inside the document text, on character boundaries, and confidence is finite and in 0 to 1. | `hooks_s2_tagger::heavy_one_bad_tag_rejects_the_whole_reply_for_that_document` | refusal |
@@ -66,7 +66,7 @@ Source: `hook-wiring-design-r3.md`, sections 1 (Tagger), 2 (Extractor), 5 (Score
 | Budget, PR tier. Each code tagger is asked for the room left in the shared sink, and a reply over that room is `context-budget-exceeded` before any of its tags is built. | `slopvac-engine/tests/code_hooks.rs::code_taggers_share_one_budget_and_a_reply_over_the_room_left_is_a_breach` | refusal |
 | Budget. The context of an extracted segment is charged to the segment's tag budget. | `slopvac-engine/tests/code_hooks.rs::an_extracted_segment_context_is_charged_to_the_tag_budget` | boundary |
 | Order, PR tier. Overlapping tags of one kind from two code taggers give the same document in either order. | `slopvac-engine/tests/code_hooks.rs::overlapping_tags_of_one_shared_kind_give_the_same_document_in_either_tagger_order` | behavior |
-| No memoization. The run sends one request per document on every run. | `hooks_s2_tagger::nightly_every_document_is_sent_and_nothing_is_cached_across_runs` | behavior, nightly |
+| No memoization. The run sends one request per document on each run. | `hooks_s2_tagger::nightly_every_document_is_sent_and_nothing_is_cached_across_runs` | behavior, nightly |
 | Failure. A per-document error leaves the document without the plugin's tags, with the code in `unchecked`. | `hooks_s2_tagger::heavy_a_per_document_tagger_error_leaves_that_document_unchecked_and_fails_the_gate` | refusal |
 | Failure. A dead process leaves the document without the plugin's tags, with the code in `unchecked`, and the run exits 2. | `hooks_s2_tagger::a_tagger_process_that_dies_leaves_the_document_unchecked` | refusal |
 | Failure. A request-level error leaves the document without the plugin's tags, in `unchecked`, and the run exits 2. | `hooks_s2_tagger::a_tagger_request_error_leaves_the_document_unchecked` | refusal |

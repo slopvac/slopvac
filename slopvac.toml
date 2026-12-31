@@ -75,6 +75,14 @@ files = ["docs/journeys/**"]
 "core:ai-tells-formatting.inline-header-list" = "off"
 "core:docs-discipline.history-internal-reference" = "off"
 
+# Dated journey run logs are historical records of one run, kept as written: the
+# page-level "every" density is not checked on them.
+[[overrides]]
+files = ["docs/journeys/*/runs/**"]
+
+[overrides.rules]
+"core:ai-tells-structure.blanket-universal-density" = "off"
+
 [[plugins]]
 id = "terms"
 source = "./plugins/terms"

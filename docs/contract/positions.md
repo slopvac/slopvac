@@ -29,7 +29,7 @@ LSP mode. Four rules fix how it is read.
 
 1. **UTF-8 only.** A file that is not valid UTF-8 is an incomplete check (exit 2). The
    linter MUST NOT repair it with replacement characters. A repair changes byte lengths
-   and shifts every later offset.
+   and shifts all later offsets.
 2. **BOM on disk.** A leading `EF BB BF` is part of the bytes, so offsets count it. It is not
    part of any line. A column on line 1 starts at 1 on the first byte after the BOM, in
    every unit. Offset 0 and offset 3 both map to line 1, column 1. SARIF requires this
@@ -176,7 +176,7 @@ Three consequences follow:
   A tag or comment between two words, with no white space on either side, adds a `wrap`
   space that maps to no source bytes, as 2.x does.
 - **reStructuredText.** The core parses the document with docutils. docutils records the
-  source lines of every block and keeps the source text of every inline construct, and the
+  source lines of each block and keeps the source text of each inline construct, and the
   core places each node's words inside that node's own lines, never elsewhere in the file.
   Backslash escapes are `backslash`. Emphasis, strong, link and role markers are gaps. RST
   has no HTML entities. An inline literal is `masked`, and the whitespace between words is
@@ -290,11 +290,11 @@ An edit set belongs to one finding, or to one file for `--fix`. It applies atomi
 - An overlapping set is invalid. The linter rejects the whole set and applies none of it.
 - Replacement text is written verbatim. A fix MUST NOT rely on CRLF conversion, and it
   keeps the file's terminator style by writing the same bytes it replaced.
-- The BOM is outside every edit that starts at or after offset 3, so it survives.
+- The BOM is outside any edit that starts at or after offset 3, so it survives.
 
 ## Output formats
 
-Every format derives from the span and the original bytes. The vectors pin each row.
+All formats derive from the span and the original bytes. The vectors pin each row.
 
 | Format | Line | Column unit | End | Notes |
 | --- | --- | --- | --- | --- |
@@ -499,7 +499,7 @@ survives editors that normalize text. The sections are:
 
 - `positions`: offset to line and column in `utf8`, `utf16` and `utf32`.
 - `invalid_offsets`: offsets that MUST be rejected.
-- `spans`: start and end positions per unit, and the payload of every output format except LSP.
+- `spans`: start and end positions per unit, and the payload of all output formats except LSP.
 - `invalid_spans`: spans that MUST be rejected.
 - `edits` and `invalid_edits`: edit sets and their results.
 - `projections`: token lists and the span each projected range maps to. A case with `"unordered": true` holds table-cell tokens that are out of source order, and a token with `"bridge": true` in it may overlap the source of the text tokens.

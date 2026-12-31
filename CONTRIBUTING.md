@@ -32,7 +32,7 @@ cargo test --workspace --doc --locked
 
 Run one crate's tests with `cargo nextest run -p <crate>`. nextest does not run doctests, so `cargo test --doc` stays in the list. Pull requests run the `ci-pr` nextest profile, which leaves out the tests named `heavy_` or `nightly_` (`.config/nextest.toml`). The nightly run and the release build run the whole suite. Rust test conventions are in [`docs/testing-rust.md`](docs/testing-rust.md). Install the snapshot reviewer with `cargo binstall cargo-insta` (or `cargo install cargo-insta --locked`) before you change a snapshot.
 
-Requirements for every Rust change, and the checklist reviewers use, are in [`docs/engineering.md`](docs/engineering.md).
+Requirements for Rust changes, and the checklist reviewers use, are in [`docs/engineering.md`](docs/engineering.md).
 
 A new crate needs a `Cargo.lock` entry in `extra-files` in `release-please-config.json`, or the release PR does not bump its version. After you add or remove a crate, run `task sync-release-please` to rewrite those entries. The `task generated` check covers that script too.
 

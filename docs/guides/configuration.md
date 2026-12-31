@@ -6,7 +6,7 @@ label: Configure slopvac
 
 # Configure slopvac
 
-A `slopvac.toml` file sets how strict the lint is, which rules run, which files it reads and which words your project spells its own way. The sections follow the settings that most projects change, in the order you meet them. The contract in [config.md](../contract/config.md) states every rule of the merge order, and the schema describes every field.
+A `slopvac.toml` file sets how strict the lint is, which rules run, which files it reads and which words your project spells its own way. The sections follow the settings that most projects change, in the order you meet them. The contract in [config.md](../contract/config.md) states the full merge order, and the schema describes the fields.
 
 The example project below comes from a recorded run. When a pull request changes the docs site, CI replays the commands against the built binary and checks the exit codes, the profile of each document and the config sources.
 
@@ -28,7 +28,7 @@ Then lint the project. The report lists two documents. The `drafts/old.md` file 
 
 Run `slopvac init --skip-agents` in the project directory. It writes a `slopvac.toml` that holds `schema_version = 3` and every other setting as a commented line, next to a comment that explains it. With no `--skip-agents`, `init` also writes steering for an agent harness, which the [agent setup guide](agent-setup.md) describes.
 
-The new config leaves `profile` unset. While no layer sets it, each document takes the strictness tier of its own genre, so a tutorial and a security policy are not held to one bar. Set `profile` only when you want one tier for every file.
+The new config leaves `profile` unset. While no layer sets it, each document takes the strictness tier of its own genre, so a tutorial and a security policy are not held to one bar. Set `profile` only when you want a single tier, whatever the genre.
 
 Unknown keys are errors, and each error names the file, line and nearest valid key. Keys that start with `x-` are ignored, so you can keep your own notes in the file. The exception is a key inside `[rules]` or `[categories]`: those keys name rules and categories, so an `x-` key there is checked like any other name. An unknown category stops the run with exit 2.
 
@@ -40,13 +40,13 @@ Three consequences follow:
 
 - A parent config does not merge into a nested one. To inherit, list the parent in `extends` (see [Share settings](#share-settings)).
 - A file with no `slopvac.toml` on its path uses the core defaults.
-- `--config <file>` skips the walk and applies that one file to every file in the run.
+- `--config <file>` skips the walk and applies that one file to the whole run.
 
 To see which setting came from where, run `slopvac lint <file> --explain-config`. Each line ends with a source such as `[project slopvac.toml:3:1]`, `[extends ../slopvac.toml:4:1]`, `[front-matter docs/a.md:4:3]` or `[genre plugin:core/genres/consumer.yaml:4:1]`.
 
 The input path and the config root in the output are relative to the working directory, so run the command from the project directory. A path above the working directory shows with `..` while it stays in the same repository, that is, under the same nearest `.git`. A path in another repository prints as `<external>/<name>`, including one in a checkout nested below the working directory. When no repository holds the working directory, every path outside that directory prints this way. Config files, on the `config file:` lines and in the bracketed sources, are relative to the config root instead.
 
-Give the path as you would to `lint`, relative to the directory you run the command in, not to the config. A path that does not exist is an error. For a file or directory that an `exclude` pattern covers, the command prints one line, ``<path>: not checked, the `exclude` pattern `<pattern>` covers it``, then exits 0 with no settings. A directory also counts as covered when it has at least one walked file and `exclude` leaves out every one. When several patterns do so, the line names each of them: ``<path>: not checked, the `exclude` patterns `<pattern>`, `<pattern>` cover each file in it``.
+Give the path as you would to `lint`, relative to the directory you run the command in, not to the config. A path that does not exist is an error. For a file or directory that an `exclude` pattern covers, the command prints one line, ``<path>: not checked, the `exclude` pattern `<pattern>` covers it``, then exits 0 with no settings. A directory also counts as covered when it has at least one walked file and `exclude` leaves them all out. When several patterns do so, the line names each of them: ``<path>: not checked, the `exclude` patterns `<pattern>`, `<pattern>` cover each file in it``.
 
 ## Set the strictness
 
@@ -78,9 +78,9 @@ A file that you name on the command line and `exclude` covers is not checked, an
 
 ## Change settings for some paths
 
-An `[[overrides]]` block patches the settings of the files its `files` globs match. A `[[genres]]` block has `files` and `genre`: it assigns a genre to those files and patches their settings too. For example, `[[overrides]]` with `files = ["docs/**"]` and `profile = "relaxed"` relaxes every document under `docs`.
+An `[[overrides]]` block patches the settings of the files its `files` globs match. A `[[genres]]` block has `files` and `genre`: it assigns a genre to those files and patches their settings too. For example, `[[overrides]]` with `files = ["docs/**"]` and `profile = "relaxed"` relaxes the documents under `docs`.
 
-Every matching block applies in file order, and the last writer of a field wins. A later, more general glob beats an earlier, narrower one, because file order needs no ranking of globs. Two `[[overrides]]` blocks, or two `[[genres]]` blocks, in the same file with the same `files` globs are an error, whatever the order of the globs or the spaces around them. A `[[genres]]` block and an `[[overrides]]` block can share the same globs, and both apply. A block cannot set a project-wide table such as `exclude` or `plugins`.
+The matching blocks apply in file order, and the last writer of a field wins. A later, more general glob beats an earlier, narrower one, because file order needs no ranking of globs. Two `[[overrides]]` blocks, or two `[[genres]]` blocks, in the same file with the same `files` globs are an error, whatever the order of the globs or the spaces around them. A `[[genres]]` block and an `[[overrides]]` block can share the same globs, and both apply. A block cannot set a project-wide table such as `exclude` or `plugins`.
 
 The built-in genres are on the [genres page](../genres/index.md). Run `slopvac genre <file>` to see which genre slopvac picked for a file and why.
 
@@ -90,7 +90,7 @@ Words your project spells its own way go in `[terms]`. The example sets `allow =
 
 With no `terms.files` setting, slopvac reads `.slopvac/terms.toml` from the directory of the nearest config, when the file exists. A `terms.files` list replaces that default, and `files = []` reads no terms file. The `slopvac terms` command manages the file.
 
-A terms file can also hold `[[patterns]]`, for identifiers that are too regular to list one by one. Each entry has a PCRE2 `pattern` and an optional `description`. A match exempts its text from the lexical rules, as a listed term does. For example, an entry with `pattern = '\bACME-STD-\d+\b'` exempts every `ACME-STD-` number. Anchor each pattern to the identifier it declares, because a broad one hides real findings.
+A terms file can also hold `[[patterns]]`, for identifiers that are too regular to list one by one. Each entry has a PCRE2 `pattern` and an optional `description`. A match exempts its text from the lexical rules, as a listed term does. For example, an entry with `pattern = '\bACME-STD-\d+\b'` exempts the `ACME-STD-` numbers. Anchor each pattern to the identifier it declares, because a broad one hides real findings.
 
 Run `slopvac terms list --patterns` to list patterns in the project terms files. Lint also applies the patterns of plugins, which this command does not list. The limits on pattern count and matching work are in the [config contract](../contract/config.md) and in [plugins.md, section 6](../contract/plugins.md).
 
@@ -147,6 +147,6 @@ A command that needs a valid config rejects a 2.x config with `config-legacy-ver
 
 ## Next steps
 
-- The [configuration reference](../config/index.md) lists every field.
+- The [configuration reference](../config/index.md) lists the fields.
 - The [contract](../contract/config.md) states the merge rules and the discovery steps.
 - The [CI guide](ci.md) shows how to run the same config in a pipeline.

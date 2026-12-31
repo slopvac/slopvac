@@ -5,7 +5,7 @@ order: 40
 
 # Choose an output format
 
-`slopvac lint` writes one report per run, in the format you pick. This page helps you match a format to the person or tool that reads the report. The field-level contract of the report is [lint-report.md](../contract/lint-report.md), and every flag is in the [command-line reference](../reference/cli.md).
+`slopvac lint` writes one report per run, in the format you pick. This page helps you match a format to the person or tool that reads the report. The field-level contract of the report is [lint-report.md](../contract/lint-report.md), and the [command-line reference](../reference/cli.md) lists the flags.
 
 ## Pick a format
 
@@ -60,7 +60,7 @@ A reporter is never a default format, so it runs only when you select it. Slopva
 
 ## Severity in each format
 
-Every finding has one of three severities: `error`, `warning` or `suggestion`. Most formats have their own names for severity levels, so slopvac maps each severity to the nearest name of the format. The mapping is fixed, and the table lists it:
+A finding has one of three severities: `error`, `warning` or `suggestion`. Most formats have their own names for severity levels, so slopvac maps each severity to the nearest name of the format. The mapping is fixed, and the table lists it:
 
 | Format | error | warning | suggestion |
 | --- | --- | --- | --- |
@@ -71,13 +71,13 @@ Every finding has one of three severities: `error`, `warning` or `suggestion`. M
 | checkstyle | `error` | `warning` | `info` |
 | `github` | `error` | `warning` | `notice` |
 
-JUnit treats findings differently from the other formats. Every finding becomes a test case that passes, and only the document's `gate` case can fail. A dashboard therefore shows a failure when the gate of a document fails, not once for each finding. A run that could not read an input can show no failed test case, so keep the exit status of `slopvac lint` in the job and fail on 2.
+JUnit treats findings differently from the other formats. A finding becomes a test case that passes, and only the document's `gate` case can fail. A dashboard therefore shows a failure when the gate of a document fails, not once for each finding. A run that could not read an input can show no failed test case, so keep the exit status of `slopvac lint` in the job and fail on 2.
 
 ## What each format omits
 
-Some formats cannot hold every part of the report, so they leave a part out. Check this list before you rely on one of them:
+Some formats cannot hold the whole report, so they leave a part out. Check this list before you rely on one of them:
 
-- `rdjsonl`, `codeclimate` and `checkstyle` attach every entry to a file, so they leave out any notice that names no file. Use `json` or `sarif` when you need every notice.
+- `rdjsonl`, `codeclimate` and `checkstyle` attach each entry to a file, so they leave out any notice that names no file. Use `json` or `sarif` when you need the full set of notices.
 - `github` prints a notice only when its code is `extract-unsupported` and it names a file.
 - `sarif` and `rdjsonl` omit the column of a finding that has no span and no origin. A finding in a binary host file carries column 1 in RDJSONL as an anchor for the file, not as a source column, so do not read it as a position.
 - When the report holds a warning notice, SARIF sets `executionSuccessful` to `false`. The exit code does not change.
