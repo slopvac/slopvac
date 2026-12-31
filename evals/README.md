@@ -81,7 +81,7 @@ A twin goes through these steps. No step calls a model on its own:
 2. `python -m evals.twins generate --family anthropic --provider-cmd '<cmd>' --max-invocations <N>` sends the prompt and outline to a command that reads stdin and writes the document to stdout. `--limit` caps the slots one run writes.
 3. `python -m evals.twins record --model <name>` hashes the results into the manifest and marks the slots `generated`.
 
-`generate` writes a `.binding.json` sidecar next to each twin, with the outline hash and prompt version it came from. A later `generate` writes a twin again when its binding does not match the slot, and reserves that call like any other. `record` refuses to run when any cached twin has a binding that does not match, and writes nothing. `generate` unwraps an output that arrives inside one code fence, and a cached twin in that state counts as stale. `python -m evals.twins unwrap [--family <name>]` repairs cached fenced twins without a provider call.
+`generate` writes a `.binding.json` sidecar next to each twin, with the outline hash and prompt version it came from. A later `generate` writes a twin again when its binding does not match the slot, and reserves that call like any other. `record` refuses to run when any cached twin has a binding that does not match, and stops before any write. `generate` unwraps an output that arrives inside one code fence, and a cached twin in that state counts as stale. `python -m evals.twins unwrap [--family <name>]` repairs cached fenced twins without a provider call.
 
 The `.binding.json` sidecar is a harness-internal cache file, with no contract.
 
@@ -241,7 +241,7 @@ The manifest digest does not cover these fields, so a schema 2 file passes the s
 python -m evals run --engine ./target/release/slopvac --config evals/eval.toml --out rust.json
 ```
 
-The Python reference is retired, and `evals run --engine python` exits 2 and runs nothing. Its results are the recorded baselines under `evals/baselines/`; the 2.x oracle commit `f95e45165649e29dd876e60520425b60b53c73b4` runs it (tag alias `slopvac-2x-oracle-final`).
+The Python reference is retired, and `evals run --engine python` exits 2 before any engine run. Its results are the recorded baselines under `evals/baselines/`; the 2.x oracle commit `f95e45165649e29dd876e60520425b60b53c73b4` runs it (tag alias `slopvac-2x-oracle-final`).
 
 ### Results
 
@@ -308,7 +308,7 @@ The runner keeps `column` (and `end_column` when the engine reports one) in each
 
 A `remapped` row (2517) has one new id: the stored labels, revisions, disputes and judgments were rewritten to it without a new judgment. An `ambiguous` row (20 old ids) had two or more findings share one id, so the old verdicts cannot be assigned. Sixteen of them list the new ids of findings with different text (39 items). Four (9 items) hold the same text more than once on a line, and the legacy items carry no column, so their `new` list is empty. `id-map.jsonl` is static: the four old ids are in the map with empty `new` lists, so the map records none of their nine items. `label resample` on a report that has columns selects exactly those findings and records the mapping, and their archived labels stay in `archive/`. `python -m evals label resample results.json` re-samples exactly those findings.
 
-For each of the four old ids it takes the repeats of one text on the archived document, rule and line, whatever their origin and without the per-rule quota. It appends them to `items.jsonl` as new items with a `column`. It records each old id with its new ids in `resampled.jsonl`, rows `{"old": <old id>, "new": [<new ids>]}` sorted by old id. It exits 2 and writes nothing when the report lacks the document, a repeat has no column, or the report holds another number of repeats than the archive holds items. A rerun adds nothing. `--dry-run` prints the new item count and writes nothing. Judge the new items as usual; the archived labels are not reused.
+For each of the four old ids it takes the repeats of one text on the archived document, rule and line, whatever their origin and without the per-rule quota. It appends them to `items.jsonl` as new items with a `column`. It records each old id with its new ids in `resampled.jsonl`, rows `{"old": <old id>, "new": [<new ids>]}` sorted by old id. It exits 2 and writes nothing when the report lacks the document, a repeat has no column, or the report holds another number of repeats than the archive holds items. A rerun adds nothing. `--dry-run` prints the new item count and stops before any write. Judge the new items as usual; the archived labels are not reused.
 
 `resampled.jsonl` is evals data, kept in Python with the rest of this tool. It does not use the Rust message registry or a TypeSpec schema, which cover product output only. It has one line per old id, `{"old": <old id>, "new": [<new ids>]}`, and is append only: a rerun validates the recorded lines, writes nothing when they match, and exits 2 rather than remap a recorded old id.
 
@@ -357,7 +357,7 @@ A judge command reads the prompt on stdin and writes the answer on stdout. Ask t
 Judge provenance:
 
 - **Exact model id.** Pass `--model` exactly as the harness reports it, for example `amazon-bedrock/global.anthropic.claude-sonnet-5-5`. Each judgment records that string, and each automatic label in `labels.jsonl` carries a `models` object that maps family to id. No step shortens it.
-- **Dry count.** `label sample --dry-run` prints the new item count per rule and the total, writes nothing, and calls no model.
+- **Dry count.** `label sample --dry-run` prints the new item count per rule and the total, stops before any write, and calls no model.
 - **Family check.** The two-family rule only holds if each family is real. `--family` is a claim, and the model id is the evidence. `judge` and `merge` read the vendor out of the model id (for example `claude`, `gpt`, `gemini`, `llama`). They exit 2 when the id names a different vendor, more than one vendor, or none that the table knows. `merge` repeats the check on the recorded rows, so an edited judgment file cannot slip through.
 - **Resume keys.** A judgment counts as done only for the same item, option order, model and prompt version. A run with another model or prompt version asks every question again and appends to the same file.
 - **Old checkpoints.** Rows without a model or prompt version, or with another prompt version, are unusable. `merge` ignores them and prints how many. Nothing migrates them, because their model is unknown. Run `judge` again. When a family holds rows from more than one model, `merge` uses only the model of the newest row, and failed rows count when it picks that model. A replacement model that has only failed calls therefore leaves the family with no verdicts.
