@@ -27,9 +27,10 @@ def _git(repo: Path, *args: str) -> str:
     return out.stdout.strip()
 
 
-def _run(repo: Path, files: str, base: str) -> str:
+def _run(repo: Path, files: str, base: str, **queue: str) -> str:
     output = repo / "out"
-    env = {**os.environ, "CHANGED_FILES": files, "BASE_SHA": base, "GITHUB_OUTPUT": str(output)}
+    env = {**os.environ, "EVENT_NAME": "pull_request", "CHANGED_FILES": files, "BASE_SHA": base}
+    env |= {"GITHUB_OUTPUT": str(output), **queue}
     subprocess.run([sys.executable, str(SCRIPT)], cwd=repo, env=env, check=True, capture_output=True)
     return output.read_text().strip()
 
@@ -89,3 +90,26 @@ def test_a_deleted_docs_file_does_not_count(repo):
     (root / "docs/gone.md").unlink()
     _git(root, "commit", "-qam", "delete")
     assert _run(root, "[]", base) == "sdk=false"
+
+
+def _queue_run(root: Path, base: str, ref: str = "refs/heads/main") -> str:
+    """This entry's run, with BASE_SHA the entry ahead, as merge_group.base_sha gives it."""
+    return _run(root, "[]", base, EVENT_NAME="merge_group", QUEUE_BASE_REF=ref)
+
+
+def test_a_deletion_by_an_entry_ahead_in_the_queue_counts(repo):
+    root, base = repo
+    _git(root, "update-ref", "refs/remotes/origin/main", base)
+    _git(root, "rm", "-q", "packages/slopvac-plugin-ts/gone.ts")
+    _git(root, "commit", "-qm", "entry ahead")
+    ahead = _git(root, "rev-parse", "HEAD")
+    _git(root, "commit", "-q", "--allow-empty", "-m", "this entry")
+    assert _queue_run(root, ahead) == "sdk=true"
+
+
+@pytest.mark.parametrize("ref", ["", "refs/heads/gone", "refs/heads/main"])
+def test_a_queue_base_git_cannot_tell_runs_the_sdk_jobs(repo, ref):
+    root, base = repo
+    # main already holds HEAD, so a diff from their merge base would be empty.
+    _git(root, "update-ref", "refs/remotes/origin/main", base)
+    assert _queue_run(root, base, ref) == "sdk=true"

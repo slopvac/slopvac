@@ -17,6 +17,7 @@ import sys
 import tempfile
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 import pytest
 
@@ -51,7 +52,9 @@ def leg_names(raw: dict[str, str]) -> dict[str, list[str]]:
 def plan_outputs(event: str, files: list[str] | str) -> dict[str, list[str]]:
     """The leg names under each output the `plan` step writes, keys kept apart."""
     text = files if isinstance(files, str) else json.dumps(files)
-    return leg_names(run_plan({"EVENT_NAME": event, "CHANGED_FILES": text}))
+    # Routing by the listed files only: no diff base, so no deleted files.
+    with mock.patch.object(SURFACE, "deleted_base", return_value=""):
+        return leg_names(run_plan({"EVENT_NAME": event, "CHANGED_FILES": text}))
 
 
 def planned(event: str, files: list[str] | str) -> list[str]:
@@ -343,8 +346,13 @@ def git(repo: Path, *args: str) -> str:
 
 
 def plan_in(repo: Path, monkeypatch, event: str, base: str) -> list[str]:
+    """The legs of `event`: `base` is BASE_SHA on a pull request, origin/main in a merge group."""
     monkeypatch.setattr(SURFACE, "ROOT", repo)
-    raw = run_plan({"EVENT_NAME": event, "CHANGED_FILES": "[]", "BASE_SHA": base})
+    env = {"EVENT_NAME": event, "CHANGED_FILES": "[]", "BASE_SHA": base}
+    if event == "merge_group":
+        git(repo, "update-ref", "refs/remotes/origin/main", base)
+        env = {**env, "BASE_SHA": "", "QUEUE_BASE_REF": "refs/heads/main"}
+    raw = run_plan(env)
     return leg_names(raw)["os_legs"]
 
 
@@ -364,4 +372,23 @@ def test_a_deleted_surface_file_runs_its_leg_though_changed_files_omits_it(
     # slopvac-fs/src/acl.rs is macOS surface only, which runs in heavy.yml, not the queue.
     assert plan_in(tmp_path, monkeypatch, "merge_group", base) == []
     # A base git cannot read runs every leg the event allows.
-    assert plan_in(tmp_path, monkeypatch, "merge_group", "0" * 40) == QUEUE
+    assert plan_in(tmp_path, monkeypatch, "pull_request", "0" * 40) == LINUX
+
+
+def test_a_deletion_by_an_entry_ahead_in_the_queue_runs_its_legs(tmp_path, monkeypatch):
+    (tmp_path / "Cargo.lock").write_text("")
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-qm", "base")
+    git(tmp_path, "update-ref", "refs/remotes/origin/main", "HEAD")
+    git(tmp_path, "rm", "-q", "Cargo.lock")
+    git(tmp_path, "commit", "-qm", "entry ahead")
+    ahead = git(tmp_path, "rev-parse", "HEAD")
+    git(tmp_path, "commit", "-q", "--allow-empty", "-m", "this entry")
+    monkeypatch.setattr(SURFACE, "ROOT", tmp_path)
+    env = {"EVENT_NAME": "merge_group", "CHANGED_FILES": "[]", "BASE_SHA": ahead}
+    raw = run_plan({**env, "QUEUE_BASE_REF": "refs/heads/main"})
+    assert leg_names(raw)["os_legs"] == QUEUE
+    # A queue base git cannot tell runs every leg the queue allows.
+    raw = run_plan({**env, "QUEUE_BASE_REF": "refs/heads/gone"})
+    assert leg_names(raw)["os_legs"] == QUEUE

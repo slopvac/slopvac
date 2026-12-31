@@ -9,8 +9,9 @@ file is the one copy of the list that CI reads.
 Subcommands:
 
   plan        For test.yml's `changes` job. Reads EVENT_NAME, CHANGED_FILES (the JSON
-              array of ci-workflows' actions/changed-files) and BASE_SHA, whose diff to HEAD
-              adds the deleted paths that list leaves out, and writes `os_legs`, the matrix
+              array of ci-workflows' actions/changed-files) and the diff base of
+              deleted_base.py, whose diff to HEAD adds the deleted paths that list leaves out.
+              It writes `os_legs`, the matrix
               rows of the `rust-os` job, to GITHUB_OUTPUT. A pull request runs the Linux legs
               whose surface it touches, except linux-arm64-musl. A merge group runs every
               Linux leg whose surface it touches. macOS never runs in either: its clippy runs
@@ -42,6 +43,9 @@ import sys
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from deleted_base import deleted_base
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -424,9 +428,9 @@ def deleted_files(base: str) -> list[str] | None:
 
 def plan(environ: Mapping[str, str]) -> int:
     files = changed_files(environ)
-    base = environ.get("BASE_SHA", "")
-    if files is not None and base:
-        deleted = deleted_files(base)
+    base = deleted_base(environ, ROOT)
+    if files is not None and base != "":
+        deleted = None if base is None else deleted_files(base)
         files = None if deleted is None else [*files, *deleted]
     legs = legs_for(environ.get("EVENT_NAME", ""), files)
     rows = json.dumps([matrix_row(leg) for leg in legs], separators=(",", ":"))

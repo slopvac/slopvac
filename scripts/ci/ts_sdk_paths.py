@@ -1,7 +1,8 @@
 """Decide whether a change touches the TypeScript SDK, for the ts-sdk.yml ``changes`` job.
 
 Reads the JSON array that ``sjors-agentic/ci-workflows/actions/changed-files`` lists in
-``CHANGED_FILES`` and adds the files deleted since ``BASE_SHA`` (that action lists none).
+``CHANGED_FILES`` and adds the files deleted since the diff base (that action lists none;
+scripts/ci/deleted_base.py picks the base).
 Writes ``sdk=true`` or ``sdk=false`` to ``$GITHUB_OUTPUT`` and stdout. A list that is missing,
 not a JSON array of strings, or a deleted-file lookup that fails answers ``true``: an unreadable
 diff runs the SDK jobs rather than skip them.
@@ -15,6 +16,10 @@ import json
 import os
 import subprocess
 import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from deleted_base import deleted_base
 
 # A path is in the SDK when it is a root file, equals an entry of EXACT or lies under a
 # prefix of PREFIXES. Keep this in step with the paths of the `push` trigger in ts-sdk.yml.
@@ -47,7 +52,7 @@ def parse_files(raw: str) -> list[str] | None:
     return files
 
 
-def deleted_files(base_sha: str) -> list[str] | None:
+def deleted_files(base_sha: str | None) -> list[str] | None:
     """Files deleted between ``base_sha`` and HEAD, or None when git cannot tell."""
     if not base_sha:
         return None
@@ -72,7 +77,7 @@ def classify(raw: str, deleted: list[str] | None) -> bool:
 
 def main() -> int:
     raw = os.environ.get("CHANGED_FILES", "")
-    sdk = classify(raw, deleted_files(os.environ.get("BASE_SHA", "")))
+    sdk = classify(raw, deleted_files(deleted_base(os.environ, Path.cwd())))
     line = f"sdk={'true' if sdk else 'false'}"
     print(line)
     output = os.environ.get("GITHUB_OUTPUT")

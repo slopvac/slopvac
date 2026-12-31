@@ -27,8 +27,8 @@ name: TypeScript SDK
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
-  # The merge queue builds each entry on gh-readonly-queue/main/pr-N-<sha>; the diff base is
-  # github.event.merge_group.base_sha, which the `changes` job passes to git for deleted files.
+  # The merge queue builds each entry on gh-readonly-queue/main/pr-N-<sha>; the `changes` job
+  # diffs it from the merge base of the entry and main (scripts/ci/deleted_base.py).
   merge_group:
     types: [checks_requested]
   push:
@@ -83,9 +83,12 @@ jobs:
         id: filter
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         env:
+          EVENT_NAME: ${{ github.event_name }}
           CHANGED_FILES: ${{ steps.changed.outputs.files }}
-          # The deleted files come from git: changed-files lists none.
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          # The deleted files come from git: changed-files lists none
+          # (scripts/ci/deleted_base.py).
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          QUEUE_BASE_REF: ${{ github.event.merge_group.base_ref }}
         run: python3 scripts/ci/ts_sdk_paths.py
 
   # The one check to require: it reports on every pull request and queue entry, whether or not

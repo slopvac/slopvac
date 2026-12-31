@@ -283,8 +283,10 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           CHANGED_FILES: ${{ steps.changed.outputs.files }}
-          # The deleted files come from git: changed-files lists none.
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          # The deleted files come from git: changed-files lists none
+          # (scripts/ci/deleted_base.py).
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          QUEUE_BASE_REF: ${{ github.event.merge_group.base_ref }}
         run: python3 scripts/ci/os_surface.py plan
 
       # The root package's release tag in the manifest of the entry and of the commit the entry
