@@ -208,9 +208,8 @@ fn engine_with(settings: Settings) -> Engine {
     .unwrap()
 }
 
-/// The rule ships as a suggestion. The genre of each document moves it: a warning in
-/// reference docs (profile strict), a suggestion in consumer docs (normal), off in informal
-/// text (relaxed).
+/// The rule ships as a warning: reference docs (profile strict) and consumer docs (normal)
+/// keep it, and informal text (relaxed) lowers it to a suggestion.
 #[test]
 fn the_level_follows_the_document_genre() {
     let mut settings = common::settings();
@@ -224,8 +223,8 @@ fn the_level_follows_the_document_genre() {
         got,
         [
             ("reference", vec![Severity::Warning]),
-            ("consumer", vec![Severity::Suggestion]),
-            ("informal", vec![]),
+            ("consumer", vec![Severity::Warning]),
+            ("informal", vec![Severity::Suggestion]),
         ]
     );
 }

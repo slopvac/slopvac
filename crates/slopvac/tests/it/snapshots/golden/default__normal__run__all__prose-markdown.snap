@@ -16,7 +16,7 @@ expression: "run_record(code, &summary)"
         "errors": 21,
         "findings": 134,
         "per_100_words": 0.865,
-        "warnings": 111
+        "warnings": 113
       }
     },
     "categories": [
@@ -80,8 +80,8 @@ expression: "run_record(code, &summary)"
         "findings": 72,
         "per_100_words": 0.465,
         "score": 98.5,
-        "suggestions": 2,
-        "warnings": 59
+        "suggestions": 0,
+        "warnings": 61
       },
       {
         "category": "diagram",
@@ -284,9 +284,9 @@ expression: "run_record(code, &summary)"
       "per_100_words": 2.142,
       "warnings": 212
     },
-    "score": 81.9,
-    "suggestions": 2,
-    "warnings": 331,
+    "score": 81.8,
+    "suggestions": 0,
+    "warnings": 333,
     "words": 15500
   }
 }

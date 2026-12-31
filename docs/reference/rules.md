@@ -733,7 +733,7 @@ State what a component does, not what it never does
 State what a component does, not that it does nothing
 
 - **Kind.** pattern (a regular expression)
-- **Ships as.** suggestion
+- **Ships as.** warning
 - **Scope.** prose
 - **Contexts.** skip `expectation`
 - **What.** Flags a side-effect verb with `nothing` as its object, such as `writes nothing` or `installs nothing`, where the sentence could state what the component does.

@@ -14,7 +14,7 @@ expression: document
       "errors": 0,
       "findings": 5,
       "per_100_words": 0.142,
-      "warnings": 4
+      "warnings": 5
     }
   },
   "categories": [
@@ -95,12 +95,12 @@ expression: document
       "category": "ai-tells-structure",
       "errors": 0,
       "findings": 5,
-      "gating_per_100_words": 0.057,
+      "gating_per_100_words": 0.071,
       "over_budget": false,
       "per_100_words": 0.142,
-      "score": 99.4,
-      "suggestions": 1,
-      "warnings": 4
+      "score": 99.3,
+      "suggestions": 0,
+      "warnings": 5
     },
     {
       "budget": null,
@@ -399,7 +399,7 @@ expression: document
       "matched_text": "changes nothing",
       "message": "nothing guarantee: changes nothing -- state what the component does, or name the hook, test, gate or permission that stops it.",
       "rule_id": "core:ai-tells-structure.negative-guarantee-nothing",
-      "severity": "suggestion",
+      "severity": "warning",
       "span": {
         "end": 8887,
         "start": 8872
@@ -534,11 +534,11 @@ expression: document
     "per_100_words": 0.142,
     "warnings": 2
   },
-  "score": 96.5,
+  "score": 96.3,
   "sentences": 351,
-  "suggestions": 1,
+  "suggestions": 0,
   "total_findings": 10,
   "unchecked": [],
-  "warnings": 6,
+  "warnings": 7,
   "words": 3514
 }

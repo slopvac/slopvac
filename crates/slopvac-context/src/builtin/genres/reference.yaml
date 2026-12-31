@@ -10,4 +10,3 @@ detect:
     - { kind: heading, pattern: '\b(?:runbook|procedure|safety)\b', weight: 2 }
 rules:
   docs-discipline.history-internal-reference: warning
-  ai-tells-structure.negative-guarantee-nothing: warning
