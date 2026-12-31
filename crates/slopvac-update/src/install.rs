@@ -41,7 +41,9 @@ pub enum WheelTool {
 /// How this binary was installed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InstallMethod {
-    /// The cargo-dist shell or PowerShell installer. `self update` works.
+    /// A cargo-dist installer receipt claims the binary. slopvac 3.x ships no such installer:
+    /// for every shipped channel, `self update` prints the upgrade command and exits 2. Only
+    /// this variant still runs the download pipeline.
     Installer,
     /// The maturin binary wheel.
     Wheel(WheelTool),

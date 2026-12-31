@@ -265,7 +265,6 @@ fn the_latest_release_help_gives_the_upgrade_advice_the_binary_gives(#[case] key
     use slopvac_update::install::{InstallMethod, RELEASES_URL, WheelTool};
 
     let methods = [
-        InstallMethod::Installer,
         InstallMethod::Wheel(WheelTool::Uv),
         InstallMethod::Wheel(WheelTool::Uvx),
         InstallMethod::Wheel(WheelTool::UvPip),
@@ -277,6 +276,14 @@ fn the_latest_release_help_gives_the_upgrade_advice_the_binary_gives(#[case] key
     ];
     let help = field_help(key, "latest");
     assert!(!help.is_empty(), "{key}: no help on `latest`");
+    // No channel ships the shell installer, so the form gives it no upgrade entry of its own.
+    let installer = InstallMethod::Installer
+        .upgrade_command()
+        .expect("the installer has an upgrade command");
+    assert!(
+        !help.contains(&format!(": `{installer}`")),
+        "{key}: the help on `latest` has an installer upgrade entry: {help}"
+    );
     for method in methods {
         let advice = method.upgrade_command().unwrap_or(RELEASES_URL);
         assert!(

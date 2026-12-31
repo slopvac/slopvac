@@ -2500,7 +2500,7 @@
       "kind": "error",
       "retired": false,
       "source": "UpdateMessage",
-      "summary": "`self update` ran on an install that the slopvac installer does not manage."
+      "summary": "`self update` ran on an install that does not update itself."
     },
     {
       "catalog": "lint settings",
