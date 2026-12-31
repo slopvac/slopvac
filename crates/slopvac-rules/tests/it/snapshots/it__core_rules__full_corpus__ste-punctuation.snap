@@ -595,3 +595,5 @@ expression: out
 6152	core:ste-punctuation.semicolon-used	3091..3092	";"
 6152	core:ste-punctuation.semicolon-used	3696..3697	";"
 6152	core:ste-punctuation.hyphen-group-too-long	5629..5661	"config-rule-threshold-not-metric"
+6161	core:ste-punctuation.semicolon-used	810..811	";"
+6162	core:ste-punctuation.semicolon-used	1267..1268	";"

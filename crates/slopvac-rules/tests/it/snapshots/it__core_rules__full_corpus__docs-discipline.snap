@@ -260,3 +260,7 @@ expression: out
 5972	core:docs-discipline.prerelease-reference	7123..7134	"3.0.0-rc.12"
 6004	core:docs-discipline.no-longer-change	57..72	"no longer opens"
 6079	core:docs-discipline.prerelease-reference	647..665	"Release candidates"
+6158	core:docs-discipline.internal-refs	91..94	"adr"
+6158	core:docs-discipline.internal-refs	99..103	"adrs"
+6158	core:docs-discipline.internal-refs	626..629	"ADR"
+6158	core:docs-discipline.history-internal-reference	626..634	"ADR-0003"

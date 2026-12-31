@@ -1704,3 +1704,5 @@ expression: out
 6152	core:ste-verbs.passive-voice	11737..11748	"is named by"
 6153	core:ste-verbs.passive-voice	189..198	"is linted"
 6153	core:ste-verbs.passive-voice	1435..1442	"be read"
+6160	core:ste-verbs.passive-voice	6..17	"is recorded"
+6161	core:ste-verbs.passive-voice	1481..1496	"is then refused"
