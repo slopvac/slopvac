@@ -124,7 +124,7 @@ echo "the preview is the write"
 
 - **Expect:** `preview exit=0` prints. The sorted diff headers are `+++ b/AGENTS.md`, `+++ b/docs/a.md`, `+++ b/slopvac.toml`, `--- a/.slopvac.toml`, `--- a/AGENTS.md` and `--- a/docs/a.md`: the preview renames the config to `slopvac.toml` and changes the steering file and the directive. Then `nothing written` and `no backup directory` print. `twin write exit=0` prints, then `the preview is the write`: the copy that took the preview as a patch holds the same files and bytes as the copy that `migrate --write` changed.
 - **Expect (negative):** the preview changes no file by path or content and creates no `.slopvac` directory. A preview whose hunk text differs from what the write stores fails the last comparison, whatever its headers say.
-- **Trace:** `docs/migrate-2-to-3.md` (2. Preview: it prints a diff and the finding count of each rule that changed, exits 0 and writes nothing).
+- **Trace:** `docs/migrate-2-to-3.md` (2. Preview: it prints a diff and the finding count of each rule that changed, exits 0 with every file unchanged).
 
 ### S3 -- Resolve the blockers {#S3}
 
