@@ -4,6 +4,9 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["github>sjors-agentic/ci-workflows//renovate/default"],
   "platformAutomerge": true,
+  // Release freeze for slopvac 3.0.0: the preset automerges these two on their own settings.
+  "lockFileMaintenance": { "automerge": false },
+  "vulnerabilityAlerts": { "automerge": false },
   "customManagers": [
     {
       "customType": "regex",
@@ -36,6 +39,11 @@
       "matchManagers": ["cargo"],
       "matchUpdateTypes": ["lockFileMaintenance"],
       "branchTopic": "lock-file-maintenance-cargo",
+      "automerge": false
+    },
+    {
+      "description": "Release freeze for slopvac 3.0.0: no automerge until 3.0.0 final ships (slopvac-8l4.23.177.163). Revert after the release (slopvac-8l4.23.177.164).",
+      "matchPackageNames": ["*"],
       "automerge": false
     }
   ]
