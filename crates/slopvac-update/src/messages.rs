@@ -14,9 +14,9 @@ use slopvac_messages::{Catalog, Entry};
 /// it with its own command name.
 #[derive(Debug, Clone, PartialEq, Eq, Catalog)]
 pub enum UpdateMessage {
-    /// `self update` ran on an install that the slopvac installer does not manage.
+    /// `self update` ran on an install that does not update itself.
     #[code("self-update-unmanaged")]
-    #[message("this install ({method}) is not managed by the slopvac installer; {advice}")]
+    #[message("this install ({method}) does not update itself; {advice}")]
     SelfUpdateUnmanaged {
         /// The install method id.
         method: String,
@@ -229,7 +229,7 @@ pub(crate) enum UpdatePhrase {
     SelfAbout,
     /// Command help for `self update`.
     #[code("self-update-about")]
-    #[text("Update slopvac to the latest release.")]
+    #[text("Update slopvac, or print how to upgrade this install.")]
     SelfUpdateAbout,
     /// Long command help for `self update`.
     #[code("self-update-long-about")]

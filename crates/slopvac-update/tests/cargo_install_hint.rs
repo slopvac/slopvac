@@ -46,9 +46,7 @@ fn self_update_on_a_cargo_install_points_at_the_releases_page() {
     assert_eq!(err.code, "self-update-unmanaged");
     assert_eq!(
         err.message,
-        format!(
-            "this install (cargo) is not managed by the slopvac installer; download a release from {RELEASES}"
-        )
+        format!("this install (cargo) does not update itself; download a release from {RELEASES}")
     );
     assert_eq!(std::fs::read(&exe).unwrap(), b"old binary");
 }

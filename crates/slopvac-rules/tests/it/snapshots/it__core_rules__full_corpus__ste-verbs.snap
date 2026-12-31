@@ -1344,3 +1344,6 @@ expression: out
 5972	core:ste-verbs.passive-voice	6792..6802	"is refused"
 5972	core:ste-verbs.passive-voice	6940..6948	"be taken"
 5972	core:ste-verbs.passive-voice	6976..6986	"is written"
+5977	core:ste-verbs.passive-voice	364..373	"is listed"
+5998	core:ste-verbs.passive-voice	256..268	"are compared"
+6001	core:ste-verbs.complex-tense	233..243	"has passed"

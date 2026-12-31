@@ -15,8 +15,7 @@ pub const INTRO: &str = "An AI agent filing a report MUST disclose itself: tick 
 
 /// The install methods the upgrade help names, in order, with the form's label and an optional
 /// reason. The updater supplies each command, so the help follows it.
-const UPGRADE_METHODS: [(&str, InstallMethod, &str); 7] = [
-    ("Installer install", InstallMethod::Installer, ""),
+const UPGRADE_METHODS: [(&str, InstallMethod, &str); 6] = [
     ("uv tool", InstallMethod::Wheel(WheelTool::Uv), ""),
     (
         "uvx",
@@ -33,7 +32,9 @@ const UPGRADE_METHODS: [(&str, InstallMethod, &str); 7] = [
 static LATEST_HELP: LazyLock<String> = LazyLock::new(latest_help);
 
 fn latest_help() -> String {
-    let mut text = String::from("Upgrade to the latest release and rerun your command.");
+    let mut text = String::from(
+        "Upgrade to the latest release and rerun your command. On an install that the built-in updater does not manage, `slopvac self update` prints how to upgrade and exits 2.",
+    );
     for (label, method, reason) in UPGRADE_METHODS {
         text.push(' ');
         text.push_str(label);
