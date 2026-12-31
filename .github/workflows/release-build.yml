@@ -141,6 +141,8 @@ jobs:
   # The archives: one native runner per target, so cargo-dist needs no cross-compile wrapper.
   # The SBOM is a global artifact in cargo-dist and is left out. A stable version builds them
   # too, so the verdict has no exception; publish-pypi.yml signs them for a candidate only.
+  # Each target builds on the runner image of dist's own local build job, so the archives keep
+  # its glibc floor (Ubuntu 22.04, glibc 2.35): a stable release ships these bytes in its place.
   archives:
     name: Archive (${{ matrix.target }})
     needs: version
@@ -154,11 +156,11 @@ jobs:
         include:
           - os: macos-15
             target: aarch64-apple-darwin
-          - os: ubuntu-24.04
+          - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
-          - os: ubuntu-24.04-arm
+          - os: ubuntu-22.04-arm
             target: aarch64-unknown-linux-gnu
-          - os: ubuntu-24.04
+          - os: ubuntu-22.04
             target: x86_64-unknown-linux-musl
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
