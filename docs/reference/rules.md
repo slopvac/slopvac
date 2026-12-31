@@ -971,8 +971,8 @@ Keep "no longer" change claims out of a doc body
 - **Kind.** pattern (a regular expression)
 - **Ships as.** error
 - **Scope.** prose
-- **What.** Flags `no longer` before a change verb, and before a verb that follows `which` or `that` and at most three words. In that clause form, a be-verb before the phrase, `that` after a check such as `verify`, and an adjective after the phrase stay silent.
-- **Why.** `No longer` before a change verb, or before a verb in a short `which` or `that` clause, describes the old behavior, and the reader came for the current one.
+- **What.** Flags `no longer` before a change verb, and before a verb that follows `which` or `that` and at most three words. In that clause form, a heuristic for runtime state skips a be-verb before the phrase, `that` after a check such as `verify`, and a listed state or adjective ending after the phrase.
+- **Why.** `No longer` before a change verb, or before a verb in a short `which` or `that` clause, describes the old behavior, and the reader came for the current one. The clause form tells runtime state apart by heuristic, so it can report a state or miss a change.
 - **Fix.** State the current behavior. A changelog or release note carries the delta.
 - **Suppressible with.** `quotation`, `versioned-change-note`. Any other reason is reported, not honoured.
 - **Examples.** <https://slopvac.dev/v3/rules/docs-discipline/no-longer-change/>

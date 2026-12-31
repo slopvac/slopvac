@@ -67,6 +67,9 @@ Verify that the server no longer answers on the port.
 <!-- silent: an adjective from the list of states -->
 Skip records that the parser marks no longer valid.
 
+<!-- silent: a runtime adjective, `public` -->
+Skip records that the registry marks no longer public.
+
 <!-- silent: an adjective that ends in -able -->
 Hide the mirrors that the probe reports no longer reachable.
 

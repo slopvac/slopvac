@@ -421,13 +421,14 @@ fn the_one_instruction_fix_recommends_only_a_form_the_rule_does_not_flag() {
 /// The cases of `no-longer-change.md` that a pull request runs: the clause branch's three- and
 /// four-word limit, a noun that names a check before `which`, and the runtime-state and
 /// adjective negatives. The nightly sweep runs every case.
-const NO_LONGER_CHANGE_PR_CASES: [&str; 7] = [
+const NO_LONGER_CHANGE_PR_CASES: [&str; 8] = [
     "a relative clause with a verb outside the change-verb list (owner 2026-12-31)",
     "a subject of three words",
     "four words between the pronoun and the phrase",
     "a noun that names a check before `which`",
     "runtime state, a process",
     "an adjective from the list of states",
+    "a runtime adjective, `public`",
     "an adjective that ends in -able",
 ];
 
@@ -438,16 +439,14 @@ fn the_no_longer_change_clause_boundary_cases_hold() {
         .join("tests/fixtures/contexts")
         .join(file);
     let fixture = parse(file, &std::fs::read_to_string(path).unwrap());
-    let cases: Vec<&Case> = fixture
-        .cases
+    let cases: Vec<&Case> = NO_LONGER_CHANGE_PR_CASES
         .iter()
-        .filter(|c| NO_LONGER_CHANGE_PR_CASES.contains(&c.name.as_str()))
+        .map(|name| {
+            let named: Vec<&Case> = fixture.cases.iter().filter(|c| c.name == *name).collect();
+            assert_eq!(named.len(), 1, "{file}: cases named {name:?}");
+            named[0]
+        })
         .collect();
-    assert_eq!(
-        cases.len(),
-        NO_LONGER_CHANGE_PR_CASES.len(),
-        "{file} lacks a case of {NO_LONGER_CHANGE_PR_CASES:?}"
-    );
     let engine = one_core_rule_engine("docs-discipline", "no-longer-change");
     let failures: Vec<String> = cases
         .iter()
