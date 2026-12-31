@@ -1,0 +1,29 @@
+version = 1
+revision = 5
+requires-python = ">=3.9"
+
+[options]
+exclude-newer = "2026-12-30T22:03:03.30019Z"
+
+[[package]]
+name = "mise-pypi-tool-environment"
+version = "0.0.0"
+source = { virtual = "." }
+dependencies = [
+    { name = "slopvac" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "slopvac", specifier = "==3.0.0rc9" }]
+
+[[package]]
+name = "slopvac"
+version = "3.0.0rc9"
+source = { registry = "https://pypi.org/simple/" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/04/51/b1cd447277119ce409a07c92fb55e9f6f892f478fa537254aafe20d4583b/slopvac-3.0.0rc9-py3-none-macosx_10_12_x86_64.whl", hash = "sha256:75ece7ddd000166d6b8eda8bdd523fd2ce4e59f4ae658108d2d7b0d29937f4ce", size = 12066821, upload-time = "2026-12-21T16:23:03.635Z" },
+    { url = "https://files.pythonhosted.org/packages/a2/13/57004a813b3fc8a7d696e522f28a4a2ed7a584ea05d54362f40a07f75e0a/slopvac-3.0.0rc9-py3-none-macosx_11_0_arm64.whl", hash = "sha256:2baf497a78bb58921e938b9c382cc96c458e47c04ad8551f97135ff2da5cd23a", size = 11529904, upload-time = "2026-12-21T16:23:06.505Z" },
+    { url = "https://files.pythonhosted.org/packages/ed/e0/95f8fe2fa932bbd38f7696405b014f797218c9fc89265ffe706f182c3451/slopvac-3.0.0rc9-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:f6f675c76241042b3d0aae4575b2cd0daad9455f3e41ba06bfb9bbebd4e01ae8", size = 11649513, upload-time = "2026-12-21T16:23:09.511Z" },
+    { url = "https://files.pythonhosted.org/packages/d1/4f/1982974b05a479eede92dec7faf17d69bd3eae3524c0e3a21f65d4e4eed7/slopvac-3.0.0rc9-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:a141c72dad5ae636924b1aa97a10c741c829868aec7a5c4b53f8179d334d0c72", size = 12287792, upload-time = "2026-12-21T16:23:12.504Z" },
+    { url = "https://files.pythonhosted.org/packages/0d/44/38a47018a99377425e16c07aebb6c541981ee2fdf64312d921f542e15cc9/slopvac-3.0.0rc9-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:7d706584b7dfac91a238659a251a769225fa64afc2a7edf3c0f0cb5633d40d1a", size = 12454873, upload-time = "2026-12-21T16:23:15.527Z" },
+]
