@@ -2,7 +2,9 @@
 
 The file is `dist generate` output and CI keeps it equal to that (`dist generate --check`).
 These tests run its job conditions with the simulator of tests/workflow_expr.py: what a dry
-run builds, and that a failed test or signature leaves no tag and no release. The `tag` job of
+run runs, and that a failed fetch of the verified build or a failed signature leaves no tag and no
+release. The run builds and tests no archive: release-verified.yml hands it the archives that the
+release PR's merge-queue entry built and tested for this commit. The `tag` job of
 release-sign.yml creates the tag after the signatures and the tap pull request, and `announce`
 creates the release on it, so "no release" means `announce` does not run.
 """
@@ -16,8 +18,8 @@ from tests.workflow_expr import run_jobs
 from tests.workflow_files import load
 
 JOBS: dict[str, Any] = load("release.yml")["jobs"]
-TESTS = "custom-release-tests"
-BUILDS = {"build-local-artifacts", "build-global-artifacts"}
+VERIFIED = "custom-release-verified"
+BUILDS = {"build-global-artifacts"}
 PUBLISHES = {"host", "custom-release-sign", "announce", "custom-release-after"}
 
 
@@ -30,7 +32,9 @@ def plan(tag: str, *, prerelease: bool = False) -> dict[str, dict[str, object]]:
         "ci": {
             "github": {
                 "pr_run_mode": "skip",
-                "artifacts_matrix": {"include": [{"targets": ["x86_64-unknown-linux-gnu"]}]},
+                "artifacts_matrix": {
+                    "include": [{"targets": ["x86_64-unknown-linux-gnu"]}]
+                },
             }
         },
     }
@@ -42,19 +46,27 @@ def ran(tag: str, fail: frozenset[str] = frozenset(), **kwargs: bool) -> set[str
     return run_jobs(JOBS, {"inputs.tag": tag}, plan(tag, **kwargs), fail=fail)
 
 
-def test_a_dry_run_tests_and_builds_everything_and_publishes_nothing():
+def test_a_dry_run_fetches_the_verified_build_and_publishes_nothing():
     jobs = ran("dry-run")
-    assert {"plan", TESTS, *BUILDS} <= jobs
+    assert {"plan", VERIFIED, *BUILDS} <= jobs
     assert PUBLISHES.isdisjoint(jobs)
 
 
 def test_a_stable_tag_runs_every_phase_with_the_tag_last():
     jobs = ran("v3.0.0")
-    assert {"plan", TESTS, *BUILDS, *PUBLISHES} <= jobs
+    assert {"plan", VERIFIED, *BUILDS, *PUBLISHES} <= jobs
 
 
-def test_a_failed_test_creates_no_tag_and_no_release():
-    jobs = ran("v3.0.0", fail=frozenset({TESTS}))
+def test_the_dist_run_builds_no_archive_of_its_own():
+    """Build and test once: dist's local build job is off, and the global build (the formula and
+    sha256.sum) waits for the hand-over of the merge queue's archives."""
+    assert "build-local-artifacts" not in JOBS
+    assert VERIFIED in JOBS["build-global-artifacts"]["needs"]
+    assert "build-global-artifacts" not in ran("v3.0.0", fail=frozenset({VERIFIED}))
+
+
+def test_a_failed_fetch_of_the_verified_build_creates_no_tag_and_no_release():
+    jobs = ran("v3.0.0", fail=frozenset({VERIFIED}))
     assert PUBLISHES.isdisjoint(jobs)
 
 
@@ -74,25 +86,28 @@ def test_dist_runs_the_sign_job_for_a_prerelease_too():
 
 
 def test_a_plan_job_would_not_stop_the_release():
-    """Why the tests are a local-artifacts job: dist's `host` and `announce` ignore plan jobs.
+    """Why the fetch is a local-artifacts job: dist's `host` and `announce` ignore plan jobs.
 
-    With the tests as a plan job, a failed test skips the builds, `host` still runs, the sign
-    job is skipped, and `announce` accepts the skip and runs.
+    With the fetch as a plan job, a failed fetch skips the global build, `host` still runs, the
+    sign job is skipped, and `announce` accepts the skip and runs.
     """
     jobs: dict[str, dict[str, Any]] = {
-        name: {**job, "needs": [n for n in job.get("needs", []) if n != TESTS]}
+        name: {**job, "needs": [n for n in job.get("needs", []) if n != VERIFIED]}
         for name, job in JOBS.items()
-        if name != TESTS
+        if name != VERIFIED
     }
-    jobs["custom-plan-tests"] = {"needs": ["plan"]}
-    local = jobs["build-local-artifacts"]
-    local["needs"] = [*local["needs"], "custom-plan-tests"]
+    jobs["custom-plan-verified"] = {"needs": ["plan"]}
+    build = jobs["build-global-artifacts"]
+    build["needs"] = [*build["needs"], "custom-plan-verified"]
     jobs["host"]["if"] = jobs["host"]["if"].replace(
-        f" && (needs.{TESTS}.result == 'skipped' || needs.{TESTS}.result == 'success')", ""
+        f" && (needs.{VERIFIED}.result == 'skipped' || needs.{VERIFIED}.result == 'success')",
+        "",
     )
-    assert TESTS not in jobs["host"]["if"]
+    assert VERIFIED not in jobs["host"]["if"]
     tag = "v3.0.0"
-    after = run_jobs(jobs, {"inputs.tag": tag}, plan(tag), fail=frozenset({"custom-plan-tests"}))
+    after = run_jobs(
+        jobs, {"inputs.tag": tag}, plan(tag), fail=frozenset({"custom-plan-verified"})
+    )
     assert "announce" in after
 
 
@@ -123,3 +138,21 @@ def test_the_app_made_stable_tag_starts_no_publish_pypi_run():
     """An App token's tag push starts workflows. release-after.yml dispatches the one stable
     PyPI run after announce, so publish-pypi.yml must not also start on the push of vX.Y.Z."""
     assert load("publish-pypi.yml")["on"]["push"]["tags"] == ["rc/v*"]
+
+
+VERIFIED_JOBS: dict[str, Any] = load("release-verified.yml")["jobs"]
+
+
+def test_the_hand_over_waits_for_the_verified_fetch():
+    """No fetched build, no archives for dist: the hand-over job needs the fetch to succeed."""
+    assert {"verified", "archives"} <= run_jobs(VERIFIED_JOBS, {}, {})
+    assert "archives" not in run_jobs(VERIFIED_JOBS, {}, {}, fail=frozenset({"verified"}))
+
+
+def test_the_verified_build_is_the_merge_queue_release_build_of_this_commit():
+    """The fetch reads test.yml's merge_group run for the commit the dist run releases."""
+    fetch = VERIFIED_JOBS["verified"]
+    assert fetch["uses"].startswith(
+        "sjors-agentic/ci-workflows/.github/workflows/release-verified-run.yml@"
+    )
+    assert fetch["with"] == {"workflow": "test.yml", "name": "release-dist"}

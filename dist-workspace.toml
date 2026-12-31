@@ -26,17 +26,21 @@ pr-run-mode = "skip"
 precise-builds = true
 # A stable release starts from release-please.yml's `stable-release` job, which dispatches this
 # workflow with the tag vX.Y.Z once the release PR has merged. The dispatch form's default tag,
-# `dry-run`, runs the plan, the tests and the builds and publishes nothing.
+# `dry-run`, runs the plan, the fetch of the verified build and the global build, and publishes
+# nothing. It needs a commit whose merge-queue entry ran the release build.
 dispatch-releases = true
 # The GitHub Release comes last: after the tests, the builds, the signatures, the tap pull request
 # and the tag. release-sign.yml's last job creates the tag vX.Y.Z with the release App's token, and
 # announce's `gh release create` attaches the release to that existing tag. dist has no setting
 # that gives announce another token, and the v* creation ruleset admits only the App.
 github-release = "announce"
-# The candidate's release build (release gate, heavy tier, wheels, archives) on this commit,
-# beside dist's builds. `host` waits for its success, so a failed test publishes nothing. A plan
+# Build and test once, before the tag. The release PR's merge-queue entry built and tested the
+# archives of this commit (release-build.yml), so dist builds none: release-verified.yml fetches
+# that build and hands its archives to dist's global build and `host`, as dist's own local build
+# job would. The global build waits for its success, so a failed fetch publishes nothing. A plan
 # job would run first, but dist's `host` and `announce` ignore a plan job's result.
-local-artifacts-jobs = ["./release-tests"]
+build-local-artifacts = false
+local-artifacts-jobs = ["./release-verified"]
 # Signs every release asset, opens the formula pull request on the tap, and creates the tag. The
 # GitHub Release waits for it.
 publish-jobs = ["./release-sign"]
@@ -48,7 +52,7 @@ publish-prereleases = true
 post-announce-jobs = ["./release-after"]
 
 [dist.github-custom-job-permissions]
-"release-tests" = { contents = "read", actions = "read" }
+"release-verified" = { contents = "read", actions = "read", id-token = "write", attestations = "write" }
 "release-sign" = { contents = "read", actions = "read" }
 "release-after" = { actions = "write", pull-requests = "read" }
 

@@ -35,11 +35,9 @@ def job(name: str, conclusion: str | None, status: str = "completed") -> dict:
 
 PASSED = [
     job("plan", "success"),
-    job("build-local-artifacts (aarch64-apple-darwin)", "success"),
-    job("build-local-artifacts (x86_64-unknown-linux-gnu)", "success"),
+    job("custom-release-verified / Fetch the verified build / fetch", "success"),
+    job("custom-release-verified / Hand the verified archives to dist", "success"),
     job("build-global-artifacts", "success"),
-    job("custom-release-tests / release-build / Release build verdict", "success"),
-    job("custom-release-tests / release-build / Release gate (peer run)", "skipped"),
     job("host", "success"),
     job("custom-release-sign / Sign the release artifacts", "success"),
     job("custom-release-sign / Open the formula pull request on the tap", "success"),
@@ -115,8 +113,8 @@ def test_a_tag_at_another_commit_fails_without_a_write():
 
 @pytest.mark.parametrize("conclusion", ["failure", "cancelled", "timed_out", "action_required", "neutral", None])
 def test_an_earlier_job_that_did_not_pass_stops_the_tag(conclusion):
-    fake = FakeGitHub(jobs=[*PASSED, job("build-local-artifacts (x86_64)", conclusion)])
-    with pytest.raises(ValueError, match="build-local-artifacts"):
+    fake = FakeGitHub(jobs=[*PASSED, job("custom-release-after / later", conclusion)])
+    with pytest.raises(ValueError, match="custom-release-after"):
         run(fake)
     assert fake.posts() == []
     assert not any("matching-refs" in " ".join(argv) for argv, _ in fake.calls)
@@ -205,23 +203,16 @@ def test_a_required_job_that_did_not_succeed_stops_the_tag(name, state):
     assert fake.posts() == []
 
 
-def test_no_local_build_stops_the_tag():
-    fake = FakeGitHub(jobs=[j for j in PASSED if not j["name"].startswith("build-local-artifacts")])
-    with pytest.raises(ValueError, match="build-local-artifacts"):
-        run(fake)
-    assert fake.posts() == []
-
-
 def test_the_required_job_names_are_the_names_the_workflows_give():
-    """The run's job names come from release.yml, release-build.yml and release-sign.yml."""
+    """The run's job names come from release.yml, release-verified.yml and release-sign.yml."""
     from tests.workflow_files import load
 
     release = load("release.yml")["jobs"]
-    build = load("release-build.yml")["jobs"]
+    verified = load("release-verified.yml")["jobs"]
     sign = load("release-sign.yml")["jobs"]
     names = {*(job_id for job_id, j in release.items() if "name" not in j and "uses" not in j)}
-    names |= {f"custom-release-tests / release-build / {j['name']}" for j in build.values() if "name" in j}
+    names |= {f"custom-release-verified / {j['name']}" for j in verified.values() if "uses" not in j}
+    names |= {f"custom-release-verified / {j['name']} / fetch" for j in verified.values() if "uses" in j}
     names |= {f"custom-release-sign / {j['name']}" for j in sign.values()}
     assert create_tag.REQUIRED_JOBS <= names
-    assert release["build-local-artifacts"]["name"].startswith(create_tag.LOCAL_BUILD_PREFIX)
     assert sign["tag"]["name"] == create_tag.TAG_JOB

@@ -1,0 +1,80 @@
+name: Release verified build
+
+# A cargo-dist local-artifacts job (`local-artifacts-jobs` in dist-workspace.toml). Build and test
+# once, before the tag: the release PR's merge-queue entry ran the release build on this commit
+# (release-build.yml: the release gate, axe, the TypeScript SDK referee, the heavy tier, the wheels
+# and the archives, with one verdict that fails on any skip). dist-workspace.toml sets
+# `build-local-artifacts = false`, so dist builds no archive of its own. This workflow fetches the
+# queue's `release-dist` and hands its archives to dist as the `artifacts-build-local-*` artifact
+# that dist's own local build job would upload. dist's global build (the formula, `sha256.sum`)
+# and `host` then read those bytes, and the GitHub Release ships them.
+#
+# `verified` accepts only the first attempt of a successful merge_group run of test.yml for
+# exactly this run's commit. dist's global build needs this workflow to succeed. The tag job of
+# release-sign.yml also requires both jobs here to succeed, because `host` accepts a skip.
+#
+# Not a plan job: dist's `host` and `announce` do not check the result of plan jobs, so after a
+# failed plan job `announce` would still run.
+on:
+  workflow_call:
+    inputs:
+      plan:
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  verified:
+    name: Fetch the verified build
+    permissions:
+      actions: read
+    # yamllint disable-line rule:line-length
+    uses: sjors-agentic/ci-workflows/.github/workflows/release-verified-run.yml@86391e748a9ab82561ccc9273ac3cfca19a39db1 # v3.11.0
+    with:
+      workflow: test.yml
+      name: release-dist
+
+  archives:
+    name: Hand the verified archives to dist
+    needs: verified
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # sign build provenance
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the verified build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verified-run
+          path: verified
+
+      # Every archive the plan lists and nothing else, each matching its .sha256 file and the
+      # checksum its target's dist manifest recorded, all built for the plan's release and tag.
+      - name: Check and stage the archives for dist
+        env:
+          PLAN: ${{ inputs.plan }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$PLAN" > "$RUNNER_TEMP/plan.json"
+          python3 scripts/release/verified_archives.py "$RUNNER_TEMP/plan.json" \
+            verified/release-dist staged
+
+      # dist's own local build job attests its archives; these are the archives it would build.
+      - name: Attest build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: staged/*.tar.gz
+
+      - name: Upload the archives for dist
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: artifacts-build-local-verified
+          path: staged/*
+          if-no-files-found: error

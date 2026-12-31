@@ -1208,7 +1208,7 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Reason:
   - The attestation actions store the signed statement with the workflow token's `attestations` scope, next to the job's OIDC identity, which is what binds the statement to the workflow run.
   - Alternatives: none, because an App token carries no run identity and the scope exists only on the workflow token.
-  - Scope: the `prerelease` job in `publish-pypi.yml` and the `build-local-artifacts` job in `release.yml`.
+  - Scope: the `prerelease` job in `publish-pypi.yml` and the `archives` job in `release-verified.yml`.
   - Residual risk: a compromised step in those jobs can attest an artifact as this workflow, which is why the jobs hold no other write besides the `contents: write` of the next departure.
   - Revisit when GitHub lets an App installation token create attestations.
 - Source: [`publish-pypi.yml`](../.github/workflows/publish-pypi.yml), [`release.yml`](../.github/workflows/release.yml)

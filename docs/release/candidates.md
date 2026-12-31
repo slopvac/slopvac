@@ -84,7 +84,7 @@ To publish from a dispatch, turn `dry-run` off and start the run on the candidat
 
 ## Promote to stable
 
-A stable release follows cargo-dist's documented flow ([distribution](distribution.md#how-a-release-flows)). The merge of the stable release PR creates no tag. `release-please.yml` then dispatches `release.yml` with `tag=vX.Y.Z`, which runs the release build on that commit beside dist's builds, signs every asset, opens the tap pull request, and creates the tag and the GitHub Release last. It then starts `publish-pypi.yml` on the tag. The steps below cut the final candidate from the tree of the stable release PR, so the candidate that testers verified has the stable release's tree.
+A stable release follows cargo-dist's documented flow ([distribution](distribution.md#how-a-release-flows)). The merge of the stable release PR creates no tag. `release-please.yml` then dispatches `release.yml` with `tag=vX.Y.Z`. That run fetches the archives that the release PR's merge-queue entry built and tested for that commit. It signs every asset, opens the tap pull request, and creates the tag and the GitHub Release last. It then starts `publish-pypi.yml` on the tag. The steps below cut the final candidate from the tree of the stable release PR, so the candidate that testers verified has the stable release's tree.
 
 To promote `3.0.0`, the release notes must warn users of unpinned 2.x Actions. Old Action tags cannot warn their users, and a 2.x root Action with an empty `version` and `source` can resolve to 3.0.0. A `BREAKING CHANGE:` footer puts the warning under breaking changes in the 3.0.0 release notes only. Add the text of `docs/release/3.0.0-unpinned-action-footer.txt` to the squash commit message of the step 1 pull request, after its `Release-As` footer, so the footer lands in the release range without a direct push to `main`. Print the text to paste with:
 
@@ -138,7 +138,7 @@ To promote `X.Y.Z`:
 
    The gate hands `--candidate` to the error-code comparison (V6) as the release identity when it has no `--tag`, so the comparison reads the lock of the tag before the candidate. That needs the earlier `rc/v3.*` and `v3.*` tags in the clone: run `git fetch --tags` first. Without a tag before it, the gate fails the comparison; it never falls back to the checked-out candidate.
 
-   Then squash-merge the release PR through the merge queue. Its queue entry runs the release build (`release-build.yml`). Release-please creates no tag. On the push of the merge, the `stable-release` job of `release-please.yml` dispatches `release.yml` on `main` with `tag=vX.Y.Z`. Watch that run. It reruns the release build on the merge commit beside dist's builds, and creates the tag only after every test, build and signature passed. Its last job dispatches `publish-pypi.yml` on the tag; approve its `pypi` deployment.
+   Then squash-merge the release PR through the merge queue. Its queue entry runs the release build (`release-build.yml`). Release-please creates no tag. On the push of the merge, the `stable-release` job of `release-please.yml` dispatches `release.yml` on `main` with `tag=vX.Y.Z`. Watch that run. It builds and tests nothing: it fetches the queue entry's release build of that commit, and creates the tag only after the fetch, dist's builds and every signature passed. Its last job dispatches `publish-pypi.yml` on the tag; approve its `pypi` deployment.
 
    When the run fails before the `tag` job of `release-sign.yml`, no tag exists. Fix the cause and dispatch `release.yml` again on `main` with the same tag, as long as `main` still holds the merge commit. When only `announce` fails, the tag exists at the merge commit: rerun the failed jobs of the run, and `announce` attaches the release to that tag.
 
@@ -160,9 +160,12 @@ To cut candidates of a later version such as `3.1.0`, restore the candidate keys
 
 What stops a stable release, in `release.yml`:
 
-- A failed release build (`release-tests.yml`), or a failed dist build, skips `host`, and with it the sign, tap and `announce` jobs: no tag and no GitHub Release.
+- Each of these skips `host`, and with it the sign, tap and `announce` jobs, so no tag and no GitHub Release exist:
+  - no successful merge-queue release build for the dispatched commit;
+  - archives that do not match dist's plan;
+  - a failed global build.
 - A failed signature, signature verification or tap job stops the `tag` job and `announce`.
-- The `tag` job of `release-sign.yml` creates the tag with the release App's token after the signatures and the tap pull request. It refuses unless the tests, every build, the signatures and the tap job each succeeded. So a stable tag exists only once all of the above passed, and `announce` then creates the release on it.
+- The `tag` job of `release-sign.yml` creates the tag with the release App's token after the signatures and the tap pull request. It refuses unless the fetch of the verified build, dist's global build, the signatures and the tap job each succeeded. So a stable tag exists only once all of the above passed, and `announce` then creates the release on it.
 
 `release.yml` dispatches `publish-pypi.yml` on the tag. There, the `verified` job fetches the wheels of the merge queue's release build for the tag's commit. `provenance` runs the tag ruleset check, and `sign-stable` signs the wheels before the upload. A failure in any of them uploads nothing to PyPI. The upload does not skip an existing version, so a repeated run fails. The PyPI upload attaches PEP 740 attestations through Trusted Publishing, which `pypa/gh-action-pypi-publish` does by default.
 
