@@ -721,7 +721,9 @@ fn a_sync_json_whose_record_fails_keeps_the_revocation_notice_it_raised() {
     };
 
     let ran = f.run_json(&["sync"], false, |st| {
-        st.policy(first_party()).provenance_hooks(hooks)
+        st.policy(first_party())
+            .without_live_pins()
+            .provenance_hooks(hooks)
     });
     fs::set_permissions(f.state(), fs::Permissions::from_mode(0o700)).unwrap();
 
@@ -758,7 +760,9 @@ fn a_sync_whose_floor_record_fails_publishes_no_tree() {
     };
 
     let ran = f.run(&["sync"], false, |st| {
-        st.policy(first_party()).provenance_hooks(hooks)
+        st.policy(first_party())
+            .without_live_pins()
+            .provenance_hooks(hooks)
     });
     fs::set_permissions(f.state(), fs::Permissions::from_mode(0o700)).unwrap();
 
@@ -831,7 +835,7 @@ fn a_rotation_that_returns_during_a_sync_stops_it_before_it_publishes() {
     let policy = acme.policy.clone();
 
     let ran = f.run(&["sync"], true, |s| {
-        s.policy(policy).live_pins().provenance_hooks(hooks)
+        s.policy(policy).provenance_hooks(hooks)
     });
 
     assert_eq!(ran.result.unwrap_err().code(), "signature-invalid");
@@ -859,7 +863,6 @@ fn a_rotation_that_returns_during_an_update_leaves_the_lock_as_it_was() {
     let ran = f.run(&["update"], true, |s| {
         s.range("style", "^1.2")
             .policy(policy)
-            .live_pins()
             .provenance_hooks(hooks)
     });
 

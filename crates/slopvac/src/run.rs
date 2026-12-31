@@ -981,8 +981,7 @@ pub(crate) fn with_plugin_runner<T>(
         .with_trusted_env(trusted_env)
         .with_python(python.build(&manifests))
         .with_envs(python.store(), &manifests)
-        .with_locked(ci)
-        .with_live_pins();
+        .with_locked(ci);
     let runner = match config.and_then(project_config) {
         Some(project) => runner.with_project_config(project),
         None => runner,

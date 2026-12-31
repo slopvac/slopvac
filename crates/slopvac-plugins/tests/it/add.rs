@@ -58,6 +58,9 @@ struct Fixture {
     git_launcher: Option<PathBuf>,
     /// Applied to the store of `add`.
     add_store: Option<AddStore>,
+    /// Run without checking the trust store's pins again before a publication, for a test
+    /// whose [`Remote::policy`] has no trust store behind it.
+    without_live_pins: bool,
 }
 
 /// What a test applies to the store of `add`.
@@ -113,6 +116,7 @@ impl Fixture {
             git_from: None,
             git_launcher: None,
             add_store: None,
+            without_live_pins: false,
         };
         fs::create_dir_all(fixture.project()).unwrap();
         fixture
@@ -146,6 +150,13 @@ impl Fixture {
     /// The fixture with `key` as the plugins key that the default index verifies against.
     fn with_index_key(mut self, key: IndexKey) -> Self {
         self.index_key = Some(key);
+        self
+    }
+
+    /// The fixture whose runs publish what [`Remote::policy`] verified without checking the
+    /// trust store's pins again.
+    fn without_live_pins(mut self) -> Self {
+        self.without_live_pins = true;
         self
     }
 
@@ -289,6 +300,9 @@ impl Fixture {
         }
         if let Some(hook) = &self.add_store {
             runner = runner.with_add_store_for_tests(Arc::clone(hook));
+        }
+        if self.without_live_pins {
+            runner = runner.without_live_pins_for_tests();
         }
         runner = match config {
             Config::Missing => runner,
@@ -2533,7 +2547,7 @@ fn an_add_whose_lock_write_fails_leaves_no_floor_and_a_later_add_from_another_or
 #[cfg(unix)]
 #[test]
 fn an_add_whose_floor_cleanup_fails_after_the_lock_write_keeps_the_config_and_the_lock() {
-    let f = Fixture::new();
+    let f = Fixture::new().without_live_pins();
     f.write_config(CONFIG);
     let p = style(DATA_TYPE, "2.0.0");
     let server = style_registry(TAGS, "2.0.0", &p);

@@ -89,9 +89,12 @@ impl Fixture {
         let revocations = self.revocations();
         let c = Client::with_loopback_http_for_tests(Box::new(RefusedHelper("<external>/bin")));
         let dirs = Dirs::new(self.project(), self.cache(), self.state());
-        let runner = Runner::new(dirs, Network::Online(&c), &policy, &revocations, NOW)
+        let mut runner = Runner::new(dirs, Network::Online(&c), &policy, &revocations, NOW)
             .with_configured_plugins(setup.plugins)
             .with_core_version("3.0.0");
+        if setup.without_live_pins {
+            runner = runner.without_live_pins_for_tests();
+        }
         let words = std::iter::once("plugins").chain(args.iter().copied());
         let matches = command().try_get_matches_from(words).unwrap();
         let mut out = Vec::new();
@@ -116,9 +119,12 @@ impl Fixture {
         let revocations = self.revocations();
         let c = Client::with_loopback_http_for_tests(Box::new(helper));
         let dirs = Dirs::new(self.project(), self.cache(), self.state());
-        let runner = Runner::new(dirs, Network::Online(&c), &policy, &revocations, NOW)
+        let mut runner = Runner::new(dirs, Network::Online(&c), &policy, &revocations, NOW)
             .with_configured_plugins(setup.plugins)
             .with_core_version("3.0.0");
+        if setup.without_live_pins {
+            runner = runner.without_live_pins_for_tests();
+        }
         let words = std::iter::once("plugins").chain(args.iter().copied());
         let matches = command().try_get_matches_from(words).unwrap();
         let mut out = Vec::new();
@@ -263,8 +269,8 @@ impl Fixture {
             runner = runner.with_index_cache_unavailable(detail);
         }
         runner = runner.with_locked(setup.locked);
-        if setup.live_pins {
-            runner = runner.with_live_pins();
+        if setup.without_live_pins {
+            runner = runner.without_live_pins_for_tests();
         }
         if let Some(api) = setup.host_api {
             runner = runner.with_host_api(api);
@@ -301,7 +307,7 @@ struct Setup<'a> {
     provenance_hooks: Option<slopvac_plugins::provenance::ProvenanceHooks>,
     index_cache_unavailable: Option<&'static str>,
     status_observer: Option<StatusObserver>,
-    live_pins: bool,
+    without_live_pins: bool,
 }
 
 /// What `status` calls with each tree right after it inspected it.
@@ -368,9 +374,10 @@ impl<'a> Setup<'a> {
         self
     }
 
-    /// Check the trust store's pins again before a publication, as the binary does.
-    fn live_pins(mut self) -> Self {
-        self.live_pins = true;
+    /// Publish what `policy` verified without checking the trust store's pins again, for a
+    /// test whose `policy` has no trust store behind it.
+    fn without_live_pins(mut self) -> Self {
+        self.without_live_pins = true;
         self
     }
 
@@ -2484,7 +2491,10 @@ fn update_names_the_extension_api_and_requires_changes_of_the_new_version() {
     let policy = pinned(&server.registry(), &key);
 
     let ran = f.run(&["update"], true, |s| {
-        s.range("style", "^1.2").policy(policy).host_api(2)
+        s.range("style", "^1.2")
+            .policy(policy)
+            .without_live_pins()
+            .host_api(2)
     });
 
     assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
@@ -2537,7 +2547,7 @@ fn update_requires(locked: &[&str], requires: &[&str]) -> (u8, String, String) {
     let policy = pinned(&server.registry(), &key);
 
     let ran = f.run(&["update"], true, |s| {
-        s.range("style", "^1.2").policy(policy)
+        s.range("style", "^1.2").policy(policy).without_live_pins()
     });
 
     let lock = fs::read_to_string(f.project().join(".slopvac/plugins.lock")).unwrap();
@@ -4114,7 +4124,7 @@ mod native_archive {
         f.write_lock(&[entry]);
 
         let err = f
-            .run(&["sync"], true, |s| s.policy(policy))
+            .run(&["sync"], true, |s| s.policy(policy).without_live_pins())
             .result
             .unwrap_err();
 
@@ -4146,7 +4156,9 @@ mod native_archive {
         let server = serve(&a);
         let (entry, policy) = signed_style(&a, &server);
         f.write_lock(&[entry]);
-        let synced = f.run(&["sync"], true, |s| s.policy(policy.clone()));
+        let synced = f.run(&["sync"], true, |s| {
+            s.policy(policy.clone()).without_live_pins()
+        });
         assert_eq!(synced.result.unwrap(), 0, "{}", synced.out);
         let tree = fs::read_dir(f.cache().join("trees"))
             .unwrap()
@@ -4187,7 +4199,7 @@ mod native_archive {
             ..KeyPolicy::default()
         };
         // The archive's own manifest names `plugin` as its native command.
-        let ran = f.run(&["sync"], true, |s| s.policy(policy));
+        let ran = f.run(&["sync"], true, |s| s.policy(policy).without_live_pins());
         assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
         assert!(
             ran.out.starts_with("style 1.0.0: installed\n"),
@@ -4217,7 +4229,7 @@ mod native_archive {
         let (entry, policy) = signed_style(&a, &server);
         f.write_lock(&[entry]);
 
-        let ran = f.run_refused_json(&["sync"], |s| s.policy(policy));
+        let ran = f.run_refused_json(&["sync"], |s| s.policy(policy).without_live_pins());
 
         assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);
         assert!(!ran.out.contains("notice["), "{}", ran.out);
@@ -4257,7 +4269,7 @@ mod native_archive {
         let (entry, policy) = signed_style(&a, &server);
         f.write_lock(&[entry]);
 
-        let ran = f.run_refused_json(&["sync"], |s| s.policy(policy));
+        let ran = f.run_refused_json(&["sync"], |s| s.policy(policy).without_live_pins());
 
         let err = ran.result.unwrap_err();
         assert_eq!((err.code(), err.exit_code()), ("sync-failed", 2));
@@ -4595,7 +4607,7 @@ mod conformance {
         };
 
         let ran = f.run(&["update"], true, |s| {
-            s.range("style", "^1.0").policy(policy)
+            s.range("style", "^1.0").policy(policy).without_live_pins()
         });
 
         assert_eq!(ran.result.unwrap(), 0, "{}", ran.out);

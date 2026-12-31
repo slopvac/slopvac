@@ -349,7 +349,7 @@ pub struct Runner<'a> {
     envs: Option<(&'a EnvStore, &'a dyn ManifestReader)>,
     locked: bool,
     /// Whether `sync` and `update` check the pins again, under the trust store's lock, before
-    /// they publish what the snapshot in `policy` verified.
+    /// they publish what the snapshot in `policy` verified. On unless a test turns it off.
     live_pins: bool,
     indexes: Vec<IndexSpec>,
     /// The index cache, or why the binary could not resolve its directory.
@@ -414,7 +414,7 @@ impl<'a> Runner<'a> {
             python: None,
             envs: None,
             locked: false,
-            live_pins: false,
+            live_pins: true,
             indexes: vec![IndexSpec::default_index()],
             index_cache: None,
             project_config: None,
@@ -560,22 +560,21 @@ impl<'a> Runner<'a> {
         self
     }
 
-    /// Check the pins of the trust store again before `sync` publishes a tree and before
-    /// `update` writes the lock, under the store's lock, and refuse an entry whose signing key
-    /// is no longer pinned for its pair. `policy` is a snapshot taken when the run started, so
-    /// a rotation that returned while the run verified against it then takes effect at once.
-    /// The binary sets it; a test that hands the runner a policy with no trust store behind it
-    /// leaves it off.
-    #[must_use]
-    pub fn with_live_pins(mut self) -> Self {
-        self.live_pins = true;
-        self
-    }
-
     /// The project config that `add` edits: the nearest `slopvac.toml`.
     #[must_use]
     pub fn with_project_config(mut self, config: ProjectConfig) -> Self {
         self.project_config = Some(config);
+        self
+    }
+
+    /// Test seam: `sync` and `update` publish what the snapshot in `policy` verified without
+    /// checking the trust store's pins again, for a test that hands the runner a policy with no
+    /// trust store behind it. Every other runner checks them. Not part of the supported API.
+    #[doc(hidden)]
+    #[must_use]
+    #[cfg(feature = "test-support")]
+    pub fn without_live_pins_for_tests(mut self) -> Self {
+        self.live_pins = false;
         self
     }
 
@@ -674,11 +673,11 @@ impl<'a> Runner<'a> {
         TrustStore::open(&self.dirs.state_dir)
     }
 
-    /// With [`Self::with_live_pins`], take the trust store's lock and check that the key that
-    /// verified each signed OCI entry of `plugins` against the snapshot in `policy` is still the
-    /// key pinned for its pair. The guard keeps a `pin` or `rotate` waiting until the caller has
-    /// published, so a rotation that returned before this check takes effect at once. `None`
-    /// without live pins.
+    /// Take the trust store's lock and check that the key that verified each signed OCI entry of
+    /// `plugins` against the snapshot in `policy` is still the key pinned for its pair. `policy`
+    /// is a snapshot taken when the run started; the guard keeps a `pin` or `rotate` waiting
+    /// until the caller has published, so a rotation that returned before this check takes
+    /// effect at once. `None` when a test turned the check off.
     ///
     /// # Errors
     /// `signature-invalid` for an entry whose key is no longer pinned for its pair, and

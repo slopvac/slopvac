@@ -124,7 +124,7 @@ impl DriftedStyle {
     fn update(&self, f: &Fixture, fault: bool) -> Ran {
         let policy = self.policy.clone();
         f.run(&["update"], true, move |s| {
-            let s = s.range("style", "^1.0").policy(policy);
+            let s = s.range("style", "^1.0").policy(policy).without_live_pins();
             if fault { s.lock_write_fault() } else { s }
         })
     }
