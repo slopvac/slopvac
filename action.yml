@@ -57,8 +57,9 @@ inputs:
       review with suggestions for a same-repository pull request when the
       workflow actor is not Dependabot or Renovate, and falls back to annotations when the review
       fails (for example a read-only token). Other pull requests use
-      annotations. Pushes report through a check run. A failed post only warns,
-      but any other reporter value fails the job.
+      annotations. Pushes report through a check run. A failed post only warns.
+      Any other reporter value fails the report step. A run with no file to lint
+      skips that step, so it passes without checking the value.
     required: false
     default: auto
   github-token:

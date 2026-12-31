@@ -18,7 +18,7 @@ Pick the row that matches where your pull requests come from:
 | Forks | Two, linked by `workflow_run` | The same review, posted from the default branch. |
 | Anyone, without write access | One, `reporter: annotations` | Annotations on the changed lines. |
 
-In every setup, posting the findings does not decide the job result. The job fails on exit 1 of `slopvac lint` unless you set `fail-on-findings: false`, and it fails on exit 2 either way. A failure to post only adds a warning, so a review that cannot be posted does not turn a failing job into a passing one. A `reporter` value that the action does not know, or a report that cannot be written, fails the job.
+In every setup, posting the findings does not decide the job result. The job fails on exit 1 of `slopvac lint` unless you set `fail-on-findings: false`, and it fails on exit 2 either way. A failure to post only adds a warning, so a review that cannot be posted does not turn a failing job into a passing one. A report that cannot be written fails the job. So does a `reporter` value that the action does not know, except on a run with no file to lint, which passes without checking the value.
 
 ## One workflow
 
@@ -78,7 +78,7 @@ The validation lives in a script. Copy [`scripts/fork_review.py`](../../scripts/
 - `pr-number` and `head-sha` equal the values you pass in.
 - Every report line is a reviewdog diagnostic with a relative path, and the report holds at most 2,000 of them.
 
-The second workflow downloads the artifact, runs the script on it and posts the review:
+The second workflow, [`examples/github-workflow-fork-comment.yml`](../../examples/github-workflow-fork-comment.yml), downloads the artifact, runs the script on it and posts the review:
 
 <!-- embed: file/workflow-fork-comment -->
 

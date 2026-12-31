@@ -86,7 +86,7 @@ partial-clone or promisor setting refuses it, including a promisor set to
 | SARIF | Code scanning, with the category set by `sarif-category` (default `slopvac`). Set `sarif: false` to skip it. |
 | Code Climate | The `slopvac-codeclimate` workflow artifact. Set `codeclimate: false` to skip it. |
 
-The `reporter` input takes `auto`, `review`, `annotations` or `none`. With `auto`, the action tries a review with suggestions on a pull request from the same repository that Dependabot or Renovate did not open. The action cannot see the token's permissions. If reviewdog fails to post the review, for example on a read-only token, the action logs a warning and posts annotations instead. In every other pull request it uses annotations, which need no write permission. On pushes it uses a check run. A reviewdog install or post failure only warns, as does a failed SARIF or artifact upload, so the slopvac exit code stays the gate. Writing the reports is different: the lint step runs `slopvac lint` once per format, and it fails when any of those runs ends abnormally. A `reporter` value outside the four fails the report step.
+The `reporter` input takes `auto`, `review`, `annotations` or `none`. With `auto`, the action tries a review with suggestions on a pull request from the same repository that Dependabot or Renovate did not open. The action cannot see the token's permissions. If reviewdog fails to post the review, for example on a read-only token, the action logs a warning and posts annotations instead. In every other pull request it uses annotations, which need no write permission. On pushes it uses a check run. A reviewdog install or post failure only warns, as does a failed SARIF or artifact upload, so the slopvac exit code stays the gate. Writing the reports is different: the lint step runs `slopvac lint` once per format, and it fails when any of those runs ends abnormally. A `reporter` value outside the four fails the report step. A run with no file to lint skips that step, so it passes without checking the value.
 
 A separate `Sync plugins` step runs before the lint. When the working directory has a `.slopvac/plugins.lock` lockfile, the step runs `slopvac plugins sync`, which installs what the lockfile pins and checks each digest. Without a lockfile, the step prints a notice and passes. The notice does not show that the project needs no plugins. A project that depends on plugins must commit `.slopvac/plugins.lock`, so the step syncs them before the lint, which runs with `--offline`.
 
@@ -121,6 +121,7 @@ On a fork pull request the token is read-only, so the action falls back to annot
 
 ```yaml
 # .github/workflows/slopvac.yml
+name: slopvac
 on: pull_request
 permissions:
   contents: read
@@ -129,13 +130,13 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - id: slopvac
-        uses: slopvac/slopvac@<full commit SHA of the v3.0.0 tag> # v3.0.0
+      - uses: slopvac/slopvac@<full commit SHA of the v3.0.0 tag> # v3.0.0
         with:
+          version: "3.0.0" # the CLI version to install
           reporter: none
           sarif: false
           rdjsonl-file: findings/findings.rdjsonl
-      # Findings fail the action, so the steps below must run after a failure.
+      # A finding fails the action, so the steps below need !cancelled().
       - if: ${{ !cancelled() }}
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -151,7 +152,7 @@ jobs:
           path: findings
 ```
 
-The second workflow runs on `workflow_run` of the first. Treat the artifact as untrusted input. [Report through reviewdog](../guides/reviewdog-setup.md#two-workflows-for-forks) has both workflows in full.
+The second workflow runs on `workflow_run` of the first. Treat the artifact as untrusted input. Download the second workflow, [`examples/github-workflow-fork-comment.yml`](../../examples/github-workflow-fork-comment.yml). It listens for the workflow named `slopvac`, so keep the `name` of the first one. [Report through reviewdog](../guides/reviewdog-setup.md#two-workflows-for-forks) explains both.
 
 The second workflow itself must do two things:
 

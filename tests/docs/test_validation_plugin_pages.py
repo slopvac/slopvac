@@ -158,6 +158,14 @@ def test_every_table_links_its_sources_under_the_repository_url(tmp_path: Path) 
     page = validation_plugin_pages.generate_validation_plugins(
         {"rust", "python"}, index, "https://x.test/tree/v1"
     )["guides/validation-plugins.md"]
-    links = [link for line in page.splitlines() if line.startswith("| `") for link in re.findall(r"\]\((\S+?)\)", line)]
-    assert len(links) == 6
-    assert all(link.startswith("https://x.test/tree/v1/examples/validation-plugins/") for link in links)
+    links = {
+        line.split("`")[1]: re.findall(r"\]\((\S+?)\)", line)
+        for line in page.splitlines()
+        if line.startswith("| `")
+    }
+    base = "https://x.test/tree/v1/examples/validation-plugins"
+    assert links == {
+        "rs-tagger": [f"{base}/rust/rs-tagger", f"{base}/fixtures/tagger"],
+        "py-tagger": [f"{base}/python/py-tagger", f"{base}/fixtures/tagger"],
+        "data-full": [f"{base}/data/data-full", f"{base}/fixtures/data-full"],
+    }

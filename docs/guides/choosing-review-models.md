@@ -34,7 +34,7 @@ Each model is set in a different place, depending on how the review runs. The ta
 | Reviewer subagent | `slopvac setup <harness> --agent --reviewer-model <model>`. It writes the `model:` line of the reviewer agent file. |
 | Reviewer through a provider plugin | `provider` and `model` under `[review]` in the config, or `--reviewer-model` on `slopvac review`. |
 
-When more than one source names a model, slopvac calls the first one in this order the requested name: the flag, then the config, then the name that a provider declares. For the author, the `--author-model` flag wins over `author_model` in the config. When no source names the author, slopvac treats the author as unknown.
+For the reviewer, the requested name comes from the flag, or else from the config, and a provider call sends it. When neither names a model, the plan shows the name that a provider declares, which is not a requested name. A `--dry-run` prints it, but a live review with something to send stops with `review-model-missing` and does not call the provider. For the author, the `--author-model` flag wins over `author_model` in the config. When no source names the author, slopvac treats the author as unknown.
 
 ## Harnesses
 

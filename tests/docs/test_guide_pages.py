@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import functools
 import json
+import os
 import re
+import subprocess
 import sys
 import tomllib
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 
@@ -229,18 +231,37 @@ def test_the_sidebar_is_the_navigation_tree_in_its_order(tmp_path: Path) -> None
     assert not (tmp_path / "site/public/nav.json").exists()
 
 
+def _untracked(paths: set[str], root: Path) -> list[str]:
+    """The paths that name no file or directory in the Git index of ``root``."""
+    command = ["git", "-C", str(root), "ls-files", "-z"]
+    listed = subprocess.run(command, check=True, capture_output=True, text=True).stdout
+    tracked = {
+        str(part)
+        for name in filter(None, listed.split("\0"))
+        for part in (PurePosixPath(name), *PurePosixPath(name).parents)
+    }
+    return sorted(path for path in paths if path.rstrip("/") not in tracked)
+
+
+def test_an_untracked_file_is_not_a_tracked_path(tmp_path: Path) -> None:
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    (tmp_path / "dir").mkdir()
+    (tmp_path / "dir/tracked.md").write_text("t\n")
+    (tmp_path / "local.md").write_text("l\n")
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True, env=env)
+    subprocess.run(["git", "-C", str(tmp_path), "add", "dir/tracked.md"], check=True, env=env)
+    assert _untracked({"dir", "dir/tracked.md", "local.md"}, tmp_path) == ["local.md"]
+
+
 def test_real_guide_links_to_the_repository_name_tracked_paths() -> None:
     # A link with no site route falls back to the file at the release tag, so the file
     # must be in the tree.
     pages = build_site.build(build_site.load_site())
     prefix = f"{build_site.REPO_URL}/blob/{build_site.RELEASE_TAG}/"
-    missing = sorted(
-        {
-            (name, path)
-            for name, page in pages.items()
-            if name.startswith("guides/")
-            for path in re.findall(re.escape(prefix) + r"([^)#?\s]+)", page)
-            if not (ROOT / path).exists()
-        }
-    )
-    assert missing == []
+    linked = {
+        path
+        for name, page in pages.items()
+        if name.startswith("guides/")
+        for path in re.findall(re.escape(prefix) + r"([^)#?\s]+)", page)
+    }
+    assert _untracked(linked, ROOT) == []
