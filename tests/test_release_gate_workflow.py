@@ -183,7 +183,7 @@ def gate_job_problems(workflow: str, job: dict, docs: dict[str, dict]) -> list[s
     if Path(job.get("uses", "")).name != GATE_WORKFLOW:
         found.append(f"{workflow}:{GATE} must call {GATE_WORKFLOW}")
     # GitHub refuses the run at startup unless the caller grants what every job of the
-    # called workflow asks for, a job the call skips included (the peer gate's reads).
+    # called workflow asks for, a job the call skips included.
     allowed: dict[str, str] = {}
     for callee in docs.get(GATE_WORKFLOW, {}).get("jobs", {}).values():
         allowed.update(callee.get("permissions") or {})
@@ -214,7 +214,7 @@ def gate_workflow_problems(doc: dict) -> list[str]:
     for name, job in doc["jobs"].items():
         if "environment" in job:
             found.append(f"{GATE_WORKFLOW}:{name} sets an environment")
-        allowed = {"contents": "read", **({"actions": "read"} if name == "peer-gate" else {})}
+        allowed = {"contents": "read"}
         if name == "verdict":
             allowed = {}
         if job.get("permissions") != allowed:
@@ -332,11 +332,10 @@ def gate_run_step(docs: dict[str, dict]) -> dict:
 
 def test_the_gate_step_cannot_be_skipped_or_tolerate_its_failure(docs):
     # A step-level `if` or a `continue-on-error` leaves the job green without a passing
-    # gate. The job's own `if` is the draft skip and the peer skip (a caller that waits for
-    # its peer's gate) and nothing else.
+    # gate. The job's own `if` is the draft skip and nothing else.
     job = gate_job(docs)
     assert set(gate_run_step(docs)) == {"name", "run", "env"}
-    assert job["if"] == "github.event.pull_request.draft != true && !inputs.peer-workflow"
+    assert job["if"] == "github.event.pull_request.draft != true"
     assert "continue-on-error" not in job
     assert "continue-on-error" not in docs[GATE_WORKFLOW]
 

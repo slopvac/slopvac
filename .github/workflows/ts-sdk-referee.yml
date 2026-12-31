@@ -9,8 +9,8 @@ name: TypeScript SDK referee
 #
 # Two workflows call it:
 # - ts-sdk.yml, on its nightly schedule and on a dispatch;
-# - release-gate.yml, as the job `ts-sdk-referee`, so every release candidate
-#   (publish-pypi.yml) and every release (release.yml) needs it to pass.
+# - release-gate.yml, as the job `ts-sdk-referee`, so the merge queue's release build of
+#   every candidate and release (release-build.yml) needs it to pass.
 
 on:
   workflow_call:

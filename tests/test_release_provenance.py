@@ -390,11 +390,9 @@ def test_check_stable_rejects_a_leading_zero_in_any_field(tag):
 
 
 @pytest.mark.parametrize("tag", ["v03.0.0", "v3.00.0", "v3.0.00"])
-def test_verify_tag_and_check_draft_reject_a_leading_zero(tag):
+def test_verify_tag_rejects_a_leading_zero(tag):
     with pytest.raises(ValueError, match="not a stable tag"):
         prov.verify_tag(tag, "aaa", remote(""))
-    with pytest.raises(ValueError, match="not a stable tag"):
-        prov.check_draft(tag, "o/r", "", release_view(True, "github-actions[bot]"))
 
 
 def test_a_prerelease_tag_is_not_a_stable_tag():
@@ -1305,48 +1303,10 @@ def test_a_malformed_version_is_an_error():
 
 
 @pytest.mark.parametrize(
-    ("tag", "gated"),
-    [("v2.19.0", False), ("v2.0.0", False), ("v3.0.0", True), ("v12.1.0", True)],
-)
-def test_tags_route_by_major_version(tag, gated):
-    assert prov.route_tag(tag) is gated
-
-
-@pytest.mark.parametrize(
-    "tag",
-    [
-        "v3",
-        "3.0.0",
-        "v3.0.0-rc.1",
-        "rc/v3.0.0-rc.1",
-        "v3.0.0$(id)",
-        "",
-        "v03.0.0",
-        "v3.00.0",
-        "v3.0.00",
-        "v\u0663.0.0",
-    ],
-)
-def test_a_tag_that_is_not_vx_y_z_is_an_error_not_a_skip(tag):
-    with pytest.raises(ValueError, match="not a stable tag"):
-        prov.route_tag(tag)
-
-
-def test_the_route_command_prints_the_output_line(capsys):
-    assert prov.main(["route-tag", "v2.19.0"]) == 0
-    assert capsys.readouterr().out == "gated=false\n"
-    assert prov.main(["route-tag", "v3.0.0"]) == 0
-    assert capsys.readouterr().out == "gated=true\n"
-    assert prov.main(["route-tag", "v3.0"]) == 1
-
-
-@pytest.mark.parametrize(
     "tag", ["v03.0.0", "v3.00.0", "v3.0.00", "v003.0.0", "v3.0.01"]
 )
-@pytest.mark.parametrize("command", ["route-tag", "check-stable"])
-def test_the_stable_commands_exit_one_on_a_leading_zero(capsys, command, tag):
-    extra = ["--repo", "o/r", "--sha", "x"] if command == "check-stable" else []
-    assert prov.main([command, tag, *extra]) == 1
+def test_check_stable_exits_one_on_a_leading_zero(capsys, tag):
+    assert prov.main(["check-stable", tag, "--repo", "o/r", "--sha", "x"]) == 1
     assert "not a stable tag" in capsys.readouterr().err
 
 
@@ -1378,47 +1338,6 @@ def test_a_manifest_without_a_release_version_is_an_error(tmp_path, capsys, mani
     path.write_text(json.dumps(manifest))
     assert prov.main(["manifest-tag", "--manifest", str(path)]) == 1
     assert capsys.readouterr().out == ""
-
-
-def release_view(is_draft, login):
-    def runner(argv):
-        assert argv[:3] == ["gh", "release", "view"]
-        return json.dumps({"isDraft": is_draft, "author": {"login": login}})
-
-    return runner
-
-
-@pytest.mark.parametrize(
-    ("login", "slug"),
-    [("github-actions[bot]", ""), ("release-app[bot]", "release-app")],
-)
-def test_an_unpublished_release_by_a_release_bot_passes(login, slug):
-    prov.check_draft("v2.19.0", "o/r", slug, release_view(True, login))
-
-
-@pytest.mark.parametrize(
-    ("is_draft", "login", "slug", "message"),
-    [
-        (False, "github-actions[bot]", "", "already published"),
-        (True, "some-maintainer", "", "was created by 'some-maintainer'"),
-        (True, "other-app[bot]", "release-app", "was created by 'other-app\\[bot\\]'"),
-        (True, "release-app[bot]", "", "was created by 'release-app\\[bot\\]'"),
-        (True, None, "", "was created by None"),
-    ],
-)
-def test_a_published_release_or_a_human_author_is_rejected(
-    is_draft, login, slug, message
-):
-    with pytest.raises(ValueError, match=message):
-        prov.check_draft("v2.19.0", "o/r", slug, release_view(is_draft, login))
-
-
-def test_a_missing_release_fails_closed():
-    def runner(argv):
-        raise RuntimeError("release not found")
-
-    with pytest.raises(RuntimeError, match="not found"):
-        prov.check_draft("v2.19.0", "o/r", "", runner)
 
 
 # The plugin SDK publisher (publish-plugin-sdk.yml) checks its tag right before upload.
