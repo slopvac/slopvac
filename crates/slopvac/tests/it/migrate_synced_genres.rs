@@ -292,6 +292,47 @@ fn migrate_stops_on_a_plugin_list_in_a_config_above_the_project() {
     assert_stops_naming(&sandbox, "<external>/slopvac.toml");
 }
 
+/// The stop comes before any write (config.md, section 5): a preview and `--write` add, remove
+/// and change no file, under the project or above it. The same project without the plugin list
+/// above it makes `--write` add files, so the stopped run had files to write.
+#[cfg(unix)]
+#[test]
+fn migrate_that_stops_on_a_plugin_list_adds_and_changes_no_file() {
+    // The stop reads the plugin list alone, so no plugin is installed here.
+    let sandbox = Sandbox {
+        dir: tempfile::tempdir().unwrap(),
+        home: TestHome::new().expect("create the private home"),
+    };
+    let project = sandbox.project();
+    write(
+        &project.join("words/slopvac.toml"),
+        "schema_version = 2\nprofile = \"normal\"\n\n[vocabulary]\npath = \"words.toml\"\n",
+    );
+    write(
+        &project.join("words/words.toml"),
+        "[[entries]]\nword = \"utilize\"\npos = \"verb\"\nreason = \"Use `use`.\"\n",
+    );
+    let above = sandbox.dir.path().join("slopvac.toml");
+    write(&above, PLUGINS_ONLY);
+    let before = snapshot(sandbox.dir.path());
+
+    for args in [&["migrate", "."][..], &["migrate", "--write", "."]] {
+        let out = sandbox.run(args);
+        let shown = text(&out);
+        assert_eq!(out.status.code(), Some(2), "{shown}");
+        assert!(shown.contains("error[migrate-lint-failed]"), "{shown}");
+    }
+    assert_eq!(snapshot(sandbox.dir.path()), before);
+
+    fs::remove_file(&above).unwrap();
+    let out = sandbox.run(&["migrate", "--write", "."]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out));
+    assert!(
+        !snapshot(sandbox.dir.path()).keys().eq(before.keys()),
+        "--write added no file"
+    );
+}
+
 /// A root config replaces the config above it, so a plugin list above does not stop a project
 /// whose own root config lists none.
 #[test]

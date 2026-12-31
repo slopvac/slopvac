@@ -422,6 +422,30 @@ fn terms_add_after_an_exited_writer_is_not_blocked_by_its_lock_file() {
     assert!(written.contains("term = \"Bar\""), "{written}");
 }
 
+/// `remove` finds no term in the one listed file when it is missing (exit 1), and leaves it
+/// missing, with no lock file beside it (config.md, section 1.1).
+#[test]
+fn terms_remove_leaves_a_missing_listed_file_missing() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("slopvac.toml"),
+        "schema_version = 3\n\n[terms]\nfiles = [\"words.toml\"]\n",
+    )
+    .unwrap();
+
+    let out = slopvac(dir.path())
+        .args(["terms", "remove", "Foo"])
+        .output()
+        .unwrap();
+
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let names: Vec<_> = fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(names, ["slopvac.toml"]);
+}
+
 /// A URL listed in `terms.files` by mistake shows without its user-info, path or query in the
 /// refusal of a change and in the read error of a listing.
 #[test]
