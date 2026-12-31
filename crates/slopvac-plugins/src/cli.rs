@@ -3617,6 +3617,8 @@ fn run_trust_code(
         )
         .verify_cached_signature(plugin)
         .map_err(|e| {
+            // A statement or signature file that is gone is a missing signature, as at load.
+            let e = crate::sync::missing_signature_file(e);
             let reported = cause::sync(&runner.dirs.project_root, &e);
             match e {
                 // A cached file that is not what its name says is an input that `trust` cannot

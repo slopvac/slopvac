@@ -30,7 +30,8 @@ doc = false
 [features]
 # Test seams: hooks that count or observe the reads, requests and source uses of one test, and
 # the trust writes that hold no pins (`TrustStore::record`, `TrustGate::record_trust`). Only
-# dev-dependencies turn it on, so a release build carries none of them.
+# dev-dependencies turn it on, so the shipped package build carries none of them. A build that
+# enables `test-support` by hand, in any profile, still carries them.
 test-support = []
 
 # Exports `host::check_envelope` for the `plugin_frame` fuzz target in `fuzz/`. Only that crate

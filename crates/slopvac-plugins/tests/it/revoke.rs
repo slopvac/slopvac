@@ -2003,7 +2003,7 @@ fn k20_a_rotation_needs_a_cached_list_that_revokes_neither_key(
 
 /// Whether another holder has the lock file `name` in `state` now: a second open of the file
 /// cannot take the lock. A lock file that does not exist is not held.
-pub(crate) fn held_by_another(state: &Path, name: &str) -> bool {
+fn held_by_another(state: &Path, name: &str) -> bool {
     fs::OpenOptions::new()
         .write(true)
         .open(state.join(name))

@@ -1119,6 +1119,8 @@ pub struct TrustStoreHooks {
     /// Runs when `plugins trust` has checked a signature against the pins it holds, before it
     /// records.
     pub checked: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
+    /// Runs right after [`TrustStore::hold_pins`] has taken the store's lock and read the pins.
+    pub held: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
     /// Runs right after a [`HeldPins`] guard releases the store's lock.
     pub released: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
 }
@@ -1498,6 +1500,11 @@ impl TrustStore {
     /// revocation list, because a stolen key can sign a rotation to its thief's
     /// key (K5). The new pin records the rotation's `notBefore`.
     ///
+    /// A rotation changes the pin only: it does not remove an approval written before it. The
+    /// store lock orders it after a `plugins trust` that checked a signature under that lock, so
+    /// the approval that trust writes was checked against the old pin. A load checks the signature
+    /// against the new pin, and refuses an entry that the old key signed.
+    ///
     /// # Errors
     /// [`TrustError::ReservedNamespace`] for `slopvac` and `core`, before the store is read,
     /// [`TrustError::NotPinned`] for a pair with no pin,
@@ -1576,18 +1583,24 @@ impl TrustStore {
     /// Take the store's lock and read every pin under it, for a command that publishes what an
     /// earlier snapshot of the pins verified, or that checks a signature against the pins and
     /// records trust under the same lock ([`HeldPins::record_data`]). A `pin` or `rotate` waits
-    /// until the guard drops, so the pins it holds stay the store's pins until then.
+    /// until the guard drops, so the pins it holds stay the store's pins until then. A rotation
+    /// that waited keeps the records written under the guard ([`Self::rotate_key`]).
     ///
     /// # Errors
     /// As [`Self::pinned_map`], and [`TrustError::Io`] when the lock cannot be taken.
     pub fn hold_pins(&self) -> Result<HeldPins, TrustError> {
         let lock = self.lock()?;
         let pinned = self.pinned_map()?;
-        Ok(HeldPins {
+        let held = HeldPins {
             store: self.clone(),
             lock,
             pinned,
-        })
+        };
+        #[cfg(feature = "test-support")]
+        if let Some(hook) = &self.hooks.held {
+            hook();
+        }
+        Ok(held)
     }
 
     /// Every pinned key by pair of registry host and namespace, ready for

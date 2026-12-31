@@ -286,16 +286,11 @@ impl TrustStore {
         }
     }
 
-    /// Record trust, and be the way back after a lost or replaced key. The
-    /// records that name any other key are dropped, since their hashes cannot
-    /// be recomputed, and a key is created if the file is missing. This is the
-    /// only place a key is created. `make` builds the record under the key and
-    /// validates the plugin: when it fails, nothing is dropped, created or
-    /// written. A key file that is unusable is still an error, so a key
-    /// someone else could read is never replaced silently.
+    /// [`Self::record_with_key_held`] for a caller that does not hold the store lock: it takes the
+    /// lock for the one write.
     ///
     /// # Errors
-    /// [`TrustError::KeyUnusable`], whatever `make` returns, plus store failures.
+    /// As for [`Self::record_with_key_held`], plus a failure to take the lock.
     #[cfg(any(test, feature = "test-support"))]
     pub(super) fn record_with_key(
         &self,
@@ -305,10 +300,15 @@ impl TrustStore {
         self.record_with_key_held(&lock, make)
     }
 
-    /// [`Self::record_with_key`] for a caller that already holds the store lock (`lock`).
+    /// Record trust under the store lock the caller holds (`lock`), and be the way back after a
+    /// lost or replaced key. The records that name any other key are dropped, since their hashes
+    /// cannot be recomputed, and a key is created if the file is missing. This is the only place a
+    /// key is created. `make` builds the record under the key and validates the plugin: when it
+    /// fails, nothing is dropped, created or written. A key file that is unusable is still an
+    /// error, so a key someone else could read is never replaced silently.
     ///
     /// # Errors
-    /// As for [`Self::record_with_key`].
+    /// [`TrustError::KeyUnusable`], whatever `make` returns, plus store failures.
     pub(super) fn record_with_key_held(
         &self,
         lock: &std::fs::File,

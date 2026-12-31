@@ -1151,7 +1151,8 @@ struct RaceAtTheCheck {
 ///
 /// If the store's lock is free at the check, or once `trust` releases it, `trust` waits there
 /// until the rotation returns: a release before the write therefore always puts the whole
-/// rotation before the write, on every run.
+/// rotation before the write, on every run. A probe of the lock that fails, and a rotation that
+/// has not returned within [`ROTATION_DEADLINE`], fail the test in place of a wait.
 fn rotate_at_the_trust_check(
     f: &Fixture,
     rotate: &[String],
@@ -1165,8 +1166,13 @@ fn rotate_at_the_trust_check(
     // the rotation unstarted, and nothing waits for it.
     let returned = Mutex::new(Some(returned));
     let wait_for_rotation = Arc::new(move || {
-        if let Some(returned) = returned.lock().unwrap().take() {
-            returned.recv().unwrap();
+        // Taken out before the wait, so a wait that fails the test leaves the mutex unpoisoned
+        // for the release hook that runs as the failure unwinds.
+        let taken = returned.lock().unwrap().take();
+        if let Some(returned) = taken {
+            returned
+                .recv_timeout(ROTATION_DEADLINE)
+                .expect("the rotation did not return while `trust` waited for it");
         }
     });
     let checked = Arc::new(AtomicBool::new(false));
@@ -1182,7 +1188,7 @@ fn rotate_at_the_trust_check(
             Arc::new(move || {
                 checked.store(true, Ordering::SeqCst);
                 *at_check.lock().unwrap() = fs::read(state.join("trust.json")).unwrap();
-                let locked = crate::revoke::held_by_another(&state, "trust.lock");
+                let locked = trust_lock_held(&state);
                 start.send(()).unwrap();
                 if !locked {
                     wait();
@@ -1197,6 +1203,7 @@ fn rotate_at_the_trust_check(
                 }
             })
         }),
+        ..TrustStoreHooks::default()
     };
 
     let (trusted, rotated) = std::thread::scope(|scope| {
@@ -1206,7 +1213,8 @@ fn rotate_at_the_trust_check(
             let ran = f.run(&words, false, |s| s);
             // The store as the rotation found it on return.
             let records = TrustStore::open(f.state()).records().unwrap();
-            report.send(()).unwrap();
+            // `trust` stops listening once its wait has failed the test.
+            let _ = report.send(());
             Some((ran, records))
         });
         let trusted = trust(hooks);
@@ -1217,6 +1225,26 @@ fn rotate_at_the_trust_check(
         trusted,
         rotated,
         at_check,
+    }
+}
+
+/// How long `trust` waits for the rotation to return before the test fails. Only a lock
+/// regression comes near it: the rotation then waits on the lock that `trust` holds.
+const ROTATION_DEADLINE: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Whether another holder has the trust store's lock in `state` now: a second open of the file
+/// cannot take the lock. `trust` has created the file by its check, so a probe that cannot open
+/// or lock it fails the test rather than reading as a free lock.
+fn trust_lock_held(state: &Path) -> bool {
+    let path = state.join("trust.lock");
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .open(&path)
+        .unwrap_or_else(|e| panic!("open {}: {e}", path.display()));
+    match file.try_lock() {
+        Ok(()) => false,
+        Err(fs::TryLockError::WouldBlock) => true,
+        Err(fs::TryLockError::Error(e)) => panic!("probe the lock {}: {e}", path.display()),
     }
 }
 
@@ -1319,6 +1347,59 @@ fn a_rotation_that_returns_during_a_code_trust_leaves_no_approval() {
             .provenance_hooks(hooks)
     });
 
+    assert_eq!(ran.result.unwrap_err().code(), "signature-invalid");
+    assert_eq!(
+        record_names(&TrustStore::open(f.state()).records().unwrap()),
+        Vec::<String>::new()
+    );
+}
+
+/// The one cached blob of `f` that holds a minisign signature.
+fn cached_minisig(f: &Fixture) -> PathBuf {
+    let blobs = f.cache().join("blobs");
+    let mut found = fs::read_dir(&blobs)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| fs::read(p).unwrap().starts_with(b"untrusted comment:"));
+    let minisig = found.next().expect("no cached signature");
+    assert!(found.next().is_none(), "more than one cached signature");
+    minisig
+}
+
+/// A cached signature that is gone by the time `trust` on a code plugin checks it again under
+/// the store's lock is a missing signature, as at load: `signature-invalid`, and no approval is
+/// recorded (docs/contract/plugins.md, section 8).
+#[test]
+fn a_signature_removed_between_the_checks_of_a_code_trust_is_a_missing_signature() {
+    use std::sync::Arc;
+
+    let f = Fixture::new();
+    let policy = signed_acme_code(&f);
+    let minisig = cached_minisig(&f);
+    let removed = Arc::new(AtomicBool::new(false));
+    let hooks = slopvac_plugins::trust::TrustStoreHooks {
+        // The check against the run's policy has read the signature by the time `trust` takes
+        // the lock for its second check.
+        held: Some({
+            let removed = Arc::clone(&removed);
+            Arc::new(move || {
+                fs::remove_file(&minisig).unwrap();
+                removed.store(true, Ordering::SeqCst);
+            })
+        }),
+        ..slopvac_plugins::trust::TrustStoreHooks::default()
+    };
+
+    let ran = f.run(&["trust", "fake"], false, |s| {
+        s.loader(TreeLoader::new(f.base.path(), "fake"))
+            .policy(policy)
+            .trust_hooks(hooks)
+    });
+
+    assert!(
+        removed.load(Ordering::SeqCst),
+        "`trust` never took the lock"
+    );
     assert_eq!(ran.result.unwrap_err().code(), "signature-invalid");
     assert_eq!(
         record_names(&TrustStore::open(f.state()).records().unwrap()),
