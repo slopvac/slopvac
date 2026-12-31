@@ -31,10 +31,12 @@ name: Publish to PyPI
 
 
 on:
+  # No stable push trigger: release-sign.yml creates vX.Y.Z with the release App's token, whose
+  # push would start a second publishing run before the GitHub Release exists.
+  # release-after.yml dispatches the one stable run, after announce.
   push:
     tags:
       - "rc/v*"
-      - "v[0-9]+.[0-9]+.[0-9]+"
   workflow_dispatch:
     inputs:
       tag:

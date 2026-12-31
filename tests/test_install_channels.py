@@ -1,4 +1,4 @@
-"""What each install channel verifies today (policies.md section 1.2.1, threat-model K16 to K19).
+"""What each install channel verifies today (policies.md section 1.2.1, threat-model K17 to K19).
 
 The rows that are still pending have a strict expected failure here, so the change that
 meets the requirement must also remove its marker. Most proofs run the workflow logic or
@@ -47,14 +47,15 @@ def downloads(job: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
-def test_the_release_builds_a_shell_installer_and_a_formula():
+def test_the_release_builds_the_formula_and_no_shell_installer():
+    """3.0.0 ships no shell installer (owner decision, 2026-12-31); K16 is retired."""
     dist = tomllib.loads(DIST.read_text())["dist"]
-    assert set(dist["installers"]) == {"shell", "homebrew"}
+    assert dist["installers"] == ["homebrew"]
 
 
 # release-sign.yml is dist's publish job: `sign` signs every artifact of the run, `homebrew`
 # verifies the signatures and opens the tap pull request. dist's `announce` waits for both.
-PLANNED = ["slopvac-installer.sh", "slopvac.rb", "slopvac-x86_64-unknown-linux-gnu.tar.gz"]
+PLANNED = ["slopvac.rb", "slopvac-x86_64-unknown-linux-gnu.tar.gz"]
 PLAN: dict[str, object] = {
     "announcement_tag": "v3.0.0",
     "announcement_is_prerelease": False,
@@ -106,7 +107,7 @@ def test_the_sign_job_drops_the_manifests_and_accepts_a_complete_build(tmp_path)
 
 
 def test_a_missing_artifact_stops_the_release_before_it_is_signed(tmp_path):
-    stage_artifacts(tmp_path, PLANNED[:1])
+    stage_artifacts(tmp_path, PLANNED[1:])
     done = run_step(sign_step("Require every planned artifact"), tmp_path, plan_context())
     assert done.returncode != 0
     assert "planned artifact slopvac.rb was not built" in done.stdout

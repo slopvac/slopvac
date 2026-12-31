@@ -2,8 +2,9 @@
 
 The file is `dist generate` output and CI keeps it equal to that (`dist generate --check`).
 These tests run its job conditions with the simulator of tests/workflow_expr.py: what a dry
-run builds, and that a failed test or signature leaves no tag and no release. `announce`
-creates both, so "no release" means `announce` does not run.
+run builds, and that a failed test or signature leaves no tag and no release. The `tag` job of
+release-sign.yml creates the tag after the signatures and the tap pull request, and `announce`
+creates the release on it, so "no release" means `announce` does not run.
 """
 
 from __future__ import annotations
@@ -93,3 +94,32 @@ def test_a_plan_job_would_not_stop_the_release():
     tag = "v3.0.0"
     after = run_jobs(jobs, {"inputs.tag": tag}, plan(tag), fail=frozenset({"custom-plan-tests"}))
     assert "announce" in after
+
+
+SIGN_JOBS: dict[str, Any] = load("release-sign.yml")["jobs"]
+
+
+def test_the_tag_comes_after_the_signatures_and_the_tap_pull_request():
+    """The tag job runs last in release-sign.yml, so a failed signature or tap job leaves no tag."""
+    assert "tag" in run_jobs(SIGN_JOBS, {}, {})
+    for job in ("sign", "homebrew"):
+        assert "tag" not in run_jobs(SIGN_JOBS, {}, {}, fail=frozenset({job})), job
+
+
+def test_the_tag_is_written_with_the_app_token_at_the_release_commit():
+    """Structural: the v* creation ruleset admits only the release App, and announce's
+    GITHUB_TOKEN cannot create the tag, so the tag job mints the App token for the write."""
+    steps = {s.get("name"): s for s in SIGN_JOBS["tag"]["steps"]}
+    mint = steps["Mint the release token"]
+    assert mint["uses"].startswith("actions/create-github-app-token@")
+    assert mint["with"]["permission-contents"] == "write"
+    env = steps["Create the tag at the release commit"]["env"]
+    assert env["TAG_TOKEN"] == "${{ steps.release-token.outputs.token }}"
+    assert env["RELEASE_SHA"] == "${{ github.sha }}"
+    assert env["GH_TOKEN"] == "${{ github.token }}"
+
+
+def test_the_app_made_stable_tag_starts_no_publish_pypi_run():
+    """An App token's tag push starts workflows. release-after.yml dispatches the one stable
+    PyPI run after announce, so publish-pypi.yml must not also start on the push of vX.Y.Z."""
+    assert load("publish-pypi.yml")["on"]["push"]["tags"] == ["rc/v*"]
