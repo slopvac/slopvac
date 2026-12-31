@@ -17,9 +17,11 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use common::{engine, id, ruleset, settings, tokens};
+use rstest::rstest;
 use serde_json::{Value, json};
+use slopvac_engine::cases::cli::default_settings;
 use slopvac_engine::cases::{CaseReport, Origin, Outcome, coverage, run_cases};
-use slopvac_engine::{Engine, Input, Level};
+use slopvac_engine::{Engine, Input, Level, Mode};
 use slopvac_model::PluginId;
 use slopvac_rules::{CompileOptions, LoadedRule, MatchKind, RuleSet};
 
@@ -242,13 +244,15 @@ fn a_genre_limited_rule_runs_its_cases_under_its_genre_when_genres_are_chosen_pe
     assert_eq!(report.exit_code(), 1);
 }
 
-/// A genre-limited rule that is switched off stays off under the genre it applies to.
-#[test]
-fn a_switched_off_genre_limited_rule_is_not_run() {
+/// A genre-limited rule that is switched off stays off under the genre or mode it applies to.
+#[rstest]
+#[case::genre_limited(json!({"genres": ["internal"]}))]
+#[case::mode_limited(json!({"modes": ["code-comments"]}))]
+fn a_switched_off_limited_rule_is_not_run(#[case] applies_to: Value) {
     let set = ruleset(vec![common::category(
         "cat",
         &[foo_rule(&json!({
-            "applies_to": {"genres": ["internal"]},
+            "applies_to": applies_to,
             "cases": [{"input": "foo", "want": 2}],
         }))],
     )]);
@@ -259,16 +263,71 @@ fn a_switched_off_genre_limited_rule_is_not_run() {
     assert_eq!(report.exit_code(), 0);
 }
 
-/// A rule limited to code-comment mode reports nothing under the runner's prose mode: its
-/// cases neither run nor count as unchecked (rules.md, "Test cases").
-#[test]
-fn a_code_comment_only_rule_is_not_run_in_prose_mode() {
-    let report = run(&json!({
-        "applies_to": {"modes": ["code-comments"]},
-        "cases": [{"input": "foo", "want": 2}],
-    }));
-    assert!(report.results.is_empty(), "{report}");
-    assert_eq!(report.exit_code(), 0);
+/// A rule limited to a mode other than the runner's runs its cases in the first mode it
+/// lists, so a failing case fails the run and a passing one passes (rules.md, "Test cases").
+#[rstest]
+#[case::code_comments_under_prose("code-comments", Mode::Prose)]
+#[case::prose_under_code_comments("prose", Mode::CodeComments)]
+fn a_mode_limited_rule_runs_its_cases_in_a_mode_it_applies_to(
+    #[case] rule_mode: &str,
+    #[case] runner_mode: Mode,
+) {
+    let set = ruleset(vec![common::category(
+        "cat",
+        &[foo_rule(&json!({
+            "applies_to": {"modes": [rule_mode]},
+            "cases": [{"input": "foo", "want": 1}, {"input": "foo", "want": 2}],
+        }))],
+    )]);
+    let mut s = default_settings().unwrap();
+    s.mode = runner_mode;
+    let report = run_cases(&Engine::new(vec![set], s).unwrap(), None).unwrap();
+    assert_eq!(
+        outcomes(&report),
+        [(Origin::Case(0), true), (Origin::Case(1), false)]
+    );
+    assert_eq!(report.exit_code(), 1);
+}
+
+/// A genre in `applies_to.genres` that no registered genre answers to makes the rule
+/// unchecked under the default `plugins test` settings and under per-document genres: its
+/// cases do not run, the report names the rule and the genre, and the run exits 2. Every
+/// listed genre is looked up, not only the one the cases would run under.
+#[rstest]
+#[case::fixed_genre(false, json!(["no-such-genre"]))]
+#[case::per_document(true, json!(["no-such-genre"]))]
+#[case::after_a_known_genre(false, json!(["internal", "no-such-genre"]))]
+#[case::after_a_known_genre_per_document(true, json!(["internal", "no-such-genre"]))]
+fn a_rule_that_applies_to_an_unknown_genre_is_unchecked(
+    #[case] per_document: bool,
+    #[case] genres: Value,
+) {
+    let set = ruleset(vec![common::category(
+        "cat",
+        &[foo_rule(&json!({
+            "applies_to": {"genres": genres},
+            "cases": [{"input": "foo", "want": 1}],
+        }))],
+    )]);
+    let mut s = default_settings().unwrap();
+    if per_document {
+        s.genre_assignments = Some(vec![]);
+    }
+    let report = run_cases(&Engine::new(vec![set], s).unwrap(), None).unwrap();
+    assert_eq!(
+        reasons(&report),
+        [(Origin::Missing, "unknown genre `no-such-genre`".to_owned())]
+    );
+    assert_eq!(report.passed(), 0, "{report}");
+    assert!(
+        report
+            .to_string()
+            .contains("core:cat.r cases: incomplete: unknown genre `no-such-genre`"),
+        "{report}"
+    );
+    let notice = report.unchecked_notice().expect("an unchecked notice");
+    assert_eq!(notice.code.as_str(), "cases-rule-unchecked");
+    assert_eq!(report.exit_code(), 2);
 }
 
 fn passed_flags(report: &CaseReport) -> Vec<bool> {
