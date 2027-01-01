@@ -239,10 +239,10 @@ expression: "run_record(code, &summary)"
       {
         "category": "ste-sentences",
         "errors": 0,
-        "findings": 35,
-        "per_100_words": 0.226,
+        "findings": 36,
+        "per_100_words": 0.232,
         "score": 99.8,
-        "suggestions": 35,
+        "suggestions": 36,
         "warnings": 0
       },
       {
@@ -275,17 +275,17 @@ expression: "run_record(code, &summary)"
     ],
     "documents": 47,
     "errors": 3,
-    "findings": 207,
+    "findings": 208,
     "passed": false,
-    "per_100_words": 1.335,
+    "per_100_words": 1.342,
     "prose": {
       "errors": 3,
-      "findings": 133,
-      "per_100_words": 0.858,
+      "findings": 134,
+      "per_100_words": 0.865,
       "warnings": 26
     },
     "score": 96.9,
-    "suggestions": 169,
+    "suggestions": 170,
     "warnings": 35,
     "words": 15500
   }

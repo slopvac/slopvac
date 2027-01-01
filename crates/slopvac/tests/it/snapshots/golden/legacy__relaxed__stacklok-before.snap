@@ -310,12 +310,12 @@ expression: document
       "budget": 2.5,
       "category": "ste-sentences",
       "errors": 0,
-      "findings": 12,
+      "findings": 13,
       "gating_per_100_words": -0.0,
       "over_budget": false,
-      "per_100_words": 0.331,
-      "score": 99.2,
-      "suggestions": 12,
+      "per_100_words": 0.359,
+      "score": 99.1,
+      "suggestions": 13,
       "warnings": 0
     },
     {
@@ -472,6 +472,22 @@ expression: document
     {
       "ai_signal": "none",
       "category": "ste-sentences",
+      "column": 23,
+      "end_column": 14,
+      "end_line": 137,
+      "line": 134,
+      "matched_text": "If that session is waiting on an approval, switch it to an\nadmitted mode lower than its stored one: the server cancels the pending request\nwithout running it, then applies the mode, and your next prompt continues the\nconversation.",
+      "message": "sentence carries 4 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": {
+        "end": 6303,
+        "start": 6073
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
       "column": 1,
       "end_column": 51,
       "end_line": 177,
@@ -584,6 +600,22 @@ expression: document
     {
       "ai_signal": "none",
       "category": "ste-sentences",
+      "column": 1,
+      "end_column": 66,
+      "end_line": 459,
+      "line": 458,
+      "matched_text": "Without trust, a headless `auto` deployment still allows admitted tools, but it\nloads no project steering and gives read-only subagents no Shell.",
+      "message": "sentence carries 4 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
+      "severity": "suggestion",
+      "span": {
+        "end": 22303,
+        "start": 22158
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-sentences",
       "column": 43,
       "end_column": 14,
       "end_line": 477,
@@ -612,22 +644,6 @@ expression: document
         "end": 24791,
         "start": 24656
       }
-    },
-    {
-      "ai_signal": "none",
-      "category": "ste-sentences",
-      "column": 43,
-      "end_column": 12,
-      "end_line": 531,
-      "line": 529,
-      "matched_text": "Do not enable project trust for a\n  repository whose instructions, hooks, skills, or Git metadata you have not\n  reviewed.",
-      "message": "sentence carries 4 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
-      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
-      "severity": "suggestion",
-      "span": {
-        "end": 26010,
-        "start": 25888
-      }
     }
   ],
   "gate": {
@@ -636,18 +652,18 @@ expression: document
   },
   "paragraphs": 68,
   "path": "stacklok-before.md",
-  "per_100_words": 0.469,
+  "per_100_words": 0.497,
   "profile": "relaxed",
   "prose": {
     "errors": 0,
-    "findings": 13,
-    "per_100_words": 0.359,
+    "findings": 14,
+    "per_100_words": 0.387,
     "warnings": 0
   },
   "score": 98.8,
   "sentences": 312,
-  "suggestions": 17,
-  "total_findings": 17,
+  "suggestions": 18,
+  "total_findings": 18,
   "unchecked": [],
   "warnings": 0,
   "words": 3621
