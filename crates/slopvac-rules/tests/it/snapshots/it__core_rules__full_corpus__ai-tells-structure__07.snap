@@ -7,6 +7,7 @@ expression: out
 6122	core:ai-tells-structure.staccato-negative-parallel-frames	11160..11200	"not be confirmed. No issue was filed.\n  "
 6122	core:ai-tells-structure.negative-guarantee-core	17653..17683	"A category level never reaches"
 6128	core:ai-tells-structure.only-verb-restriction	5076..5088	"only reports"
+6129	core:ai-tells-structure.contrastive-appositive	1275..1373	"Each reported fix\n  is eligible on its own, not a promise that all of them apply together: when th"
 6129	core:ai-tells-structure.only-verb-restriction	1224..1234	"only fixes"
 6137	core:ai-tells-structure.contrastive-appositive	9739..9846	"That grant authorizes whatever directory stands at that path in any checkout, not a given content (policies"
 6138	core:ai-tells-structure.negative-guarantee-core	1253..1278	"The message never repeats"

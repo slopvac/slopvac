@@ -1008,11 +1008,12 @@ Keep internal references out of consumer docs
 Keep "no longer" change claims out of a doc body
 
 - **Kind.** pattern (a regular expression)
+- **Part of speech.** The `verb` group is not tagged `JJ`, `JJR`, `JJS`, `VBG` or `VBN`. An entry whose group takes no part in the match passes.
 - **Ships as.** error
 - **Genre levels.** off in `change-comms`, `informal`; suggestion in `decision-record`.
 - **Scope.** prose
 - **Contexts.** skip `change-note`
-- **What.** Flags `no longer` before a change verb, and before a verb that follows `which` or `that` and at most three words. In that clause form, a heuristic for runtime state skips a be-verb before the phrase, `that` after a check such as `verify`, and a listed state or adjective ending after the phrase.
+- **What.** Flags `no longer` before a change verb, and before a verb that follows `which` or `that` and at most three words. In that clause form, a heuristic for runtime state skips a be-verb before the phrase, `that` after a check such as `verify`, and a listed state, or a word tagged as an adjective or participle, after the phrase.
 - **Why.** `No longer` before a change verb, or before a verb in a short `which` or `that` clause, describes the old behavior, and the reader came for the current one. The clause form tells runtime state apart by heuristic, so it can report a state or miss a change.
 - **Fix.** State the current behavior. A changelog or release note carries the delta.
 - **Suppressible with.** `quotation`, `versioned-change-note`. Any other reason is reported, not honoured.
@@ -1844,6 +1845,7 @@ Delete the degree adverb
 Use the verb, not the noun
 
 - **Kind.** pattern (a regular expression)
+- **Part of speech.** The `noun1` group is tagged `NN`, `NNS`, `NNP` or `NNPS`; the token after the `noun1` group is not tagged `NN`, `NNS`, `NNP` or `NNPS`; the `noun2` group is tagged `NN`, `NNS`, `NNP` or `NNPS`; the token after the `noun2` group is not tagged `NN`, `NNS`, `NNP` or `NNPS`. An entry whose group takes no part in the match passes.
 - **Ships as.** error
 - **Scope.** prose
 - **What.** Flags an action buried in a noun after a light verb.
@@ -2256,6 +2258,7 @@ Put the condition before the command
 Write instructions in the imperative
 
 - **Kind.** pattern (a regular expression)
+- **Part of speech.** The `w1` group is tagged `JJ`, `JJR`, `JJS`, `NN`, `NNS`, `NNP` or `NNPS`; the `w2` group is tagged `JJ`, `JJR`, `JJS`, `NN`, `NNS`, `NNP` or `NNPS`; the `w3` group is tagged `JJ`, `JJR`, `JJS`, `NN`, `NNS`, `NNP` or `NNPS`; the `w4` group is tagged `JJ`, `JJR`, `JJS`, `NN`, `NNS`, `NNP` or `NNPS`; the `w5` group is tagged `JJ`, `JJR`, `JJS`, `NN`, `NNS`, `NNP` or `NNPS`; the `w6` group is tagged `JJ`, `JJR`, `JJS`, `NN`, `NNS`, `NNP` or `NNPS`. An entry whose group takes no part in the match passes.
 - **Ships as.** off (warning when enabled)
 - **Scope.** sentence
 - **What.** Flags a step that isn't written as a command.
@@ -2443,6 +2446,7 @@ Use an article or a demonstrative before a noun
 Do not omit the subject after If, When, or Once
 
 - **Kind.** pattern (a regular expression)
+- **Part of speech.** The `participle` group is tagged `VBN`. An entry whose group takes no part in the match passes.
 - **Ships as.** off (warning when enabled)
 - **Scope.** sentence
 - **What.** Flags an opening clause that leaves out its subject.
@@ -2605,9 +2609,10 @@ Use only permitted word forms
 Do not use a domain verb as a noun
 
 - **Kind.** pattern (a regular expression)
+- **Part of speech.** The `that` group is tagged `DT`. An entry whose group takes no part in the match passes.
 - **Ships as.** off (warning when enabled)
 - **Scope.** sentence
-- **What.** Flags one of those verbs used as a noun after an article.
+- **What.** Flags one of those verbs used as a noun after an article or a determiner such as `each`, `no` or `that`.
 - **Why.** A verb used as a noun reads as an action, and a non-native reader or a translator can parse the sentence wrongly.
 - **Fix.** Replace the word with its noun form, or rewrite the sentence around the verb.
 - **Suppressible with.** `identifier-fidelity`, `code-span`, `quotation`, `api-name`. Any other reason is reported, not honoured.

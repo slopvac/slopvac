@@ -43,5 +43,6 @@ expression: out
 6099	core:ai-tells-structure.staccato-negative-parallel-frames	11160..11200	"not be confirmed. No issue was filed.\n  "
 6099	core:ai-tells-structure.negative-guarantee-core	17654..17684	"A category level never reaches"
 6101	core:ai-tells-structure.only-verb-restriction	5078..5090	"only reports"
+6102	core:ai-tells-structure.contrastive-appositive	1272..1370	"Each reported fix\n  is eligible on its own, not a promise that all of them apply together: when th"
 6102	core:ai-tells-structure.only-verb-restriction	1221..1231	"only fixes"
 6104	core:ai-tells-structure.contrastive-appositive	9743..9850	"That grant authorizes whatever directory stands at that path in any checkout, not a given content (policies"

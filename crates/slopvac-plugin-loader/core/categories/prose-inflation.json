@@ -346,8 +346,48 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "\\b(?:perform|performs|performed|conduct|conducts|conducted|carry out|carries out|carried out|undertake|undertakes|undertook|effect|effects|effected|achieve|achieves|achieved|do|does|did|make|makes|provide|provides|give|gives|(?:take|takes)(?!\\s+precedence\\b))(?!\\s+(?:(?:a|an|the|any|some)\\s+)?(?:document|comment|element|segment|environment|argument|fragment|instrument|moment|department|apartment|attachment)s?\\b)\\s+(?:a|an|the|any|some)?\\s*\\w*(?:tion|tions|ment|ments|ance|ence|sion|sions|ysis|yses)\\b|\\b(?:make|makes|made) (?:a|the) (?:decision|choice|selection|determination|comparison|attempt|request|change)\\b|\\b(?:take|takes|took) (?:a|the) (?:look|decision|measurement)\\b|\\b(?:provide|provides|provided) support for\\b|\\b(?:is|are|was|were) (?:responsible for|in charge of) \\w+ing\\b|\\b(?:do|does|did|perform[s]?|make[s]?|carry\\s+out|conduct[s]?|provide[s]?|give[s]?|take[s]?(?!\\s+precedence\\b))(?!\\s+(?:(?:a|an|the|any|some)\\s+)?(?:document|comment|element|segment|environment|argument|fragment|instrument|moment|department|apartment|attachment)s?\\b)\\s+(?:a|an|the)?\\s*\\w+(?:tion|sion|ment|ance|ence|al)\\b|\\b(?:do|does|did|perform[s]?|carry\\s+out|conduct[s]?)\\s+(?:(?:a|an|the)\\s+)?(?:following\\b|(?:warning|reading|accounting|testing|checking|logging|tracking|handling|processing|indexing|rebalancing|sampling|monitoring|reporting|scanning|polling|parsing|sorting|filtering|cleaning)\\b(?=\\s*(?:[.,;:!?)]|$)|\\s+(?:of|when|if|before|after|on|to|for|at)\\b))|\\b(?:make[s]?|provide[s]?|give[s]?|take[s]?)\\s+(?:(?:a|an)\\s+(?:warning|reading|accounting|testing|checking|logging|tracking|handling|processing|indexing|rebalancing|sampling|monitoring|reporting|scanning|polling|parsing|sorting|filtering|cleaning)\\b(?=\\s*(?:[.,;:!?)]|$)|\\s+(?:of|when|if|before|after|on|to|for|at)\\b)|(?:the\\s+)?(?:warning|reading|accounting|testing|checking|logging|tracking|handling|processing|indexing|rebalancing|sampling|monitoring|reporting|scanning|polling|parsing|sorting|filtering|cleaning)\\b(?=\\s+of\\b))|\\b(?:perform|performs|performed|conduct|conducts|conducted|carry\\s+out|carries\\s+out|carried\\s+out)\\s+(?:(?:a|an|the)\\s+)?(?!(?:nothing|something|anything|everything|morning|evening|ceiling|building|railing|drawing|finding|findings|setting|settings|heading|padding|during|string|spring|swing|bring|sibling|following)\\b)\\w{3,}ing\\b(?=\\s*(?:[.,;:!?)]|$)|\\s+(?:of|and|or|across|in|with|during|between|per|from|by|against|over|within|through|via|as|while|until|into|under|when|if|before|after|on|to|for|at)\\b)|\\b(?:do|does|did)\\s+(?:a|an|the)\\s+(?!(?:nothing|something|anything|everything|morning|evening|ceiling|building|railing|drawing|finding|findings|setting|settings|heading|padding|during|string|spring|swing|bring|sibling|following)\\b)\\w{3,}ing\\b(?=\\s*(?:[.,;:!?)]|$)|\\s+(?:of|and|or|across|in|with|during|between|per|from|by|against|over|within|through|via|as|while|until|into|under|when|if|before|after|on|to|for|at)\\b)",
-        "ignore_case": true
+        "pattern": "\\b(?:perform|performs|performed|conduct|conducts|conducted|carry out|carries out|carried out|undertake|undertakes|undertook|effect|effects|effected|achieve|achieves|achieved|do|does|did|make|makes|provide|provides|give|gives|(?:take|takes)(?!\\s+precedence\\b))(?!\\s+(?:(?:a|an|the|any|some|another|every)\\s+)?(?:document|comment|element|segment|environment|argument|fragment|instrument|moment|department|apartment|attachment)s?\\b)\\s+(?:(?:a|an|the|any|some|another|every)\\b)?\\s*(?=(?<noun1>[\\w-]+))\\w*(?:tion|tions|ment|ments|ance|ence|sion|sions|ysis|yses)\\b|\\b(?:make|makes|made) (?:a|the|some|any|another|every) (?:decision|choice|selection|determination|comparison|attempt|request|change)\\b|\\b(?:take|takes|took) (?:a|the|some|any|another|every) (?:look|decision|measurement)\\b|\\b(?:provide|provides|provided) support for\\b|\\b(?:is|are|was|were) (?:responsible for|in charge of) \\w+ing\\b|\\b(?:do|does|did|perform[s]?|make[s]?|carry\\s+out|conduct[s]?|provide[s]?|give[s]?|take[s]?(?!\\s+precedence\\b))(?!\\s+(?:(?:a|an|the|any|some|another|every)\\s+)?(?:document|comment|element|segment|environment|argument|fragment|instrument|moment|department|apartment|attachment)s?\\b)\\s+(?:(?:a|an|the|some|any|another|every)\\b)?\\s*(?=(?<noun2>[\\w-]+))\\w+(?:tion|sion|ment|ance|ence|al)\\b|\\b(?:do|does|did|perform[s]?|carry\\s+out|conduct[s]?)\\s+(?:(?:a|an|the|some|any|another|every)\\s+)?(?:following\\b|(?:warning|reading|accounting|testing|checking|logging|tracking|handling|processing|indexing|rebalancing|sampling|monitoring|reporting|scanning|polling|parsing|sorting|filtering|cleaning)\\b(?=\\s*(?:[.,;:!?)]|$)|\\s+(?:of|when|if|before|after|on|to|for|at)\\b))|\\b(?:make[s]?|provide[s]?|give[s]?|take[s]?)\\s+(?:(?:a|an|some|any|another|every)\\s+(?:warning|reading|accounting|testing|checking|logging|tracking|handling|processing|indexing|rebalancing|sampling|monitoring|reporting|scanning|polling|parsing|sorting|filtering|cleaning)\\b(?=\\s*(?:[.,;:!?)]|$)|\\s+(?:of|when|if|before|after|on|to|for|at)\\b)|(?:the\\s+)?(?:warning|reading|accounting|testing|checking|logging|tracking|handling|processing|indexing|rebalancing|sampling|monitoring|reporting|scanning|polling|parsing|sorting|filtering|cleaning)\\b(?=\\s+of\\b))|\\b(?:perform|performs|performed|conduct|conducts|conducted|carry\\s+out|carries\\s+out|carried\\s+out)\\s+(?:(?:a|an|the|some|any|another|every)\\s+)?(?!(?:nothing|something|anything|everything|morning|evening|ceiling|building|railing|drawing|finding|findings|setting|settings|heading|padding|during|string|spring|swing|bring|sibling|following)\\b)\\w{3,}ing\\b(?=\\s*(?:[.,;:!?)]|$)|\\s+(?:of|and|or|across|in|with|during|between|per|from|by|against|over|within|through|via|as|while|until|into|under|when|if|before|after|on|to|for|at)\\b)|\\b(?:do|does|did)\\s+(?:a|an|the|some|any|another|every)\\s+(?!(?:nothing|something|anything|everything|morning|evening|ceiling|building|railing|drawing|finding|findings|setting|settings|heading|padding|during|string|spring|swing|bring|sibling|following)\\b)\\w{3,}ing\\b(?=\\s*(?:[.,;:!?)]|$)|\\s+(?:of|and|or|across|in|with|during|between|per|from|by|against|over|within|through|via|as|while|until|into|under|when|if|before|after|on|to|for|at)\\b)",
+        "ignore_case": true,
+        "pos": [
+          {
+            "group": "noun1",
+            "tags": [
+              "NN",
+              "NNS",
+              "NNP",
+              "NNPS"
+            ]
+          },
+          {
+            "group": "noun1",
+            "token": "next",
+            "not_tags": [
+              "NN",
+              "NNS",
+              "NNP",
+              "NNPS"
+            ]
+          },
+          {
+            "group": "noun2",
+            "tags": [
+              "NN",
+              "NNS",
+              "NNP",
+              "NNPS"
+            ]
+          },
+          {
+            "group": "noun2",
+            "token": "next",
+            "not_tags": [
+              "NN",
+              "NNS",
+              "NNP",
+              "NNPS"
+            ]
+          }
+        ]
       },
       "exceptions": [
         {
@@ -379,7 +419,7 @@
       "citation": {
         "source": "Retired Vale style — prose-inflation/NominalizedVerb.yml",
         "url": "https://github.com/srobroek/slopvac/blob/d4611bca5c1726d6d9308adce9ade7ac9a09905a/vale-styles/prose-inflation/NominalizedVerb.yml",
-        "note": "SLOP AXIS on a measured base rate: 0.9 hits per 10k words across 147,473 words of human-written technical documentation, against a slop-axis median of 0.8. From Openly's VerbingNouns, widened past its perform/do/run trio to the full light-verb set and anchored so a real noun phrase (\"the validation step\") stays clean. `do`, `make`, `provide`, `give` and `take` count as light verbs only before a noun with a nominalising suffix, which came with the ste-verbs rule that the owner's rule review (2026-12-25) folded into this rule: \"do a verification\" fires, and \"make a backup\" names a real action on a real object and stays clean. `run` is not a light verb: \"run the migration\" names a real action. This is the register prose-density.passive-density measures in aggregate, caught one phrase at a time. Advisory at relaxed: formal-report register is a genre."
+        "note": "SLOP AXIS on a measured base rate: 0.9 hits per 10k words across 147,473 words of human-written technical documentation, against a slop-axis median of 0.8. From Openly's VerbingNouns, widened past its perform/do/run trio to the full light-verb set and anchored so a real noun phrase (\"the validation step\") stays clean. `do`, `make`, `provide`, `give` and `take` count as light verbs only before a noun with a nominalising suffix, which came with the ste-verbs rule that the owner's rule review (2026-12-25) folded into this rule: \"do a verification\" fires, and \"make a backup\" names a real action on a real object and stays clean. `run` is not a light verb: \"run the migration\" names a real action. This is the register prose-density.passive-density measures in aggregate, caught one phrase at a time. Advisory at relaxed: formal-report register is a genre. After a light verb, a word with a nominalising suffix must be tagged as a noun that no noun follows (slopvac-2jwf.5), so `make traditional` and `make a configuration change` stay silent. In the accuracy corpus this drops 26 human and 5 stated-LLM matches, which by one reader's judgement are adjectives, noun modifiers or names."
       }
     },
     {
@@ -392,7 +432,7 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "\\bthe (?:purpose|aim|goal|intent|objective) of this\\s+(?:document|page|guide|topic|article|section|README|readme)\\b|\\bthis (?:document|page|guide|topic|article|README|readme)\\s+(?:describes|explains|shows|covers|outlines|details|introduces|walks you through|will (?:describe|explain|show|cover))\\b|\\bin this (?:document|page|guide|topic|article|post)\\b|\\bby the end of this\\s+(?:document|page|guide|topic|article|tutorial)\\b",
+        "pattern": "\\bthe (?:purpose|aim|goal|intent|objective) of this\\s+(?:document|page|guide|topic|article|section|README|readme)\\b|\\bthis (?:document|page|guide|topic|article|README|readme|tutorial)\\s+(?:describes|explains|shows|covers|outlines|details|introduces|walks you through|will (?:describe|explain|show|cover))\\b|\\bin this (?:document|page|guide|topic|article|post)\\b|\\bby the end of this\\s+(?:document|page|guide|topic|article|tutorial)\\b|(?:^|(?<=[.!?]\\s)|(?<=[.!?]\\s\\s)|(?<=[.!?][\"'”’)\\]]\\s)|(?<=[.!?][\"'”’)\\]]\\s\\s)|(?<=[.!?][\"'”’)\\]]{2}\\s)|(?<=[.!?][\"'”’)\\]]{2}\\s\\s))(?-i:In) this tutorial\\b",
         "ignore_case": true
       },
       "examples": [
@@ -415,7 +455,7 @@
       "citation": {
         "source": "Retired Vale style — prose-inflation/DocumentPreamble.yml",
         "url": "https://github.com/srobroek/slopvac/blob/d4611bca5c1726d6d9308adce9ade7ac9a09905a/vale-styles/prose-inflation/DocumentPreamble.yml",
-        "note": "SLOP AXIS on a measured base rate, and the strongest ratio in the set: 0.7 hits per 10k words across 147,473 words of human-written technical documentation (slop-axis median 0.8), against 177 per 10k on a synthetic generated-slop fixture -- roughly 250x. Announcing the document's own subject before stating any of it is the canonical opening move of generated prose, which is why it is enforced at every tier. From Splunk's UserFocus; the `allows you to` half of that rule lives in prose-agency.false-agency. prose-craft.self-reference covers \"this section\" mid-document. Mechanised half of the structure catalog's \"Meta-narration\" tell."
+        "note": "SLOP AXIS on a measured base rate, and the strongest ratio in the set: 0.7 hits per 10k words across 147,473 words of human-written technical documentation (slop-axis median 0.8), against 177 per 10k on a synthetic generated-slop fixture -- roughly 250x. Announcing the document's own subject before stating any of it is the canonical opening move of generated prose, which is why it is enforced at every tier. From Splunk's UserFocus; the `allows you to` half of that rule lives in prose-agency.false-agency. prose-craft.self-reference covers \"this section\" mid-document. Mechanised half of the structure catalog's \"Meta-narration\" tell. `This tutorial explains` and a sentence that opens on `In this tutorial` match too (slopvac-2jwf.5). In the human documents of the accuracy corpus they add 24 matches, 21 of them announcements by one reader's judgement."
       }
     },
     {

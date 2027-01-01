@@ -157,9 +157,9 @@ expression: "run_record(code, &summary)"
       },
       {
         "category": "prose-inflation",
-        "errors": 50,
-        "findings": 50,
-        "per_100_words": 0.323,
+        "errors": 49,
+        "findings": 49,
+        "per_100_words": 0.316,
         "score": 80.6,
         "suggestions": 0,
         "warnings": 0
@@ -256,10 +256,10 @@ expression: "run_record(code, &summary)"
       },
       {
         "category": "ste-words",
-        "errors": 41,
-        "findings": 41,
-        "per_100_words": 0.265,
-        "score": 88.3,
+        "errors": 42,
+        "findings": 42,
+        "per_100_words": 0.271,
+        "score": 88.2,
         "suggestions": 0,
         "warnings": 0
       },

@@ -26,6 +26,7 @@ expression: out
 5675	core:ai-tells-structure.negative-guarantee-nothing	9390..9403	"files nothing"
 5678	core:ai-tells-structure.staccato-negative-parallel-frames	9106..9146	"not be confirmed. No issue was filed.\n  "
 5683	core:ai-tells-structure.only-verb-restriction	4543..4555	"only reports"
+5684	core:ai-tells-structure.contrastive-appositive	1272..1370	"Each reported fix\n  is eligible on its own, not a promise that all of them apply together: when th"
 5684	core:ai-tells-structure.negative-guarantee-nothing	3170..3184	"writes nothing"
 5684	core:ai-tells-structure.only-verb-restriction	1221..1231	"only fixes"
 5692	core:ai-tells-structure.negative-guarantee-nothing	5658..5673	"changes nothing"

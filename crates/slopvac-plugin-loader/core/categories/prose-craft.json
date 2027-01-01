@@ -254,7 +254,7 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "(?m)(?:^|(?<=[.!?;]\\s)|(?<=^[-*]\\s)|(?<=^>\\s))\\s*[Tt]here\\s+(?:is|are|was|were|will be|has been|have been)\\b|(?:^|(?<=[.!?;]\\s))\\s*[Ii]t\\s+(?:is|was)\\s+(?:important|worth|essential|critical|necessary|useful|helpful|possible|interesting|notable|clear|obvious|apparent|recommended|advisable)\\s+(?:to\\s+)?(?:note|mention|remember|point out|observe|understand|see|say)?\\b",
+        "pattern": "(?m)(?:^|(?<=[.!?;]\\s)|(?<=^[-*]\\s)|(?<=^>\\s))\\s*[Tt]here(?:['’]s\\b|\\s+(?:is|are|was|were|will be|has been|have been)\\b)|(?:^|(?<=[.!?;]\\s))\\s*[Ii]t\\s+(?:is|was)\\s+(?:important|worth|essential|critical|necessary|useful|helpful|possible|interesting|notable|clear|obvious|apparent|recommended|advisable)\\s+(?:to\\s+)?(?:note|mention|remember|point out|observe|understand|see|say)?\\b",
         "ignore_case": false
       },
       "examples": [

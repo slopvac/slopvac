@@ -937,6 +937,42 @@ def test_a_match_fields_override_with_a_malformed_value_is_rejected(
         convert.apply_rule_override("cat", source, rule)
 
 
+def test_a_match_fields_override_adds_pos_entries_to_a_pattern_rule(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    entries = [{"group": "verb", "tags": ["VBN"]}]
+    source = {
+        "id": "rule-a",
+        "name": "Rule A",
+        "message": "m",
+        "kind": "pattern",
+        "pattern": "(?<verb>a)",
+        "provenance": {"source": "s", "note": "n"},
+    }
+    override = {"match_fields": {"pos": {"source_sha256": convert._value_sha256(None), "value": entries}}}
+    monkeypatch.setattr(convert, "RULE_OVERRIDES", {"cat.rule-a": override})
+    out = convert.apply_rule_override("cat", source, convert.convert_rule(source))
+    assert out["match"]["pos"] == entries
+
+
+@pytest.mark.parametrize("value", [[], ["verb"], [{"tags": ["VBN"]}]])
+def test_a_malformed_pos_override_is_rejected(
+    monkeypatch: pytest.MonkeyPatch, value: object
+) -> None:
+    source = {
+        "id": "rule-a",
+        "name": "Rule A",
+        "message": "m",
+        "kind": "pattern",
+        "pattern": "(?<verb>a)",
+        "provenance": {"source": "s", "note": "n"},
+    }
+    override = {"match_fields": {"pos": {"source_sha256": convert._value_sha256(None), "value": value}}}
+    monkeypatch.setattr(convert, "RULE_OVERRIDES", {"cat.rule-a": override})
+    with pytest.raises(convert.ConversionError, match="malformed"):
+        convert.apply_rule_override("cat", source, convert.convert_rule(source))
+
+
 @pytest.mark.parametrize("group", ["fields", "match_fields"])
 def test_a_drifted_converted_value_rejects_a_field_override(
     monkeypatch: pytest.MonkeyPatch, group: str

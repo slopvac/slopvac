@@ -71,7 +71,7 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "(?=(?:the|a|an|this|that|these|those|our|your|my|his|her|its|their)\\s)(?:^|(?<=[.!?][ \\t]{1,200}))(?:the|a|an|this|that|these|those|our|your|my|his|her|its|their)\\s+[\\w-]+(?:\\s+[\\w-]+){0,3}\\s+(?:is|are|was|were|does|do|did|has|have|had|can|cannot|will|would|should|must|[a-z][\\w-]*(?:s|ed))\\b(?:\\s+[\\w-]+){0,6}\\s*[,;]\\s+(?![^.!?\\n]{0,60}(?:\\b(?:need|needs|require|requires|required|must|should)\\b|[`\\x00]))(?:(?:it|this|that|they|these|those)\\s+(?:is|are|was|were|does|do|did|has|have|had|can|cannot|will|would|should|must)\\s+not|not)\\s+[^.!?\\n]{1,50}",
+        "pattern": "(?=(?:the|a|an|this|that|these|those|our|your|my|his|her|its|their|any|each|every)\\s)(?:^|(?<=[.!?][ \\t]{1,200}))(?:the|a|an|this|that|these|those|our|your|my|his|her|its|their|any|each|every)\\s+[\\w-]+(?:\\s+[\\w-]+){0,3}\\s+(?:is|are|was|were|does|do|did|has|have|had|can|cannot|will|would|should|must|[a-z][\\w-]*(?:s|ed))\\b(?:\\s+[\\w-]+){0,6}\\s*[,;]\\s+(?![^.!?\\n]{0,60}(?:\\b(?:need|needs|require|requires|required|must|should)\\b|[`\\x00]))(?:(?:it|this|that|they|these|those)\\s+(?:is|are|was|were|does|do|did|has|have|had|can|cannot|will|would|should|must)\\s+not|not)\\s+[^.!?\\n]{1,50}",
         "ignore_case": true
       },
       "contexts": {
@@ -544,7 +544,11 @@
           "we'll explore",
           "we'll walk through",
           "in this guide",
-          "buckle up"
+          "buckle up",
+          "we will dive into",
+          "we'll dive into",
+          "we will explore",
+          "we will walk through"
         ],
         "ignore_case": true
       },
@@ -580,7 +584,7 @@
       "citation": {
         "source": "AI tells catalog — structure.md (\"Meta-narration\")",
         "url": "https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing",
-        "note": "Mechanizable core. The document-opening frame is already mechanised as prose-inflation.document-preamble at a MEASURED 250x slop ratio; this token list reaches the mid-document and imperative forms that rule's anchors miss. Judgement remainder in ai-tells-structure.meta-narration-remainder. Overlaps upstream ai-tells.Metacommentary, ai-tells.UnpackExplore, and ai-tells.StructureAnnouncements, all of which stay enabled."
+        "note": "Mechanizable core. The document-opening frame is already mechanised as prose-inflation.document-preamble at a MEASURED 250x slop ratio; this token list reaches the mid-document and imperative forms that rule's anchors miss. Judgement remainder in ai-tells-structure.meta-narration-remainder. Overlaps upstream ai-tells.Metacommentary, ai-tells.UnpackExplore, and ai-tells.StructureAnnouncements, all of which stay enabled. `we will dive into` and `we'll dive into` match too, as do `we will explore` and `we will walk through` (slopvac-2jwf.5). `we will` before cover, discuss, explain, introduce, go through, go over or look at stays silent, because the same words also state a commitment (`we will cover the recovery costs`); meta-narration-remainder takes those sentences."
       }
     },
     {
