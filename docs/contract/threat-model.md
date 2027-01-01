@@ -313,7 +313,6 @@ The limits above that are specific to ZIP, XML and PNG have no `data.budget` nam
 
 A ZIP structure failure is `extract-malformed`: one shared code for all checks, with no `data` field that names the failed check. `slopvac-office` names each failed check internally (`crates/slopvac-office/src/error.rs:101`), but its mapping to the extraction outcome drops the name (`crates/slopvac-office/src/extract.rs:39`). A consumer branches on `extract-malformed` and never parses the message.
 
-
 The in-flight budget is the only allocation budget that covers concurrent documents. Its numbers belong to plugin-protocol.md.
 
 ## 6. Threat register
