@@ -143,10 +143,11 @@ impl Route {
     }
 }
 
-/// How the route checks of one config show its config files: each file on disk that the run
-/// shows inside the project, relative to the project root, as the run shows it; any other file
-/// as the config names it. A nested config names its own file `slopvac.toml`, so without these
-/// labels a refusal of its setting would point at the root config (config.md, section 1.4).
+/// How the route checks of one config show its config files: each file on disk as the run shows
+/// it, relative to the project root inside the project and as `<external>/<name>` outside it;
+/// a file not on disk as the config names it. A nested config names its own file
+/// `slopvac.toml`, so without these labels a refusal of its setting would point at the root
+/// config (config.md, section 1.4).
 #[derive(Clone, Debug, Default)]
 pub(crate) struct FileLabels(BTreeMap<String, String>);
 
@@ -157,11 +158,7 @@ impl FileLabels {
             config
                 .files
                 .iter()
-                .filter_map(|file| {
-                    let label = shown(file.resolved.as_deref()?);
-                    (!label.starts_with(slopvac_fs::EXTERNAL))
-                        .then(|| (file.display.clone(), label))
-                })
+                .filter_map(|file| Some((file.display.clone(), shown(file.resolved.as_deref()?))))
                 .collect(),
         )
     }

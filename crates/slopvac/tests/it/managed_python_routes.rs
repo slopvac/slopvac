@@ -9,12 +9,6 @@
 //! files, so the synced-plugin load does not refuse it first and the route's own preflight
 //! answers.
 #![cfg(unix)]
-#![allow(
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unwrap_used,
-    reason = "test code: a panic is a failed test"
-)]
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -23,7 +17,8 @@ use std::process::Output;
 
 use rstest::rstest;
 use serde_json::Value;
-use snapbox::cmd::{Command, cargo_bin};
+
+use crate::binary_run;
 
 /// How a route reports its refusal: the root notices of a JSON lint report, or only the
 /// diagnostic on standard error, for a command with no JSON error output.
@@ -39,6 +34,10 @@ struct Project {
     root: tempfile::TempDir,
 }
 
+#[expect(
+    clippy::unwrap_used,
+    reason = "test helper: a failed set-up or read is a failed test"
+)]
 impl Project {
     /// The plugin declares `hook`, and the config ends with `routes`.
     fn new(hook: &str, routes: &str) -> Self {
@@ -103,46 +102,13 @@ impl Project {
         self.root.path().join("project")
     }
 
-    /// `HOME` and the XDG directories of every run, each below the temporary root.
-    fn user_dirs(&self) -> [(&'static str, PathBuf); 5] {
-        let home = self.root.path().join("home");
-        let dirs = [
-            ("HOME", home.clone()),
-            ("XDG_CACHE_HOME", home.join("cache")),
-            ("XDG_CONFIG_HOME", home.join("config")),
-            ("XDG_DATA_HOME", home.join("data")),
-            ("XDG_STATE_HOME", home.join("state")),
-        ];
-        for (name, path) in &dirs {
-            assert!(
-                path.starts_with(self.root.path()),
-                "{name} is outside the test's root: {}",
-                path.display()
-            );
-        }
-        dirs
-    }
-
-    /// The binary in the project with `args`, and `--offline` first when `offline`.
+    /// The binary in the project with `args`, and `--offline` first when `offline`, through the
+    /// shared harness with `HOME` and the XDG directories below the temporary root, outside the
+    /// project, and `CI` unset.
     fn slopvac(&self, offline: bool, args: &[&str]) -> Output {
-        let mut cmd = Command::new(cargo_bin!("slopvac"))
+        let mut cmd = binary_run::command(&self.root.path().join("home"))
             .current_dir(self.dir())
-            .env("SLOPVAC_NO_UPDATE_CHECK", "1")
-            .env("NO_COLOR", "1");
-        for (name, path) in self.user_dirs() {
-            cmd = cmd.env(name, path);
-        }
-        for var in [
-            "SLOPVAC_OFFLINE",
-            "SLOPVAC_LOG",
-            "SLOPVAC_CACHE_DIR",
-            "SLOPVAC_TRUST",
-            "CI",
-            "FORCE_COLOR",
-            "CLICOLOR_FORCE",
-        ] {
-            cmd = cmd.env_remove(var);
-        }
+            .env_remove("CI");
         if offline {
             cmd = cmd.arg("--offline");
         }
@@ -158,9 +124,14 @@ fn stderr_codes(stderr: &str) -> Vec<&str> {
         .collect()
 }
 
-/// The codes of the root notices of a JSON lint report.
+/// The codes of the root notices of a JSON lint report, which must match the published schema.
+#[expect(
+    clippy::expect_used,
+    reason = "test helper: a report that is not JSON is a failed test"
+)]
 fn notice_codes(stdout: &[u8]) -> Vec<String> {
     let report: Value = serde_json::from_slice(stdout).expect("a JSON report");
+    binary_run::assert_valid(&report);
     report["notices"]
         .as_array()
         .expect("notices")
