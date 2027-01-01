@@ -1374,8 +1374,11 @@ fn reporter_sets(
     // Both `lint` and `lint --explain-config` call hooks: an explanation starts a mapped
     // extractor to read a binary input, so the limit on routed code plugins applies to both.
     let offline = request.offline || root.is_some_and(|c| crate::preflight::Network::of(c).offline);
-    let plugins = RunPlugins::of(root, run_root)?;
     let shown = |path: &Path| redact::shown_path(path, &request.root);
+    let mut plugins = RunPlugins::of(root, run_root)?;
+    if let Some(config) = root {
+        plugins = plugins.with_shown_places(config, &shown);
+    }
     let ignored: Vec<_> = root
         .and_then(|config| plugin_sets::env_ignored(config, &plugins, &shown))
         .into_iter()
