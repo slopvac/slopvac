@@ -572,15 +572,24 @@ def real_sync(tmp_path, monkeypatch, slopvac_binary):
     return go
 
 
-def test_the_contract_jobs_sync_needs_no_registry(tmp_path, monkeypatch, slopvac_binary):
+def test_the_contract_jobs_sync_needs_no_registry(tmp_path, monkeypatch, slopvac_binary, capfd):
     """The Action contract job syncs this repository's lockfile, so an unreachable registry
     must not fail it. The sync runs under the job's `env`, on a machine that never fetched
     the revocation list, with every HTTPS request refused.
+
+    Exit 0 is not enough: the step also passes when it finds no lockfile and syncs nothing.
+    So the binary's own report must list the plugins that the lockfile locks.
     """
     workflow = ROOT / ".github" / "workflows" / "action-test.yml"
     job = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]["action"]
     binary_path = str(Path(slopvac_binary).resolve())
     monkeypatch.chdir(ROOT)
+    run = action._run
+
+    def run_as_json(command, env, escapes):
+        return run([*command, "--format", "json"], env, escapes)
+
+    monkeypatch.setattr(action, "_run", run_as_json)
     # Only the job's own `env` may turn the network off.
     for name in ("SLOPVAC_OFFLINE", "LOCKFILE", "NO_PROXY", "no_proxy"):
         monkeypatch.delenv(name, raising=False)
@@ -600,6 +609,14 @@ def test_the_contract_jobs_sync_needs_no_registry(tmp_path, monkeypatch, slopvac
             "XDG_CACHE_HOME": str(tmp_path / "cache"),
         }
         assert action.sync(env) == 0
+    out = capfd.readouterr().out
+    assert out.startswith("{"), f"the binary did not report a sync: {out!r}"
+    report = json.loads(out)
+    assert report["command"] == "sync"
+    lock = tomllib.loads((ROOT / action.LOCKFILE).read_text(encoding="utf-8"))
+    locked = [(plugin["id"], plugin["version"]) for plugin in lock["plugins"]]
+    assert locked
+    assert [(p["id"], p["version"]) for p in report["result"]["plugins"]] == locked
 
 
 def test_real_sync_accepts_a_lockfile_with_no_plugins(real_sync, capfd):
