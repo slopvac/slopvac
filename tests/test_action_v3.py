@@ -5,6 +5,7 @@ import json
 import os
 import re
 import signal
+import socket
 import stat
 import subprocess
 import sys
@@ -569,6 +570,36 @@ def real_sync(tmp_path, monkeypatch, slopvac_binary):
         return action.sync({**env, **extra})
 
     return go
+
+
+def test_the_contract_jobs_sync_needs_no_registry(tmp_path, monkeypatch, slopvac_binary):
+    """The Action contract job syncs this repository's lockfile, so an unreachable registry
+    must not fail it. The sync runs under the job's `env`, on a machine that never fetched
+    the revocation list, with every HTTPS request refused.
+    """
+    workflow = ROOT / ".github" / "workflows" / "action-test.yml"
+    job = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]["action"]
+    binary_path = str(Path(slopvac_binary).resolve())
+    monkeypatch.chdir(ROOT)
+    # Only the job's own `env` may turn the network off.
+    for name in ("SLOPVAC_OFFLINE", "LOCKFILE", "NO_PROXY", "no_proxy"):
+        monkeypatch.delenv(name, raising=False)
+    # Bound and never listening: every connection to it is refused.
+    with socket.socket() as closed:
+        closed.bind(("127.0.0.1", 0))
+        proxy = f"http://127.0.0.1:{closed.getsockname()[1]}"
+        for name in ("ALL_PROXY", "all_proxy", "HTTPS_PROXY", "https_proxy"):
+            monkeypatch.setenv(name, proxy)
+        env = {
+            **{k: v for k, v in job["env"].items() if "${{" not in v},
+            "BINARY": binary_path,
+            "CI": "true",
+            "HOME": str(tmp_path / "home"),
+            "XDG_DATA_HOME": str(tmp_path / "data"),
+            "XDG_STATE_HOME": str(tmp_path / "state"),
+            "XDG_CACHE_HOME": str(tmp_path / "cache"),
+        }
+        assert action.sync(env) == 0
 
 
 def test_real_sync_accepts_a_lockfile_with_no_plugins(real_sync, capfd):
