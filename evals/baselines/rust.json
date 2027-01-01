@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "commit": "71034d783fbfc6ffa3a260b4eaff03d72a3ce2c6",
+  "commit": "d3542d02a538422f784d52f6ab745409bc381418",
   "manifest_sha256": "0546711beca9aa4386c2dfedd841064d22ca535ce90f8871cf7aa4f3379dbd07",
   "human_words": 395045,
   "rules": {
@@ -822,7 +822,7 @@
       "human_findings": 2
     },
     "core:prose-inclusive.device-assumption": {
-      "human_findings": 55
+      "human_findings": 50
     },
     "core:prose-inclusive.exclusive": {
       "recall": {
