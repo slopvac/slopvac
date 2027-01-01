@@ -231,6 +231,13 @@ fn rules_in(
     out: &mut dyn std::io::Write,
 ) -> Result<u8, CliError> {
     let filter = Filter::from_matches(m)?.resolved(set)?;
+    // A genre's checklist and listing show the levels its genre chain gives, as lint applies
+    // them to a document of that genre (`docs/contract/profiles.md`, "Judgement rules").
+    let in_genre = filter
+        .genre
+        .as_ref()
+        .map(|genre| sev.in_genre(genre.as_str(), set.presets()));
+    let sev = in_genre.as_ref().unwrap_or(sev);
     let picked = selected(set, &filter);
     let text = match format_of(m) {
         "json" => rules_json(set, &picked, sev)?,

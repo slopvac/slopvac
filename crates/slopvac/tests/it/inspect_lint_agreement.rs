@@ -1842,3 +1842,58 @@ fn explain_shows_a_core_default_off_rule_as_off_without_a_config() {
     let dir = tempfile::tempdir().expect("tempdir");
     assert_eq!(explain_level(dir.path(), RULE), "off", "explain");
 }
+
+/// A judgement rule that the `explanation` genre turns off, in a category that the genre
+/// inherits the recommendation of from `consumer`.
+const GENRE_OFF_RULE: &str = "core:ai-tells-structure.contrastive-inversion-remainder";
+
+// profiles.md, "Judgement rules": the checklist for a genre lists the judgement rules whose
+// level is not `off`. `rules --genre` shows each rule at the level that `lint` resolves for a
+// document of that genre, so a rule the genre turns off shows as `off` and leaves the checklist.
+#[test]
+fn rules_for_a_genre_shows_the_levels_lint_resolves_for_that_genre() {
+    let dir = project("schema_version = 3\n");
+    fs::write(
+        dir.path().join("doc.md"),
+        "---\nslopvac:\n  v: 3\n  genre: explanation\n---\n\nHi.\n",
+    )
+    .expect("doc");
+    let listed = json_stdout(
+        dir.path(),
+        &["rules", "--genre", "explanation", "--format", "json"],
+    );
+    let levels: std::collections::BTreeMap<&str, &str> = listed["rules"]
+        .as_array()
+        .expect("rules")
+        .iter()
+        .map(|r| {
+            let level = r["effective_severity"]
+                .as_str()
+                .expect("effective_severity");
+            (r["id"].as_str().expect("id"), level)
+        })
+        .collect();
+    assert_eq!(levels.get(GENRE_OFF_RULE), Some(&"off"), "rules level");
+    let explained = json_stdout(
+        dir.path(),
+        &["lint", "--explain-config", "--format", "json", "doc.md"],
+    );
+    let settings = explained["inputs"][0]["settings"]
+        .as_array()
+        .expect("settings");
+    let mut compared = 0;
+    for setting in settings {
+        let key = setting["key"].as_str().expect("key");
+        let Some(rule) = key
+            .strip_prefix("rules.\"")
+            .and_then(|k| k.strip_suffix('"'))
+        else {
+            continue;
+        };
+        if let (Some(level), Some(value)) = (levels.get(rule), setting["value"].as_str()) {
+            assert_eq!(*level, value, "rules level of {rule}");
+            compared += 1;
+        }
+    }
+    assert!(compared > 0, "no rule level to compare: {explained}");
+}
