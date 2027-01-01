@@ -145,11 +145,12 @@ The 2.x engine measures these names: `sentence_words`, `clause_boundaries`, `par
 `passive_ratio`, `hedge_per_100_words`, `abstraction_density`, `concrete_referents_per_paragraph`,
 `paragraph_words_stdev`, `adjectives_per_noun`, `consecutive_bold_colon_bullets`,
 `multiword_noun_words`, `coordinated_items`, `bold_spans_per_1000_words` and `dash_per_1000_words`.
-3.0 measures three of them on part-of-speech tags, for a plugin rule as for a core one:
+3.0 measures four of them on part-of-speech tags, for a plugin rule as for a core one:
 
 - `adjectives_per_noun` counts adjectives per common noun, and is 0 in a document with fewer than 10 common nouns;
 - `multiword_noun_words` is the longest run of nouns and adjectives that ends in a noun;
-- `coordinated_items` leaves out an item with its own subject and verb.
+- `coordinated_items` leaves out an item after the first that opens a clause: after any adverbs, the item starts with a run of determiners, adjectives, nouns and pronouns that ends in a noun, pronoun or determiner, and then a finite verb (`and the new worker exits`). A subject and verb later in an item, as in `a loader that it invokes`, leave the item in;
+- `enumerating_paragraph_words` counts a sentence as a series with the `coordinated_items` count, so it changes with it.
 
 A plugin can add a metric. A rule that names a metric nothing measures is reported as unchecked, never as clean.
 3.0 adds `pattern_per_1000_words`. It counts the matches of the rule's `match.pattern` in the document's markup, with code blocks, front matter, inline code and HTML comments masked, per 1,000 prose words, as `dash_per_1000_words` does.

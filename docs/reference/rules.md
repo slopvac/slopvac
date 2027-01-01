@@ -2415,7 +2415,7 @@ Use a vertical list for complex content
 - **Kind.** metric (a counted measurement against a threshold)
 - **Ships as.** off (warning when enabled)
 - **Scope.** sentence
-- **What.** Flags a sentence that lists four or more items inline. An item with its own subject and verb is a clause and does not count.
+- **What.** Flags a sentence that lists four or more items inline. An item that opens with its own subject and verb is a clause and does not count.
 - **Why.** A run of four or more items in one sentence hides each item, while a vertical list lets the reader scan them and check each one off.
 - **Fix.** Move the items into a vertical list under a short lead-in. When the items have attributes, a table may fit better.
 - **Suppressible with.** `quotation`, `code-span`. Any other reason is reported, not honoured.

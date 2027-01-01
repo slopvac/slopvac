@@ -138,6 +138,22 @@ fn a_series_is_measured_in_items() {
     assert_eq!(hits(&doc), [(1, "Got 4 over 3.".to_owned())]);
 }
 
+/// An item after the first that opens with its own subject and finite verb is a clause and
+/// is left out of the count; a clause inside an item leaves the item in.
+#[rstest]
+#[case::a_relative_clause_inside_a_middle_item(
+    "We ship the parser, a loader that it invokes, the cache, and the report.\n",
+    "Got 4 over 2."
+)]
+#[case::a_last_item_with_a_modified_subject(
+    "We ship a parser, a loader, a cache, and the new worker stopped.\n",
+    "Got 3 over 2."
+)]
+fn a_series_leaves_out_an_item_that_opens_a_clause(#[case] text: &str, #[case] message: &str) {
+    let doc = lint(&gt("coordinated_items", 2.0), text);
+    assert_eq!(hits(&doc), [(1, message.to_owned())]);
+}
+
 #[test]
 fn a_paragraph_counts_its_sentences_but_a_list_item_does_not() {
     let rule = metric(

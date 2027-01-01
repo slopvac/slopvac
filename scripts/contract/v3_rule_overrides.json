@@ -3047,7 +3047,7 @@
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Flags a sentence that lists four or more items inline. An item with its own subject and verb is a clause and does not count."
+        "value": "Flags a sentence that lists four or more items inline. An item that opens with its own subject and verb is a clause and does not count."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -3076,7 +3076,7 @@
       }
     },
     "source_note_sha256": "6d5f4b73b80b7aac59a7547984617d131bd19dc1b630e292b7ed65e2146939c6",
-    "note": "The specification states the rule as a direction rather than a threshold, so the four-item trigger is our operational choice: three coordinated items still read cleanly inline, and the count is what a checker can measure. Since 3.0 an item after the first that holds a word tagged as a noun, pronoun or determiner just before a finite verb is a clause, not an item, and does not count; the item after the conjunction counts as a clause only when it opens with one (\"and it stops\"), so \"and restart the pool before you deploy\" stays an item. The tags come from slopvac-pos. On the committed eval corpus human findings went from 1.10 to 0.70 per 1,000 words and stated-LLM findings from 2.92 to 2.03. One reader (the agent) labelled 20 findings of each kind: 15 of 20 kept findings and 1 of 20 dropped findings were lists. A verb the tagger reads as a plural noun (\"the run fails\") still counts as an item. prose-block counts its series with the same counter."
+    "note": "The specification states the rule as a direction rather than a threshold, so the four-item trigger is our operational choice: three coordinated items still read cleanly inline, and the count is what a checker can measure. Since 3.0 an item after the first that opens a clause is not an item and does not count: after any adverbs, prepositions and subordinating conjunctions, the item starts with words tagged as determiners, adjectives, nouns and pronouns, the last a noun, pronoun or determiner, then a finite verb (\"and the new worker stopped\", \"because they are fast\"). A subject and verb later in an item belong to a clause inside it, so \"a loader that it invokes\" and \"and restart the pool before you deploy\" stay items. The tags come from slopvac-pos. On the committed eval corpus human findings went from 1.10 to 0.70 per 1,000 words and stated-LLM findings from 2.92 to 2.03. One reader (the agent) labelled 20 findings of each kind: 15 of 20 kept findings and 1 of 20 dropped findings were lists. Testing only the opening of every item, not any subject and verb in a middle item, then added 31 human findings and removed 1 (the CLI over the same documents); about 7 of 20 sampled additions were lists. A verb the tagger reads as a plural noun (\"the run fails\") still counts as an item. prose-block counts its series with the same counter."
   },
   "ste-sentences.missing-connector-between-related-sentences": {
     "why": "3.x only: the owner's rule review (2026-12-24, rule 40) sets the rule text, which the frozen 2.x YAML does not carry.",

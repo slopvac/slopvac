@@ -67,6 +67,10 @@ pub enum PartOfSpeech {
     Pronoun,
     /// `DT`: a determiner, which can stand as a subject (`this runs`).
     Determiner,
+    /// `RB`, `RBR`, `RBS` or `WRB`: an adverb.
+    Adverb,
+    /// `IN`: a preposition or a subordinating conjunction (`because`, `if`).
+    Preposition,
     /// Any other tag, punctuation included.
     Other,
 }
@@ -84,6 +88,11 @@ impl PartOfSpeech {
             self,
             Self::Noun | Self::PluralNoun | Self::ProperNoun | Self::Pronoun | Self::Determiner
         )
+    }
+
+    /// A word that can sit in a subject: one that can end it, or an adjective.
+    const fn in_subject(self) -> bool {
+        self.ends_subject() || matches!(self, Self::Adjective)
     }
 }
 
@@ -104,11 +113,14 @@ pub fn clause_boundaries(sentence: &str) -> Result<usize, TextError> {
 /// Items in the coordinated series of a sentence, or 0 without a conjunction.
 ///
 /// Counts the commas before the first conjunction and adds two. An item after the first
-/// that holds a subject just before a finite verb is a clause, not an item, and is not
-/// counted: `it reads the file` in `When it starts, it reads the file, and it stops`. The
-/// item after the conjunction is a clause only when it opens with one (`and it stops`, `and
-/// the run fails`): a subject and verb later in it belong to a clause inside the item, as
-/// `before you deploy` does in `and restart the pool before you deploy`.
+/// that opens a clause is not an item and is not counted. An item opens a clause when its
+/// words, after any adverbs, prepositions and subordinating conjunctions, start with a
+/// subject and a finite verb: a run of determiners, adjectives, nouns and pronouns that ends
+/// in a noun, a pronoun or a determiner, then a finite verb. `it reads the file` in `When it
+/// starts, it reads the file, and it stops` is a clause, and so are `because they are fast`,
+/// `it stops` and `and then the new worker exits`. A subject and verb later in an item belong
+/// to a clause inside the item, as `that it invokes` does in `a loader that it invokes` and
+/// `before you deploy` in `and restart the pool before you deploy`, and the item counts.
 /// `words` are the tagged words of `sentence`, in order, with offsets in `sentence`; without
 /// them every item counts.
 pub fn coordinated_items(sentence: &str, words: &[TaggedWord]) -> Result<usize, TextError> {
@@ -126,25 +138,30 @@ pub fn coordinated_items(sentence: &str, words: &[TaggedWord]) -> Result<usize, 
         .map_or(sentence.len(), |i| end + i);
     let clauses = bounds
         .windows(2)
-        .map(|pair| (pair[0]..pair[1], usize::MAX))
-        .chain(std::iter::once((last, 2)))
-        .filter(|(item, reach)| holds_clause(words, item, *reach))
+        .map(|pair| pair[0] + 1..pair[1])
+        .chain(std::iter::once(last))
+        .filter(|item| opens_clause(words, item))
         .count();
     Ok(items - clauses)
 }
 
-/// Whether the words inside `item` hold a subject word just before a finite verb, with the
-/// subject word among the first `reach` words of the item.
-fn holds_clause(words: &[TaggedWord], item: &Range<usize>, reach: usize) -> bool {
+/// Whether the words inside `item`, after any adverbs, prepositions and subordinating
+/// conjunctions, start with a subject and a finite verb: a run of words that can sit in a
+/// subject, the last of which can end one, then a finite verb.
+fn opens_clause(words: &[TaggedWord], item: &Range<usize>) -> bool {
     let from = words.partition_point(|w| w.range.start < item.start);
-    let inside = words[from..]
+    let mut inside = words[from..]
         .iter()
         .take_while(|w| w.range.end <= item.end)
-        .collect::<Vec<_>>();
-    inside
-        .windows(2)
-        .take(reach)
-        .any(|pair| pair[0].pos.ends_subject() && pair[1].pos == PartOfSpeech::FiniteVerb)
+        .map(|w| w.pos)
+        .skip_while(|&pos| matches!(pos, PartOfSpeech::Adverb | PartOfSpeech::Preposition))
+        .peekable();
+    let mut subject_end = None;
+    while let Some(pos) = inside.next_if(|pos| pos.in_subject()) {
+        subject_end = Some(pos);
+    }
+    subject_end.is_some_and(PartOfSpeech::ends_subject)
+        && inside.next() == Some(PartOfSpeech::FiniteVerb)
 }
 
 /// Words in a stack, counting a run of capitalised words as one name. A stack of only
@@ -215,7 +232,7 @@ pub fn longest_noun_stack(sentence: &str, words: &[TaggedWord]) -> (usize, Optio
 
 /// Adjectives that count or pick out rather than describe, as a determiner does: `multiple
 /// retry backoff modes` is a stack of three. The tagger tags them `JJ`, and a reader does
-/// not parse them as part of the stack. Sorted, for `binary_search`.
+/// not parse them as part of the stack.
 const QUANTIFYING_ADJECTIVES: [&str; 17] = [
     "additional",
     "certain",
@@ -241,9 +258,9 @@ const QUANTIFYING_ADJECTIVES: [&str; 17] = [
 fn can_stack(sentence: &str, word: &TaggedWord) -> bool {
     let text = &sentence[word.range.clone()];
     let describes = || {
-        QUANTIFYING_ADJECTIVES
-            .binary_search(&text.to_ascii_lowercase().as_str())
-            .is_err()
+        !QUANTIFYING_ADJECTIVES
+            .iter()
+            .any(|q| q.eq_ignore_ascii_case(text))
     };
     is_plain_word(text)
         && (word.pos.is_noun() || (word.pos == PartOfSpeech::Adjective && describes()))
@@ -360,7 +377,7 @@ mod tests {
     use super::*;
 
     use PartOfSpeech::{Adjective as J, Determiner as D, FiniteVerb as V, Noun as N, Other as O};
-    use PartOfSpeech::{Pronoun as P, ProperNoun as Np};
+    use PartOfSpeech::{Adverb as R, Preposition as I, Pronoun as P, ProperNoun as Np};
 
     /// The words of `text`, each split at white space and tagged in turn by `tags`. A
     /// comma or full stop that ends a word is a token of its own, tagged [`PartOfSpeech::Other`].
@@ -442,6 +459,31 @@ mod tests {
     }
 
     #[test]
+    fn an_adverb_before_the_subject_still_opens_a_clause() {
+        let text = "We ship a, b, c, and then it stops.";
+        assert_eq!(items(text, &[P, V, D, N, N, O, R, P, V]), 3);
+    }
+
+    #[test]
+    fn a_middle_item_that_a_subordinating_conjunction_opens_is_a_clause() {
+        let text = "We ship it, because it is fast, the cache, and the report.";
+        assert_eq!(items(text, &[P, V, P, I, P, V, J, D, N, O, D, N]), 3);
+    }
+
+    #[test]
+    fn a_last_item_that_opens_with_a_modified_subject_is_a_clause() {
+        let text = "We ship a parser, a loader, a cache, and the new worker exits.";
+        assert_eq!(items(text, &[P, V, D, N, D, N, D, N, O, D, J, N, V]), 3);
+    }
+
+    #[test]
+    fn a_relative_clause_inside_a_middle_item_does_not_make_it_a_clause() {
+        // `it invokes` is a clause inside the item `a loader that it invokes`.
+        let text = "We ship the parser, a loader that it invokes, the cache, and the report.";
+        assert_eq!(items(text, &[P, V, D, N, D, N, O, P, V, D, N, O, D, N]), 4);
+    }
+
+    #[test]
     fn a_clause_inside_the_last_item_does_not_make_it_a_clause() {
         // `you deploy` opens a clause inside the item `restart the pool before you deploy`.
         let text = "Open a, set b, set c, and restart the pool before you deploy.";
@@ -476,11 +518,6 @@ mod tests {
             stack(text, &[N, N, N, N, J]),
             (4, Some("cache key prefix length"))
         );
-    }
-
-    #[test]
-    fn the_quantifying_adjective_list_is_sorted_for_binary_search() {
-        assert!(QUANTIFYING_ADJECTIVES.is_sorted());
     }
 
     #[test]

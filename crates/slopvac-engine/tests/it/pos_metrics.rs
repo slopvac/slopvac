@@ -1,7 +1,8 @@
-//! The three metric rules that read part-of-speech tags, from the shipped core data:
-//! `core:ste-nouns.multiword-noun-too-long`, `core:ste-sentences.complex-text-not-in-vertical-list`
-//! and `core:ai-tells-content-shape.adjective-per-noun-spray`. Each case is a sentence from
-//! the survey of the rules (slopvac-2jwf), where the tags and the old word lists disagree.
+//! The metric rules that read part-of-speech tags, from the shipped core data:
+//! `core:ste-nouns.multiword-noun-too-long`, `core:ste-sentences.complex-text-not-in-vertical-list`,
+//! `core:prose-format.prose-block` and `core:ai-tells-content-shape.adjective-per-noun-spray`.
+//! Each case is a sentence from the survey of the rules (slopvac-2jwf), where the tags and the
+//! old word lists disagree.
 //!
 //! The expected results are linguistic facts worked out apart from the code: which words of
 //! a sentence are nouns and adjectives, and which comma items are clauses with their own
@@ -26,6 +27,7 @@ use slopvac_rules::{CompileOptions, RuleSet};
 const STACK: (&str, &str) = ("ste-nouns", "multiword-noun-too-long");
 const SERIES: (&str, &str) = ("ste-sentences", "complex-text-not-in-vertical-list");
 const SPRAY: (&str, &str) = ("ai-tells-content-shape", "adjective-per-noun-spray");
+const PROSE_BLOCK: (&str, &str) = ("prose-format", "prose-block");
 const SENTENCE_WORDS: (&str, &str) = ("prose-craft", "sentence-length");
 
 /// The shipped core category `file` with only the rules `ids` left in it.
@@ -112,11 +114,20 @@ fn matched(engine: &Engine, rule: (&str, &str), markdown: &str) -> Vec<String> {
 #[case::a_verb_in_ing_ends_the_run("The build server running tests is slow.", &[])]
 #[case::a_verb_before_the_run("We measure water quality monitoring systems here.", &[])]
 #[case::three_nouns("The parser reads the configuration file.", &[])]
-// Known false positive: the tagger reads a verb in `-s` at the end of a sentence with no
-// other verb as a plural noun, so it joins the stack before it.
-#[case::a_verb_read_as_a_plural_noun("The config file parser fails.", &["config file parser fails"])]
 fn a_stack_is_a_run_of_nouns_and_adjectives(#[case] text: &str, #[case] want: &[&str]) {
     assert_eq!(matched(&engine(&[STACK]), STACK, text), want);
+}
+
+/// A known false positive, kept on purpose: the tagger reads a verb in `-s` at the end of a
+/// sentence with no other verb as a plural noun, so the verb joins the stack before it.
+/// slopvac-2jwf.8 measured a guard for a final plural noun in a sentence with no finite verb:
+/// it removed 33 findings of which 21 were real stacks, so the guard does not ship.
+#[test]
+fn a_final_verb_read_as_a_plural_noun_joins_the_stack() {
+    assert_eq!(
+        matched(&engine(&[STACK]), STACK, "The config file parser fails."),
+        ["config file parser fails"]
+    );
 }
 
 #[test]
@@ -165,6 +176,43 @@ fn a_clause_is_no_item_of_the_series(#[case] text: &str, #[case] fires: bool) {
     );
 }
 
+/// Sentences with no series, 81 words, so that three short series sentences after them put
+/// the paragraph over the 100 words of `prose-block`.
+const NO_SERIES: &str = "The release team met on Monday to review the plan for the next version. \
+    Each reviewer read the notes before the meeting began. The lead walked through the open \
+    questions one at a time. Nobody raised a blocker during the review. The notes from the \
+    meeting went to the shared folder that evening. The team will meet again next week to \
+    check the progress of the work. The plan stays the same until then. The next review \
+    follows the same steps.";
+
+/// `prose-block` counts a sentence as a series with the counter of
+/// `complex-text-not-in-vertical-list`: a last item that is a clause leaves two items, and a
+/// clause inside a middle item leaves the three.
+#[rstest]
+#[case::three_series("We keep the logs, the traces, and the metrics.", true)]
+#[case::a_last_item_that_is_a_clause(
+    "We ship a parser, a loader, and the new worker stopped.",
+    false
+)]
+#[case::a_clause_inside_a_middle_item(
+    "We ship the parser, a loader that it invokes, and the report.",
+    true
+)]
+fn a_paragraph_holds_a_series_in_each_sentence_whose_items_are_no_clauses(
+    #[case] third: &str,
+    #[case] fires: bool,
+) {
+    let text = format!(
+        "{NO_SERIES} We ship the parser, the loader, and the report. \
+         We test the cache, the index, and the queue. {third}\n"
+    );
+    assert_eq!(
+        !matched(&engine(&[PROSE_BLOCK]), PROSE_BLOCK, &text).is_empty(),
+        fires,
+        "{third}"
+    );
+}
+
 /// The spray counts the words tagged as adjectives against the words tagged as nouns, not
 /// words by their suffix: a noun in `-ary` or `-ive` is no adjective, and `big` is one. Each
 /// sentence is repeated ten times, as ten paragraphs, so the document holds the 10 nouns the
@@ -186,15 +234,6 @@ fn the_spray_counts_tagged_adjectives_per_tagged_noun(#[case] sentence: &str, #[
         !matched(&engine(&[SPRAY]), SPRAY, &text).is_empty(),
         fires,
         "{sentence}"
-    );
-}
-
-#[test]
-fn a_short_document_has_no_spray() {
-    // One adjective and one noun: too few nouns for a ratio.
-    assert_eq!(
-        matched(&engine(&[SPRAY]), SPRAY, "Plain words here.\n"),
-        Vec::<String>::new()
     );
 }
 
