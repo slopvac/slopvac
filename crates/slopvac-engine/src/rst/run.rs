@@ -15,7 +15,6 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::RecvTimeoutError;
 
 use super::RstError;
-use super::trust::Trusted;
 
 /// The arguments before the driver text: isolate the interpreter from `PYTHON*`
 /// variables, write no bytecode, use UTF-8 everywhere, and take the program from the next
@@ -82,19 +81,13 @@ pub fn restricted_path(interpreter: &Path) -> OsString {
 
 /// The command that runs `program` in `interpreter`, boxed in as described in the module
 /// documentation.
-///
-/// It executes the file the trust check resolved, so no link is followed again. `argv[0]` and
-/// the first `PATH` directory keep the path as named: Python finds a virtual environment's
-/// `pyvenv.cfg` next to `argv[0]`.
-fn command(interpreter: &Trusted, cwd: &Path, program: &str) -> Command {
-    let mut command = Command::new(&interpreter.program);
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::arg0(&mut command, &interpreter.named);
+fn command(interpreter: &Path, cwd: &Path, program: &str) -> Command {
+    let mut command = Command::new(interpreter);
     command
         .args(ARGS_BEFORE_DRIVER)
         .arg(program)
         .env_clear()
-        .env("PATH", restricted_path(&interpreter.named))
+        .env("PATH", restricted_path(interpreter))
         .env("DOCUTILSCONFIG", NULL_DEVICE)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -109,7 +102,7 @@ fn command(interpreter: &Trusted, cwd: &Path, program: &str) -> Command {
 }
 
 /// Whether `interpreter` can import docutils 0.21 or later.
-pub(super) fn probe(interpreter: &Trusted) -> bool {
+pub(super) fn probe(interpreter: &Path) -> bool {
     const PROGRAM: &str =
         "import sys, docutils; sys.exit(0 if docutils.__version_info__[:2] >= (0, 21) else 1)";
     let Ok(cwd) = tempfile::tempdir() else {
@@ -154,19 +147,18 @@ enum ReadFailure {
 
 /// Run `interpreter` on the driver with `input` on stdin and return its stdout.
 pub(super) fn run(
-    trusted: &Trusted,
+    interpreter: &Path,
     input: &[u8],
     timeout: Duration,
     max_output: usize,
 ) -> Result<Vec<u8>, RstError> {
-    let interpreter = trusted.named.as_path();
     // An empty directory only this user can enter: Python puts the working directory on
     // `sys.path` for `-c`, so nothing planted there can shadow docutils.
     let cwd = tempfile::tempdir().map_err(|source| RstError::Spawn {
         converter: interpreter.to_owned(),
         source,
     })?;
-    let mut cmd = command(trusted, cwd.path(), DRIVER);
+    let mut cmd = command(interpreter, cwd.path(), DRIVER);
     // The fence wait spends the conversion's budget too: a writer that holds the fence past it
     // times the conversion out before the interpreter starts.
     let deadline = Instant::now() + timeout;
@@ -339,7 +331,7 @@ mod tests {
     use std::os::unix::fs::PermissionsExt as _;
     use std::time::Duration;
 
-    use super::{RstError, Trusted, run};
+    use super::{RstError, run};
 
     /// A fence held for writing must not stretch the conversion's budget, so its spawn takes the
     /// fence with the budget's deadline. With the budget spent, both runs give up at the fence, and
@@ -359,18 +351,8 @@ mod tests {
         std::fs::set_permissions(&interpreter, std::fs::Permissions::from_mode(0o755)).unwrap();
         let missing = dir.path().join("missing");
         let before = slopvac_fs::fork_fence::timed_out_here();
-        let started = run(
-            &Trusted::new(interpreter.clone(), interpreter),
-            b"",
-            Duration::ZERO,
-            64,
-        );
-        let refused = run(
-            &Trusted::new(missing.clone(), missing),
-            b"",
-            Duration::ZERO,
-            64,
-        );
+        let started = run(&interpreter, b"", Duration::ZERO, 64);
+        let refused = run(&missing, b"", Duration::ZERO, 64);
         let gave_up = slopvac_fs::fork_fence::timed_out_here() - before;
         assert!(
             matches!(started, Err(RstError::Timeout { .. })),

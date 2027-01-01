@@ -56,7 +56,7 @@ use slopvac_model::Span;
 use slopvac_parse::Document;
 
 pub use run::{ARGS_BEFORE_DRIVER, DRIVER, INHERITED_ENV, restricted_path};
-use trust::{Discovery, OVERRIDE_VARIABLE, OverrideError, SkipReason, Skipped, Trusted};
+use trust::{Discovery, OVERRIDE_VARIABLE, OverrideError, SkipReason, Skipped};
 
 /// The longest conversion the adapter waits for.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -231,7 +231,7 @@ impl RstError {
 /// The interpreter, found once.
 #[derive(Debug)]
 struct Resolved {
-    interpreter: Result<Trusted, String>,
+    interpreter: Result<PathBuf, String>,
 }
 
 /// Parses RST files. The interpreter is resolved on the first file and reused.
@@ -251,16 +251,11 @@ impl RstAdapter {
         }
     }
 
-    /// The interpreter as named or found, or why there is none. Resolved once per adapter.
-    /// It runs by the file its check resolved.
+    /// The interpreter that runs, or why there is none. Resolved once per adapter.
     ///
     /// # Errors
     /// Returns [`RstError::ConverterMissing`] when no trusted interpreter has docutils.
     pub fn interpreter(&self) -> Result<&Path, RstError> {
-        self.trusted().map(|trusted| trusted.named.as_path())
-    }
-
-    fn trusted(&self) -> Result<&Trusted, RstError> {
         let resolved = self.resolved.get_or_init(|| Resolved {
             interpreter: self.resolve(),
         });
@@ -272,7 +267,7 @@ impl RstAdapter {
         }
     }
 
-    fn resolve(&self) -> Result<Trusted, String> {
+    fn resolve(&self) -> Result<PathBuf, String> {
         if let Some(path) = &self.options.interpreter {
             return trust::check_override(path, &self.options.project_roots).map_err(
                 |e: OverrideError| {
@@ -310,15 +305,14 @@ impl RstAdapter {
     /// Returns an [`RstError`] when no interpreter is available, when the driver fails, or
     /// when it exceeds a limit. Each one makes the check incomplete.
     pub fn parse(&self, source: &str) -> Result<RstParse, RstError> {
-        let trusted = self.trusted()?;
-        let interpreter = trusted.named.as_path();
+        let interpreter = self.interpreter()?;
         let bom = if source.starts_with('\u{feff}') {
             '\u{feff}'.len_utf8()
         } else {
             0
         };
         let bytes = run::run(
-            trusted,
+            interpreter,
             &source.as_bytes()[bom..],
             self.options.timeout,
             self.options.max_output_bytes,

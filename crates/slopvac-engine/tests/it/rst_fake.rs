@@ -23,7 +23,7 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use slopvac_engine::rst::trust::{OverrideError, SkipReason, Trusted, check_override, discover};
+use slopvac_engine::rst::trust::{OverrideError, SkipReason, check_override, discover};
 use slopvac_engine::rst::{
     ARGS_BEFORE_DRIVER, DRIVER, INHERITED_ENV, RstAdapter, RstError, RstOptions, RstParse,
     parse_rst, restricted_path,
@@ -64,62 +64,75 @@ fn script(path: &Path, body: &str) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-/// Links for the override checks. The trusted fixtures must already exist.
-fn link_layouts(dir: &Path) {
+/// A tree of links that the override checks read and nothing runs, so it takes neither
+/// script lock. `project` is the project root, `other` a root that holds none of it, and
+/// every chain ends at `outside/python3`.
+fn override_links() -> tempfile::TempDir {
+    let guard = common::private_dir("rst-links");
+    let dir = guard.path();
+    for file in ["outside/python3", "project/bin/python3"] {
+        let path = dir.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, "").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    for made in ["other", "project/.venv/bin", "chain", "hop", "links"] {
+        fs::create_dir_all(dir.join(made)).unwrap();
+    }
+    let link = |target: &Path, name: &str| symlink(target, dir.join(name)).unwrap();
     // Links inside the project that lead out of it: the repository controls them.
-    fs::create_dir_all(dir.join("project/.venvx/bin")).unwrap();
-    symlink(
-        dir.join("trusted/python3"),
-        dir.join("project/.venvx/bin/python"),
-    )
-    .unwrap();
-    symlink(dir.join("trusted"), dir.join("project/trusted-link")).unwrap();
-    // An interpreter that records the path it was executed by, and one a link can swap in.
+    link(&dir.join("outside/python3"), "project/.venv/bin/python");
+    link(&dir.join("outside"), "project/outside");
+    // Links outside the project whose chain passes through it and ends outside it: by a file
+    // link, by a directory link, by a relative target and by `..`.
+    link(&dir.join("project/.venv/bin/python"), "chain/file-link");
+    link(&dir.join("project/outside/python3"), "chain/dir-link");
+    link(Path::new("../project/.venv/bin/python"), "chain/relative");
+    link(
+        &dir.join("project/bin/../../outside/python3"),
+        "chain/climb",
+    );
+    // A chain that stays outside the project, a loop, and a link that ends inside.
+    link(&dir.join("outside/python3"), "hop/python3");
+    link(Path::new("../hop/python3"), "chain/outside");
+    link(Path::new("loop-b"), "chain/loop-a");
+    link(Path::new("loop-a"), "chain/loop-b");
+    link(&dir.join("project/bin/python3"), "links/python3");
+    guard
+}
+
+/// An interpreter that records the path it was executed by, a link chain to it that stays
+/// outside the project, and one that passes through the project. [`fakes`] writes them.
+fn named_path_fixtures(dir: &Path) {
     script(
         &dir.join("argv-bin/python3"),
-        "printf '%s' \"$0\" > \"$(dirname \"$0\")/argv0\"\n\
-         cat >/dev/null\n\
-         printf '{\"docutils\":\"0.0\",\"nodes\":[]}'",
+        &format!(
+            "printf '%s' \"$0\" > '{}'\n\
+             cat >/dev/null\n\
+             printf '{{\"docutils\":\"0.0\",\"nodes\":[]}}'",
+            dir.join("argv0").display()
+        ),
     );
-    script(
-        &dir.join("swapped-bin/python3"),
-        "touch \"$(dirname \"$0\")/ran\"\n\
-         cat >/dev/null\n\
-         printf '{\"docutils\":\"0.0\",\"nodes\":[]}'",
-    );
-    fs::create_dir_all(dir.join("outside-link")).unwrap();
+    fs::create_dir_all(dir.join("hop-outside")).unwrap();
+    fs::create_dir_all(dir.join("chain-outside")).unwrap();
     symlink(
         dir.join("argv-bin/python3"),
-        dir.join("outside-link/python3"),
+        dir.join("hop-outside/python3"),
     )
     .unwrap();
-    // Links outside the project whose chain passes through the project and ends at a file
-    // outside it: by a file link, by a directory link, by a relative target and by `..`.
-    fs::create_dir_all(dir.join("chain")).unwrap();
+    symlink("../hop-outside/python3", dir.join("chain-outside/python3")).unwrap();
+    fs::create_dir_all(dir.join("project/.venv/bin")).unwrap();
+    fs::create_dir_all(dir.join("chain-inside")).unwrap();
     symlink(
-        dir.join("project/.venvx/bin/python"),
-        dir.join("chain/python3"),
-    )
-    .unwrap();
-    symlink(
-        dir.join("project/trusted-link/python3"),
-        dir.join("chain/dir-python3"),
+        dir.join("argv-bin/python3"),
+        dir.join("project/.venv/bin/python"),
     )
     .unwrap();
     symlink(
-        "../project/.venvx/bin/python",
-        dir.join("chain/relative-python3"),
+        dir.join("project/.venv/bin/python"),
+        dir.join("chain-inside/python3"),
     )
     .unwrap();
-    symlink(
-        dir.join("project/bin/../../trusted/python3"),
-        dir.join("chain/climb-python3"),
-    )
-    .unwrap();
-    // A chain that stays outside the project, and a loop.
-    symlink("../outside-link/python3", dir.join("chain/outside-python3")).unwrap();
-    symlink("loop-b", dir.join("chain/loop-a")).unwrap();
-    symlink("loop-a", dir.join("chain/loop-b")).unwrap();
 }
 
 /// Every script is written before the test starts a process. A script that is still open
@@ -185,7 +198,7 @@ fn fakes() -> Fakes {
     fs::set_permissions(dir.join("open"), fs::Permissions::from_mode(0o777)).unwrap();
     fs::create_dir_all(dir.join("links")).unwrap();
     symlink(dir.join("project/bin/python3"), dir.join("links/python3")).unwrap();
-    link_layouts(&dir);
+    named_path_fixtures(&dir);
     fs::create_dir_all(dir.join("empty")).unwrap();
 
     drop(writing);
@@ -264,7 +277,7 @@ fn path_list(dirs: &[&Path]) -> std::ffi::OsString {
 fn found(search: &std::ffi::OsStr, roots: &[PathBuf]) -> (Option<PathBuf>, Vec<SkipReason>) {
     let result = discover(search, roots, |_| true);
     (
-        result.interpreter.map(|trusted| trusted.named),
+        result.interpreter,
         result.skipped.into_iter().map(|s| s.reason).collect(),
     )
 }
@@ -290,13 +303,8 @@ fn python_is_used_when_there_is_no_python3() {
 fn an_interpreter_without_docutils_is_passed_over() {
     let fakes = fakes();
     let search = path_list(&[&fakes.path("no-docutils-bin"), &fakes.path("trusted")]);
-    let result = discover(&search, &[], |t| {
-        t.named != fakes.path("no-docutils-bin/python3")
-    });
-    assert_eq!(
-        result.interpreter.map(|t| t.named),
-        Some(fakes.path("trusted/python3"))
-    );
+    let result = discover(&search, &[], |p| p != fakes.path("no-docutils-bin/python3"));
+    assert_eq!(result.interpreter, Some(fakes.path("trusted/python3")));
     assert_eq!(result.skipped[0].reason, SkipReason::NoDocutils);
 }
 
@@ -356,11 +364,7 @@ fn a_world_writable_directory_is_not_trusted() {
 fn an_override_outside_the_project_is_accepted() {
     let fakes = fakes();
     let path = fakes.path("trusted/python3");
-    let real = fs::canonicalize(&path).unwrap();
-    assert_eq!(
-        check_override(&path, &[fakes.path("project")]),
-        Ok(Trusted::new(real, path))
-    );
+    assert_eq!(check_override(&path, &[fakes.path("project")]), Ok(path));
 }
 
 #[test]
@@ -392,12 +396,10 @@ fn an_override_that_is_not_executable_is_refused() {
 
 #[test]
 fn an_override_through_a_link_inside_the_project_is_refused() {
-    let fakes = fakes();
-    let root = fakes.path("project");
-    for named in [
-        fakes.path("project/.venvx/bin/python"),
-        fakes.path("project/trusted-link/python3"),
-    ] {
+    let links = override_links();
+    let root = links.path().join("project");
+    for named in ["project/.venv/bin/python", "project/outside/python3"] {
+        let named = links.path().join(named);
         let result = check_override(&named, &[root.clone()]);
         assert!(
             matches!(result, Err(OverrideError::InsideProject(_))),
@@ -409,51 +411,69 @@ fn an_override_through_a_link_inside_the_project_is_refused() {
 
 #[test]
 fn an_override_whose_link_chain_passes_through_the_project_is_refused() {
-    let fakes = fakes();
-    let root = fakes.path("project");
+    let links = override_links();
+    let root = links.path().join("project");
     let real_root = fs::canonicalize(&root).unwrap();
     for named in [
-        "chain/python3",
-        "chain/dir-python3",
-        "chain/relative-python3",
-        "chain/climb-python3",
+        "chain/file-link",
+        "chain/dir-link",
+        "chain/relative",
+        "chain/climb",
     ] {
-        let named = fakes.path(named);
+        let named = links.path().join(named);
         // Neither the file it resolves to nor a directory on the named path is inside.
         assert!(!fs::canonicalize(&named).unwrap().starts_with(&real_root));
         let result = check_override(&named, &[root.clone()]);
-        assert!(
-            matches!(result, Err(OverrideError::InsideProject(_))),
-            "{}: {result:?}",
+        assert_eq!(
+            result,
+            Err(OverrideError::InsideProject(real_root.clone())),
+            "{}",
             named.display()
         );
     }
 }
 
 #[test]
-fn an_override_whose_link_chain_stays_outside_the_project_is_accepted() {
-    let fakes = fakes();
-    let named = fakes.path("chain/outside-python3");
-    let real = fs::canonicalize(fakes.path("argv-bin/python3")).unwrap();
+fn an_override_chain_is_refused_by_a_project_root_listed_after_one_it_misses() {
+    let links = override_links();
+    let roots = [links.path().join("other"), links.path().join("project")];
     assert_eq!(
-        check_override(&named, &[fakes.path("project")]),
-        Ok(Trusted::new(real, named))
+        check_override(&links.path().join("chain/file-link"), &roots),
+        Err(OverrideError::InsideProject(
+            fs::canonicalize(&roots[1]).unwrap()
+        ))
+    );
+}
+
+#[test]
+fn an_override_whose_link_chain_stays_outside_the_project_is_accepted() {
+    let links = override_links();
+    let named = links.path().join("chain/outside");
+    assert_eq!(
+        check_override(&named, &[links.path().join("project")]),
+        Ok(named)
     );
 }
 
 #[test]
 fn an_override_in_a_link_loop_is_not_executable() {
-    let fakes = fakes();
+    let links = override_links();
     assert_eq!(
-        check_override(&fakes.path("chain/loop-a"), &[fakes.path("project")]),
+        check_override(
+            &links.path().join("chain/loop-a"),
+            &[links.path().join("project")]
+        ),
         Err(OverrideError::NotExecutable)
     );
 }
 
 #[test]
 fn an_override_link_outside_the_project_that_resolves_into_it_is_refused() {
-    let fakes = fakes();
-    let result = check_override(&fakes.path("links/python3"), &[fakes.path("project")]);
+    let links = override_links();
+    let result = check_override(
+        &links.path().join("links/python3"),
+        &[links.path().join("project")],
+    );
     assert!(
         matches!(result, Err(OverrideError::InsideProject(_))),
         "{result:?}"
@@ -462,10 +482,10 @@ fn an_override_link_outside_the_project_that_resolves_into_it_is_refused() {
 
 #[test]
 fn an_override_that_leaves_the_project_by_dot_dot_is_refused() {
-    let fakes = fakes();
+    let links = override_links();
     let result = check_override(
-        &fakes.path("project/../trusted/python3"),
-        &[fakes.path("project")],
+        &links.path().join("project/../outside/python3"),
+        &[links.path().join("project")],
     );
     assert!(
         matches!(result, Err(OverrideError::InsideProject(_))),
@@ -473,25 +493,32 @@ fn an_override_that_leaves_the_project_by_dot_dot_is_refused() {
     );
 }
 
+/// The override runs by the path as named, which a virtual environment needs to find its
+/// `pyvenv.cfg`, and runs at all only when no hop of its link chain is inside the project.
 #[test]
-fn the_override_runs_the_file_it_checked_after_the_link_moves() {
+fn an_override_link_chain_runs_by_its_named_path_only_when_every_hop_is_outside_the_project() {
     let fakes = fakes();
-    let link = fakes.path("outside-link/python3");
-    let adapter = RstAdapter::new(using(&link));
-    adapter
-        .interpreter()
-        .expect("the link resolves outside the project");
-    fs::remove_file(&link).unwrap();
-    symlink(fakes.path("swapped-bin/python3"), &link).unwrap();
-    adapter
-        .parse("text\n")
-        .expect("the checked interpreter runs");
-    let executed = fs::read_to_string(fakes.path("argv-bin/argv0")).expect("it ran");
-    assert_eq!(
-        PathBuf::from(executed),
-        fs::canonicalize(fakes.path("argv-bin/python3")).unwrap()
-    );
-    assert!(!fakes.path("swapped-bin/ran").exists());
+    let mut options = using(&fakes.path("chain-inside/python3"));
+    options.project_roots = vec![fakes.path("project")];
+    let error = parse_rst("text\n", &options).unwrap_err();
+    assert!(error.is_missing(), "{error}");
+    assert!(!fakes.path("argv0").exists(), "a refused chain ran");
+    let named = fakes.path("chain-outside/python3");
+    options.interpreter = Some(named.clone());
+    parse_rst("text\n", &options).expect("the named interpreter runs");
+    let executed = fs::read_to_string(fakes.path("argv0")).expect("it ran");
+    assert_eq!(PathBuf::from(executed), named);
+}
+
+#[test]
+fn a_found_interpreter_runs_by_its_path_on_the_search_path() {
+    let fakes = fakes();
+    let mut options = RstOptions::default();
+    options.search_path = Some(path_list(&[&fakes.path("hop-outside")]));
+    options.project_roots = vec![fakes.path("project")];
+    parse_rst("text\n", &options).expect("the found interpreter runs");
+    let executed = fs::read_to_string(fakes.path("argv0")).expect("it ran");
+    assert_eq!(PathBuf::from(executed), fakes.path("hop-outside/python3"));
 }
 
 #[test]
