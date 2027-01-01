@@ -23,6 +23,11 @@ jobs:
     timeout-minutes: 20
     env:
       SLOPVAC_BIN: ${{ github.workspace }}/target/debug/slopvac
+      # `sync` fetches the signed revocation list on every online run and stops without it,
+      # so a registry outage would fail this contract. Offline it reads the cache, and the
+      # repository's lockfile holds one path plugin, which needs no fetch. The Rust plugin
+      # tests cover the online fetch against a fixture registry.
+      SLOPVAC_OFFLINE: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
