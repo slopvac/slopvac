@@ -23,7 +23,7 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use slopvac_engine::rst::trust::{OverrideError, SkipReason, check_override, discover};
+use slopvac_engine::rst::trust::{OverrideError, SkipReason, Skipped, check_override, discover};
 use slopvac_engine::rst::{
     ARGS_BEFORE_DRIVER, DRIVER, INHERITED_ENV, RstAdapter, RstError, RstOptions, RstParse,
     parse_rst, restricted_path,
@@ -64,10 +64,10 @@ fn script(path: &Path, body: &str) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-/// A tree of links that the override checks read and nothing runs, so it takes neither
-/// script lock. `project` is the project root, `other` a root that holds none of it, and
-/// every chain ends at `outside/python3`.
-fn override_links() -> tempfile::TempDir {
+/// A tree of links that the override and discovery checks read and nothing runs, so it takes
+/// neither script lock. `project` is the project root, `other` a root that holds none of it,
+/// and every chain ends at `outside/python3`.
+fn trust_links() -> tempfile::TempDir {
     let guard = common::private_dir("rst-links");
     let dir = guard.path();
     for file in ["outside/python3", "project/bin/python3"] {
@@ -76,7 +76,16 @@ fn override_links() -> tempfile::TempDir {
         fs::write(&path, "").unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
     }
-    for made in ["other", "project/.venv/bin", "chain", "hop", "links"] {
+    for made in [
+        "other",
+        "project/.venv/bin",
+        "chain",
+        "hop",
+        "links",
+        "path/file-link",
+        "path/dir-link",
+        "path/outside",
+    ] {
         fs::create_dir_all(dir.join(made)).unwrap();
     }
     let link = |target: &Path, name: &str| symlink(target, dir.join(name)).unwrap();
@@ -98,12 +107,41 @@ fn override_links() -> tempfile::TempDir {
     link(Path::new("loop-b"), "chain/loop-a");
     link(Path::new("loop-a"), "chain/loop-b");
     link(&dir.join("project/bin/python3"), "links/python3");
+    // `PATH` entries outside the project whose `python3` resolves outside it: by a file link
+    // through the project, by a directory link through it, as an entry that is a directory
+    // link through it, and by a relative chain that stays outside it.
+    link(
+        &dir.join("project/.venv/bin/python"),
+        "path/file-link/python3",
+    );
+    link(
+        &dir.join("project/outside/python3"),
+        "path/dir-link/python3",
+    );
+    link(&dir.join("project/outside"), "path/entry-link");
+    link(Path::new("../../hop/python3"), "path/outside/python3");
     guard
 }
 
+/// The fixtures of the two tests that see which path the kernel executed.
+struct NamedPathFakes {
+    /// Shared for the life of the test, as [`Fakes`] holds it.
+    _launching: std::sync::RwLockReadGuard<'static, ()>,
+    dir: tempfile::TempDir,
+}
+
+impl NamedPathFakes {
+    fn path(&self, name: &str) -> PathBuf {
+        self.dir.path().join(name)
+    }
+}
+
 /// An interpreter that records the path it was executed by, a link chain to it that stays
-/// outside the project, and one that passes through the project. [`fakes`] writes them.
-fn named_path_fixtures(dir: &Path) {
+/// outside the project, and one that passes through the project.
+fn named_path_fakes() -> NamedPathFakes {
+    let guard = common::private_dir("rst-named");
+    let writing = common::script_writing();
+    let dir = guard.path();
     script(
         &dir.join("argv-bin/python3"),
         &format!(
@@ -133,6 +171,11 @@ fn named_path_fixtures(dir: &Path) {
         dir.join("chain-inside/python3"),
     )
     .unwrap();
+    drop(writing);
+    NamedPathFakes {
+        _launching: common::process_launching(),
+        dir: guard,
+    }
 }
 
 /// Every script is written before the test starts a process. A script that is still open
@@ -198,7 +241,6 @@ fn fakes() -> Fakes {
     fs::set_permissions(dir.join("open"), fs::Permissions::from_mode(0o777)).unwrap();
     fs::create_dir_all(dir.join("links")).unwrap();
     symlink(dir.join("project/bin/python3"), dir.join("links/python3")).unwrap();
-    named_path_fixtures(&dir);
     fs::create_dir_all(dir.join("empty")).unwrap();
 
     drop(writing);
@@ -336,6 +378,62 @@ fn a_symlink_that_leads_into_the_project_is_not_used() {
     assert!(matches!(&reasons[0], SkipReason::InsideProject(_)));
 }
 
+/// Discovery takes the override's check of every hop: a `python3` whose `PATH` entry and
+/// resolved file both lie outside the project is refused, and never probed, when resolving it
+/// passes through the project.
+#[test]
+fn a_found_link_chain_that_passes_through_the_project_is_refused_unprobed() {
+    let links = trust_links();
+    let root = links.path().join("project");
+    let real_root = fs::canonicalize(&root).unwrap();
+    let entries =
+        ["path/file-link", "path/dir-link", "path/entry-link"].map(|e| links.path().join(e));
+    let mut outcomes = Vec::new();
+    let mut expected = Vec::new();
+    for entry in entries {
+        let candidate = entry.join("python3");
+        // Neither endpoint is inside: only the hop between them is.
+        assert!(!fs::canonicalize(&entry).unwrap().starts_with(&real_root));
+        assert!(
+            !fs::canonicalize(&candidate)
+                .unwrap()
+                .starts_with(&real_root)
+        );
+        let mut probed = Vec::new();
+        let result = discover(&path_list(&[&entry]), &[root.clone()], |p| {
+            probed.push(p.to_owned());
+            true
+        });
+        outcomes.push((entry.clone(), result.interpreter, result.skipped, probed));
+        let skipped = Skipped {
+            path: candidate,
+            reason: SkipReason::InsideProject(real_root.clone()),
+        };
+        expected.push((entry, None, vec![skipped], Vec::new()));
+    }
+    assert_eq!(outcomes, expected);
+}
+
+/// A chain of links that stays outside the project, as `/usr/bin/python3` through
+/// `/etc/alternatives`, is probed and found by its path on the search path.
+#[test]
+fn a_found_link_chain_that_stays_outside_the_project_is_used() {
+    let links = trust_links();
+    let entry = links.path().join("path/outside");
+    let mut probed = Vec::new();
+    let result = discover(
+        &path_list(&[&entry]),
+        &[links.path().join("project")],
+        |p| {
+            probed.push(p.to_owned());
+            true
+        },
+    );
+    assert_eq!(result.interpreter, Some(entry.join("python3")));
+    assert_eq!(probed, [entry.join("python3")]);
+    assert!(result.skipped.is_empty(), "{:?}", result.skipped);
+}
+
 #[test]
 fn relative_and_empty_path_entries_are_ignored() {
     let search = std::ffi::OsString::from(":relative/bin:./bin");
@@ -396,7 +494,7 @@ fn an_override_that_is_not_executable_is_refused() {
 
 #[test]
 fn an_override_through_a_link_inside_the_project_is_refused() {
-    let links = override_links();
+    let links = trust_links();
     let root = links.path().join("project");
     for named in ["project/.venv/bin/python", "project/outside/python3"] {
         let named = links.path().join(named);
@@ -411,7 +509,7 @@ fn an_override_through_a_link_inside_the_project_is_refused() {
 
 #[test]
 fn an_override_whose_link_chain_passes_through_the_project_is_refused() {
-    let links = override_links();
+    let links = trust_links();
     let root = links.path().join("project");
     let real_root = fs::canonicalize(&root).unwrap();
     for named in [
@@ -435,7 +533,7 @@ fn an_override_whose_link_chain_passes_through_the_project_is_refused() {
 
 #[test]
 fn an_override_chain_is_refused_by_a_project_root_listed_after_one_it_misses() {
-    let links = override_links();
+    let links = trust_links();
     let roots = [links.path().join("other"), links.path().join("project")];
     assert_eq!(
         check_override(&links.path().join("chain/file-link"), &roots),
@@ -447,7 +545,7 @@ fn an_override_chain_is_refused_by_a_project_root_listed_after_one_it_misses() {
 
 #[test]
 fn an_override_whose_link_chain_stays_outside_the_project_is_accepted() {
-    let links = override_links();
+    let links = trust_links();
     let named = links.path().join("chain/outside");
     assert_eq!(
         check_override(&named, &[links.path().join("project")]),
@@ -457,7 +555,7 @@ fn an_override_whose_link_chain_stays_outside_the_project_is_accepted() {
 
 #[test]
 fn an_override_in_a_link_loop_is_not_executable() {
-    let links = override_links();
+    let links = trust_links();
     assert_eq!(
         check_override(
             &links.path().join("chain/loop-a"),
@@ -469,7 +567,7 @@ fn an_override_in_a_link_loop_is_not_executable() {
 
 #[test]
 fn an_override_link_outside_the_project_that_resolves_into_it_is_refused() {
-    let links = override_links();
+    let links = trust_links();
     let result = check_override(
         &links.path().join("links/python3"),
         &[links.path().join("project")],
@@ -482,7 +580,7 @@ fn an_override_link_outside_the_project_that_resolves_into_it_is_refused() {
 
 #[test]
 fn an_override_that_leaves_the_project_by_dot_dot_is_refused() {
-    let links = override_links();
+    let links = trust_links();
     let result = check_override(
         &links.path().join("project/../outside/python3"),
         &[links.path().join("project")],
@@ -497,7 +595,7 @@ fn an_override_that_leaves_the_project_by_dot_dot_is_refused() {
 /// `pyvenv.cfg`, and runs at all only when no hop of its link chain is inside the project.
 #[test]
 fn an_override_link_chain_runs_by_its_named_path_only_when_every_hop_is_outside_the_project() {
-    let fakes = fakes();
+    let fakes = named_path_fakes();
     let mut options = using(&fakes.path("chain-inside/python3"));
     options.project_roots = vec![fakes.path("project")];
     let error = parse_rst("text\n", &options).unwrap_err();
@@ -512,7 +610,7 @@ fn an_override_link_chain_runs_by_its_named_path_only_when_every_hop_is_outside_
 
 #[test]
 fn a_found_interpreter_runs_by_its_path_on_the_search_path() {
-    let fakes = fakes();
+    let fakes = named_path_fakes();
     let mut options = RstOptions::default();
     options.search_path = Some(path_list(&[&fakes.path("hop-outside")]));
     options.project_roots = vec![fakes.path("project")];

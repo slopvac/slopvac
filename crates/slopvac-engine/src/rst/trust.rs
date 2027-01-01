@@ -6,8 +6,8 @@
 //!
 //! - A relative or empty `PATH` entry is skipped.
 //! - An entry that resolves inside a project root (the repository being linted, or a
-//!   directory the user asked to lint) is skipped. So is an interpreter whose symlink
-//!   resolves there.
+//!   directory the user asked to lint) is skipped. So is an interpreter that the override
+//!   check below refuses as inside a project root, and one that no longer resolves.
 //! - A world-writable directory is skipped.
 //!
 //! The user can name an interpreter in `SLOPVAC_RST_CONVERTER`. It needs an absolute path
@@ -165,20 +165,14 @@ pub fn discover(
     }
     for name in INTERPRETER_NAMES {
         for dir in &trusted {
-            let Some(candidate) = executable_in(dir, name) else {
-                continue;
+            let candidate = match candidate_in(dir, name, &roots) {
+                None => continue,
+                Some(Err(skipped)) => {
+                    found.skipped.push(skipped);
+                    continue;
+                }
+                Some(Ok(candidate)) => candidate,
             };
-            // A symlink can lead into the project even from a system directory.
-            if let Some(root) = std::fs::canonicalize(&candidate)
-                .ok()
-                .and_then(|real| inside(&real, &roots))
-            {
-                found.skipped.push(Skipped {
-                    path: candidate,
-                    reason: SkipReason::InsideProject(root),
-                });
-                continue;
-            }
             if usable(&candidate) {
                 found.interpreter = Some(candidate);
                 return found;
@@ -190,6 +184,22 @@ pub fn discover(
         }
     }
     found
+}
+
+/// `dir/name` when it is an executable file that passes the override's check, the reason it is
+/// passed over before a probe when it does not, and `None` when there is no such file.
+fn candidate_in(dir: &Path, name: &str, roots: &[PathBuf]) -> Option<Result<PathBuf, Skipped>> {
+    let candidate = executable_in(dir, name)?;
+    // A link can lead through the project or into it even from a system directory.
+    match root_on_the_way(&candidate, roots) {
+        // It no longer resolves: as for a file that is not there, nothing to report.
+        Err(_) => None,
+        Ok(Some(root)) => Some(Err(Skipped {
+            path: candidate,
+            reason: SkipReason::InsideProject(root),
+        })),
+        Ok(None) => Some(Ok(candidate)),
+    }
 }
 
 /// Check an interpreter the user named.
@@ -211,21 +221,25 @@ pub fn check_override(path: &Path, project_roots: &[PathBuf]) -> Result<PathBuf,
         return Err(OverrideError::NotExecutable);
     }
     let roots = canonical_roots(project_roots);
-    let steps = path
-        .ancestors()
-        .skip(1)
-        .filter_map(|dir| std::fs::canonicalize(dir).ok());
-    if let Some(root) = std::iter::once(real.clone())
-        .chain(steps)
-        .find_map(|step| inside(&step, &roots))
-    {
-        return Err(OverrideError::InsideProject(root));
+    match root_on_the_way(path, &roots) {
+        Err(_) => Err(OverrideError::NotExecutable),
+        Ok(Some(root)) => Err(OverrideError::InsideProject(root)),
+        Ok(None) => Ok(path.to_owned()),
     }
-    let looked_up = resolution_lookups(path).map_err(|_| OverrideError::NotExecutable)?;
-    if let Some(root) = looked_up.iter().find_map(|entry| inside(entry, &roots)) {
-        return Err(OverrideError::InsideProject(root));
+}
+
+/// The first of the canonical `roots` that resolving `path` touches: the file it resolves to, a
+/// directory on the path as given, or an entry that [`resolution_lookups`] looks up.
+///
+/// # Errors
+/// Fails when any of them cannot be resolved, so a caller refuses the path.
+fn root_on_the_way(path: &Path, roots: &[PathBuf]) -> std::io::Result<Option<PathBuf>> {
+    let mut resolved = vec![std::fs::canonicalize(path)?];
+    for dir in path.ancestors().skip(1) {
+        resolved.push(std::fs::canonicalize(dir)?);
     }
-    Ok(path.to_owned())
+    resolved.extend(resolution_lookups(path)?);
+    Ok(resolved.iter().find_map(|entry| inside(entry, roots)))
 }
 
 /// The most links [`resolution_lookups`] follows, as Linux's `MAXSYMLINKS`.
