@@ -7,8 +7,9 @@ one). The Python set adds a
 second, realistic plugin per hook kind for the docs site. The GA walk-through
 copies them into its scratch projects, and the docs site lists them as SDK examples.
 
-`index.toml` lists the packs with their type, language, hook kind, sentinel, refusal and cards.
-`scripts/docs/validation_plugin_pages.py` renders the docs-site table from it.
+[`index.toml`](index.toml) lists the packs with their type, language, hook kind, sentinel, refusal and cards.
+`scripts/docs/validation_plugin_pages.py` renders the
+[published catalog](https://slopvac.dev/v3/guides/validation-plugins/) from it.
 
 Each pack has a fixture, `fixtures/<fixture>/cases.json`, with the exact expected result of each
 case. A case
@@ -49,17 +50,25 @@ scripts/validation-plugins/stage.sh --lang data       # data, rust, ts or python
 scripts/validation-plugins/stage.sh --all --out /tmp/vp
 ```
 
-The TypeScript packs need `node`, `npm` and `bun`, the Python packs need `uv`, and the Rust packs
-need `cargo`. Outside CI, a missing tool makes the script skip those packs: it prints a `skipping`
-line and stages the other packs. So check that each pack you asked for has `<out>/<id>/bin/probe`
-(without `--out`, `<out>` is `$VP_STAGED`, else `target/validation-plugins`), and each Python pack also
-`<out>/managed/<id>`.
+Every code pack needs a Rust toolchain with `cargo`: the Rust packs build with it, the TypeScript
+SDK builds its native addon with it, and `uv build` builds the Python SDK wheel with maturin. The
+TypeScript packs also need `node`, `npm` and `bun`, and the Python packs need `uv`. A missing
+`cargo` stops the script with an error. Outside CI, a missing `node`, `npm`, `bun` or `uv` makes
+the script skip only the packs that need it: it prints a `skipping` line and stages the other packs.
+In CI each missing tool fails the script.
+
+So check that each pack you asked for is in `<out>`. Without `--out`, `<out>` is `$VP_STAGED`, else
+`target/validation-plugins`. Each kind of pack leaves its own file:
+
+- a data pack: `<out>/<id>/slopvac-plugin.toml`, with no `bin/` directory;
+- a Rust or TypeScript pack: `<out>/<id>/bin/probe`;
+- a Python pack: `<out>/<id>/bin/probe` and `<out>/managed/<id>/pylock.toml`.
 
 ## Install a pack and reset
 
 A case starts from a new project and new per-user directories. A trust record, a journal
 entry or a config line from one case never reaches the next. In fish, export `V` as the absolute
-path of the staging directory, here the `/tmp/vp` of the example above. Then start a second shell that
+path of the staging directory, such as `/tmp/vp` from `stage.sh --all --out /tmp/vp`. Then start a second shell that
 holds its own per-user directories under a scratch root:
 
 ```fish
@@ -81,9 +90,21 @@ slopvac --offline plugins add rs-tagger --source ./rs-tagger
 slopvac --offline plugins trust rs-tagger
 ```
 
-Then append the case's `config` to `slopvac.toml`, copy its `files` from the fixture, and run
-its steps in order. The `head` key of a case or step replaces the top-level keys before the
-`[[plugins]]` entries, `config` appends tables, and `lists` replaces the packs the config lists.
+Then prepare the case and run its steps in order. The runner,
+`World::new` and `run_step` in `crates/slopvac/tests/it/validation_plugins.rs`, is the reference:
+
+1. When the case sets `spawn_log` to true, replace `args = []` in each copied manifest with
+   `args = ["<log file>"]` before `plugins add`. A pack that reads that argument, such as a binary
+   extractor pack, appends one line to the file each time it starts, and a `spawns` check counts
+   the lines.
+2. Append the case's `config` to `slopvac.toml`.
+3. Copy each entry of `files`: the key is the path in the project, and the value is the file in
+   `fixtures/<fixture>/` to copy there.
+4. For each step, apply its `head`, `config` and `lists`. `head` replaces the top-level keys before
+   the `[[plugins]]` entries, `config` appends tables, and `lists` replaces the packs the config
+   lists.
+5. Run `slopvac` with the step's `run` arguments, and with each variable of the step's `env` set
+   for that command only.
 To reset, leave the second shell with `exit` and delete only `$SCRATCH`. Each pack is copied into
 the project first, because `plugins add` takes a path source only inside the project
 (`docs/contract/plugins.md`, section 8).
@@ -122,9 +143,10 @@ packs first. `.github/workflows/validation-plugins.yml` runs the fast data, Rust
 on pull requests and every case nightly. The TypeScript cases run nightly only: a Bun-compiled plugin
 sometimes exits 0 where conformance cases P11 and P13 want 1, the SDK's own tagger example too.
 
-A step checks what its case names: the exit code, standard output (exact, containing or lacking a
-string), text on standard error, the code in its first `error[<code>]:` line, fields of the JSON on
-standard output, written files, absent paths and the number of plugin starts. A failed `slopvac
+A step checks what its case names. It can check the exit code and standard output: exact, or
+containing or lacking a string. It can check text on standard error, and the code in the first
+`error[<code>]:` line there. It can check fields of the JSON on standard output, written files,
+absent paths and the number of plugin starts. A failed `slopvac
 review` or `slopvac setup` can print no JSON, so the step reads the `error[<code>]` line. `setup`
 can also exit 2 and still print a JSON plan, as the first step of `py-ci-recipe` does, so that step
 checks both.
@@ -138,7 +160,8 @@ makes two checks:
    verifies the lock and the wheel hashes. This proves the shipped artifact.
 2. **CLI check.** `plugins add`, `plugins sync` offline and `plugins trust`, then the steps of the
    first case of the pack's fixture through the managed runtime. The case's `slopvac`
-   command runs the plugin in its managed environment, and each step checks the exit code and the fields of the JSON report. The
+   command runs the plugin in its managed environment, and each step checks the expectations that
+   the case lists for it. The
    check covers the end-to-end behaviour of `docs/contract/plugins.md`.
 
 The test points uv at the interpreters of the host (`UV_PYTHON_INSTALL_DIR`, else `uv python dir`),

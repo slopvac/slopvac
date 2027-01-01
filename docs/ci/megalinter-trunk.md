@@ -4,7 +4,7 @@ Slopvac ships a MegaLinter plugin descriptor and a Trunk linter definition. Both
 
 Both definitions target the 3.0 command line, and each release pins its own version in them. Neither has run end to end.
 
-Linting `.rst` files needs a trusted Python interpreter that can import docutils 0.21 or later, and neither definition installs one. Without it, a run over a `.rst` file is incomplete and exits 2 (see [Formats](../guides/formats.md)).
+Linting `.rst` files needs a trusted Python interpreter that can import docutils 0.21 or later, and neither definition installs one. Without it, a run over a `.rst` file is incomplete and exits 2. An interpreter inside the linted repository, such as its `.venv`, does not count. Install docutils in an interpreter in your home directory or a system directory, and put it on `PATH` or name it in `SLOPVAC_RST_CONVERTER`, as [Read reStructuredText](../guides/formats.md#read-restructuredtext) shows.
 
 The descriptor tests in `tests/test_integration_descriptors.py` are not integration acceptance. They validate the descriptor structure, check the MegaLinter descriptor against the upstream schema, and keep the version pins in step. `test_descriptor_command_is_accepted_by_the_cli` runs the built slopvac CLI once per descriptor with the arguments that descriptor builds, and expects exit 0 or 1 and a SARIF report.
 
@@ -44,7 +44,7 @@ The definition is `integrations/trunk/linters/slopvac/plugin.yaml`. It uses the 
 
 The definition declares its own file type, `slopvac-prose`, for `md`, `markdown`, `rst`, `txt` and `html`, so it does not depend on Trunk's built-in file type names.
 
-A Trunk plugin source needs a root `plugin.yaml`, which this repository does not have. The definition is not in `trunk-io/plugins`, so copy the `tools` and `lint` sections into your `.trunk/trunk.yaml` or into your own plugin repository, then enable the linter:
+A Trunk plugin source needs a root `plugin.yaml`, which this repository does not have. The definition is not in `trunk-io/plugins`, so copy the `tools` and `lint` sections into your `.trunk/trunk.yaml` or into your own plugin repository. Copy them from the file at the release tag, `https://raw.githubusercontent.com/slopvac/slopvac/<release tag>/integrations/trunk/linters/slopvac/plugin.yaml`, not from the default branch, and check that both `known_good_version` fields equal `<version>`. Then enable the linter:
 
 ```yaml
 lint:

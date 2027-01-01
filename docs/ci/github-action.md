@@ -1,6 +1,6 @@
 # GitHub Action
 
-The action installs slopvac, lints the files you choose, and reports the findings. The exit code of `slopvac lint` is the gate: the job passes or fails on it, whatever the reporters do. The action lives at the repository root, so the examples below need no path inside the repository.
+The action installs slopvac, lints the files you choose, and reports the findings. The gate is the exit code of the JSON run of `slopvac lint`: exit 1 fails the job unless you set `fail-on-findings: false`, and exit 2 always fails it. The job also fails when a step that the lint needs fails, such as the install or the plugin sync. It fails too when the action cannot write a report that it was asked for (see [Reports](#reports)). Posting is best effort: a report that cannot be posted or uploaded logs a warning and leaves the result alone. The action lives at the repository root, so the examples below need no path inside the repository.
 
 Pin the action to a full commit SHA, with the release tag as a trailing comment. The repository publishes only immutable full-version tags, without a moving major tag. The snippets on this page are templates: replace each placeholder before you run them. `<release tag>` is what `gh release view -R slopvac/slopvac --json tagName -q .tagName` prints, and `<commit SHA of the release tag>` is what `gh api repos/slopvac/slopvac/commits/<release tag> -q .sha` prints. Dependabot and Renovate update a SHA pin and its tag comment together.
 
@@ -32,9 +32,11 @@ The permissions of this workflow are read-only. Some delivery modes need a write
 | Check run on a push | `reporter: auto` on `push` | `checks: write` |
 | Code scanning | `sarif: true`, the default | `security-events: write` |
 
-For review comments, pass a token that holds that permission as `github-token`, as [Report through reviewdog](../guides/reviewdog-setup.md) shows, so the workflow token stays read-only.
+For review comments, pass a token that holds that permission as `github-token`, as the template [`examples/github-workflow-reviewdog.yml`](../../examples/github-workflow-reviewdog.yml) does, so the workflow token stays read-only. The published guide [Report through reviewdog](https://slopvac.dev/v3/guides/reviewdog-setup/) explains it.
 
-`changed-files-only: true` takes its file list from the pull request, so it needs a `pull_request` or `pull_request_target` event. It lints the changed files with these suffixes: `.md`, `.mdx`, `.markdown`, `.txt`, `.rst` and `.html`. When none changed, the job passes with zero documents. To lint other inputs, such as `.docx` files or source comments, name them in `paths` instead. The clone must hold the base commit, the head and their merge base. `fetch-depth: 0` is the simple way to get them.
+`changed-files-only: true` takes its file list from the pull request, so it needs a `pull_request` or `pull_request_target` event. It lints the changed files with these suffixes: `.md`, `.mdx`, `.markdown`, `.txt`, `.rst` and `.html`. When none changed, the lint step passes with zero documents. The steps before it still run, and a failed install or plugin sync still fails the job. The clone must hold the base commit, the head and their merge base. `fetch-depth: 0` is the simple way to get them.
+
+To lint other inputs, such as `.docx` files, set `changed-files-only: false` and name them in `paths`. Source comments also need comment mode, because the action passes no `--mode` and a source file under a prose config is refused with `input-unsupported` (exit 2). Set `mode = "code-comments"` in the `slopvac.toml` that covers the source files, such as a nested config in the source directory, and name that directory in `paths`.
 
 Protect `.github/workflows/` with code owners, so a code owner reviews every change to `SLOPVAC_TRUST`. Slopvac cannot enforce that review.
 
@@ -50,11 +52,17 @@ A sync installs plugins and records no trust, and a fresh runner holds no trust 
             sha256:<hash of the second plugin>
 ```
 
-The value is a list of `sha256:` hashes separated by commas or white space. One malformed entry voids the whole list. Write the values into the workflow by hand, after you review the plugins, and never compute them from files of the pull request. Take each hash from `slopvac plugins status`:
+The value is a list of `sha256:` hashes separated by commas or white space. One malformed entry voids the whole list. Write the values into the workflow by hand, after you review the plugins. Never compute them from files of the pull request, and never copy one from the log of a pull request run. Where the hash comes from depends on the kind of plugin:
 
-- For a data plugin in a project directory, use the value on the `SLOPVAC_TRUST hash:` line. It covers the id and the path text, not the files, so it also approves whatever a pull request puts in that directory.
-- For an installed data plugin, the hash covers the installed content.
-- For a code plugin, the hash also covers where it is installed and what it receives, so read it on the same kind of runner.
+- A data plugin in a project directory: the `SLOPVAC_TRUST hash:` line that `slopvac plugins status` and `slopvac plugins trust <id>` print, or `env_hash` in `slopvac plugins list --format json`. It covers the id and the path text, not the files, so it also approves whatever a pull request puts in that directory.
+- An installed data plugin, from an archive, OCI or Git source: the hash on the ``trusted `<id>` with content hash`` line that `slopvac plugins trust <id>` prints. It covers the id and the content digest of the lock, so it is the same on every machine. `plugins status` does not print it.
+- A code plugin: see the next section. `plugins status` does not print its hash either.
+
+### Code plugins
+
+The trust hash of a code plugin covers the canonical path it is installed at, the `PATH` it receives and, for the managed Python runtime, the interpreter and the environment digest. Each environment value that the plugin receives, such as a variable granted through `env`, enters the hash as an HMAC under a key of the per-user trust store. A fresh runner has no trust store, so each run hashes under a new key.
+
+So `SLOPVAC_TRUST` cannot approve a code plugin that receives an environment value on a fresh runner: no hash you write down matches the next run. Without such a value, the hash that `slopvac plugins trust <id>` prints matches only where the install path, the `PATH` and the interpreter are the same. A hash from your own machine does not match a hosted runner. To run such a plugin in CI, use a runner that keeps its trust store, where a person ran `slopvac plugins trust <id>` after reviewing the plugin.
 
 ## Pull requests from forks
 
@@ -85,7 +93,15 @@ partial-clone or promisor setting refuses it, including a promisor set to
 | SARIF | Code scanning, with the category set by `sarif-category` (default `slopvac`). Set `sarif: false` to skip it. |
 | Code Climate | The `slopvac-codeclimate` workflow artifact. Set `codeclimate: false` to skip it. |
 
-The `reporter` input takes `auto`, `review`, `annotations` or `none`. With `auto`, the action tries a review with suggestions on a pull request from the same repository that Dependabot or Renovate did not open. The action cannot see the token's permissions. If reviewdog fails to post the review, for example on a read-only token, the action logs a warning and posts annotations instead. In every other pull request it uses annotations, which need no write permission. On pushes it uses a check run. A failed reviewdog install or post logs a warning, and so does a failed SARIF or artifact upload, so the slopvac exit code stays the gate. Writing the reports is different: the lint step runs `slopvac lint` once per format, and it fails when any of those runs ends abnormally. A `reporter` value outside the four fails the report step. A run with no file to lint skips that step, so it passes without checking the value.
+The `reporter` input takes `auto`, `review`, `annotations` or `none`. With `auto`, the action tries a review with suggestions on a pull request from the same repository when the workflow actor (`github.actor`) is not `dependabot[bot]` or `renovate[bot]`. The action cannot see the token's permissions. If reviewdog fails to post the review, for example on a read-only token, the action logs a warning and posts annotations instead. Every other pull request gets annotations, which need no write permission. A push gets a check run.
+
+reviewdog posts only the findings on lines that the pull request adds (`-filter-mode=added`). The gate counts every finding in the linted files, so a job can fail on a finding that no comment shows.
+
+Delivery is best effort. A failed reviewdog install or post logs a warning, and so does a failed SARIF or artifact upload. Neither changes the job result.
+
+Writing the reports is not best effort. The lint step runs `slopvac lint` once per format: JSON for the gate, then `rdjsonl`, then SARIF and Code Climate unless you turn them off. `reporter: none` stops the posting only, so the step still writes the `rdjsonl` report. When any of those runs ends with a status other than 0 or 1, the job fails.
+
+A `reporter` value outside the four fails the report step. The action skips that step, and leaves the value unchecked, only when it has no target path, as with `changed-files-only: true` and no changed prose file. A target list that yields zero documents, such as a directory with no prose file, still writes the reports and checks the value.
 
 A separate `Sync plugins` step runs before the lint. When the working directory has a `.slopvac/plugins.lock` lockfile, the step runs `slopvac plugins sync`, which installs what the lockfile pins and checks each digest. Without a lockfile, the step prints a notice and passes. The notice does not show that the project needs no plugins. A project that depends on plugins must commit `.slopvac/plugins.lock`, so the step syncs them before the lint, which runs with `--offline`.
 
@@ -96,7 +112,12 @@ The sync is incomplete, and fails the action, on any nonzero exit or a crash fro
 - A digest does not match.
 - The config and the lockfile list different plugin ids (`lock-mismatch`). A configured plugin has no lock entry, or a lock entry is no longer needed.
 
-To fix a `lock-mismatch`, run `slopvac plugins sync` outside CI. It updates `.slopvac/plugins.lock`. Commit the updated file.
+To fix a `lock-mismatch`, start from the config and lockfile pair of the last reviewed commit. `slopvac plugins sync` and `slopvac plugins update` leave the set of locked ids as it is, so neither adds a missing entry or removes a stale one. Restore both files from that commit, with `git checkout <commit> -- slopvac.toml .slopvac/plugins.lock`, or rebuild the lock outside CI:
+
+1. Delete `.slopvac/plugins.lock`.
+2. Remove the `[[plugins]]` entries from `slopvac.toml`.
+3. Run `slopvac plugins add <id> --source <source>` for each plugin the project needs. It writes the config entry and the lock entry together.
+4. Review the diff of `.slopvac/plugins.lock` against the reviewed commit: each source, version and digest must be one you approve. Then commit `slopvac.toml` and `.slopvac/plugins.lock` together.
 
 The `config` input applies to the lint only. It does not move the sync, which works on the project of the working directory: the nearest `slopvac.toml`, or else the working directory. A nested project with its own lock needs its own sync before the action runs:
 
@@ -104,9 +125,12 @@ The `config` input applies to the lint only. It does not move the sync, which wo
       # <setup-uv tag>: gh release view -R astral-sh/setup-uv --json tagName -q .tagName
       # <setup-uv SHA>: gh api repos/astral-sh/setup-uv/commits/<setup-uv tag> -q .sha
       - uses: astral-sh/setup-uv@<setup-uv SHA> # <setup-uv tag>
-      - run: uvx slopvac plugins sync
+      # <version>: gh release view -R slopvac/slopvac --json tagName -q '.tagName[1:]'
+      - run: uvx slopvac@<version> plugins sync
         working-directory: docs
 ```
+
+Pin `<version>` to the release that the action installs, so the sync and the lint read the lockfile the same way. `uvx` fixes the version but checks no hash. A plugin on the Python runtime also needs `uv` in a trusted directory when the sync builds its environment, and the `uv` that `setup-uv` installs under `/opt/hostedtoolcache` is not in one. [Python plugins need uv in a trusted directory](../guides/ci.md#python-plugins-need-uv-in-a-trusted-directory) gives the rule and a setup.
 
 The step prints the binary's error line, then `plugins sync failed (status <n>)`. The lint step does not run after a failed sync, and `fail-on-findings: false` does not soften it.
 
@@ -152,14 +176,11 @@ jobs:
           path: findings
 ```
 
-The second workflow runs on `workflow_run` of the first. Treat the artifact as untrusted input. Download the second workflow, [`examples/github-workflow-fork-comment.yml`](../../examples/github-workflow-fork-comment.yml). It listens for the workflow named `slopvac`, so keep the `name` of the first one. [Report through reviewdog](../guides/reviewdog-setup.md#two-workflows-for-forks) explains both.
+The second workflow runs on `workflow_run` of the first. Treat the artifact as untrusted input. Download the second workflow, [`examples/github-workflow-fork-comment.yml`](../../examples/github-workflow-fork-comment.yml). It listens for the workflow named `slopvac`, so keep the `name` of the first one, which is also [`examples/github-workflow-fork-lint.yml`](../../examples/github-workflow-fork-lint.yml). The published guide [Report through reviewdog](https://slopvac.dev/v3/guides/reviewdog-setup/#two-workflows-for-forks) explains both.
 
-The second workflow itself must do two things:
+The second workflow finds the pull request from the `workflow_run` event and the API, never from the artifact. It requires one open pull request whose head repository and commit are the ones the event names, and passes its number and that commit to the script as `EXPECTED_PR` and `EXPECTED_SHA`. It checks out nothing from the pull request and executes no file of the artifact. Its reviewdog step reads only the validated report, through `reviewdog -f=rdjsonl -reporter=github-pr-review`.
 
-- Find the pull request from the `workflow_run` event and the API, never from the artifact. Require one open pull request whose head repository and commit are the ones the event names, and pass its number and that commit to the script as `EXPECTED_PR` and `EXPECTED_SHA`.
-- Check out nothing from the pull request, and run nothing from the artifact. Pipe only the validated report to `reviewdog -f=rdjsonl -reporter=github-pr-review`.
-
-`scripts/fork_review.py` then checks the archive against those two values:
+`scripts/fork_review.py` checks the archive against `EXPECTED_PR` and `EXPECTED_SHA`:
 
 - Require the artifact's `pr-number` and `head-sha` to equal them. A mismatch rejects the artifact.
 - Accept exactly three files: `findings.rdjsonl`, `pr-number` and `head-sha`. Reject any other name, a path with `..` or a separator, a symlink and a duplicate. Reject a size over the caps: 1 MB for the archive, 2 MB for the report and 64 bytes for each other file. Allow only stored and deflate compression, and read each file in chunks under its own byte cap instead of trusting header sizes.
@@ -169,7 +190,7 @@ The action itself refuses `rdjsonl-file`, `sarif-file` and the Code Climate path
 
 ## Inputs and outputs
 
-See `action.yml` at the repository root for every input and output. The action has no 2.x compatibility mode. It gets the binary in one of two ways.
+See `action.yml` at the repository root for every input and output. The action has no 2.x compatibility mode. The `binary` input decides how it gets the binary.
 
 With the `binary` input, the action runs the CLI at that path as it is, without an install step or a version check. You must supply a 3.0 or later CLI at that path and verify it yourself.
 

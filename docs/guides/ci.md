@@ -9,7 +9,11 @@ Running slopvac in CI checks each pull request that the workflow runs on with th
 
 ## A minimal workflow
 
-The workflow below lints only the files that a pull request changes, and it reports the findings as annotations. It sets `changed-files-only` to true and does not set `paths`. In that mode the action still parses `paths`, and an unclosed quote fails the step, but the value selects no file. That mode needs a pull request event, and it lints the changed `.md`, `.mdx`, `.markdown`, `.txt`, `.rst` and `.html` files. When none changed, the job passes with zero documents, so name other inputs in `paths` without that mode. The clone must hold the base commit, the head and their merge base, and `fetch-depth: 0` is the simple way to get them. Pin the action to a full commit SHA, with the release tag as a trailing comment, so that a moved tag cannot change the code your CI runs. The workflow is a template: replace each placeholder with what the command in its header comment prints.
+The workflow below lints only the files that a pull request changes, and it reports the findings as annotations. It sets `changed-files-only` to true and does not set `paths`. In that mode the action still parses `paths`, and an unclosed quote fails the step, but the value selects no file.
+
+That mode needs a pull request event, and it lints the changed `.md`, `.mdx`, `.markdown`, `.txt`, `.rst` and `.html` files. When none changed, the lint step passes with zero documents, but a failed install or plugin sync before it still fails the job. To lint other inputs, turn that mode off and name them in `paths`. The clone must hold the base commit, the head and their merge base, and `fetch-depth: 0` is the simple way to get them.
+
+Pin the action to a full commit SHA, with the release tag as a trailing comment, so that a moved tag cannot change the code your CI runs. The workflow is a template: replace each placeholder with what the command in its header comment prints.
 
 <!-- embed: file/workflow-lint -->
 
@@ -17,7 +21,7 @@ The file is a template. Copy it into `.github/workflows/`, replace the placehold
 
 ## Plugins need trust
 
-The Action syncs the plugins of a committed `.slopvac/plugins.lock`, but a sync records no trust, and a fresh runner holds no trust record. Name each reviewed hash in `SLOPVAC_TRUST`, as [Plugin trust on a fresh runner](../ci/github-action.md#plugin-trust-on-a-fresh-runner) shows.
+The Action syncs the plugins of a committed `.slopvac/plugins.lock`, but a sync records no trust, and a fresh runner holds no trust record. Name each reviewed hash in `SLOPVAC_TRUST`, as [Plugin trust on a fresh runner](../ci/github-action.md#plugin-trust-on-a-fresh-runner) shows. A data plugin's hash does not depend on the machine. A code plugin's hash is not: it covers the install path, the `PATH` and the interpreter, and on a fresh runner no hash matches a code plugin that receives an environment value. That page says which runners can approve a code plugin.
 
 ## Inputs
 
@@ -27,7 +31,7 @@ The Action accepts the inputs in the following table, which comes from its `acti
 
 ## Forks and permissions
 
-A pull request from a fork gets a read-only token, so the Action cannot post review comments on it and falls back to annotations. If you want review comments on fork pull requests too, use two workflows, as [Report through reviewdog](reviewdog-setup.md) describes. Whichever setup you choose, give the lint job read-only permissions and no secrets, because it runs on text that the pull request author controls.
+A pull request from a fork gets a read-only token, so the Action cannot post review comments on it and falls back to annotations. If you want review comments on fork pull requests too, use two workflows, as [Report through reviewdog](reviewdog-setup.md) describes. The lint job runs on text, config and plugin files that the pull request author controls, so give it read-only permissions and no secrets. The one-workflow reviewdog template breaks that rule on purpose: it mints an App token in the lint job for pull requests from the same repository. Use it only when everyone who can push a branch is trusted. Otherwise use annotations, or the two workflows.
 
 ## What offline lint does not do
 

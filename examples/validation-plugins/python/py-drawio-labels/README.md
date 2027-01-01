@@ -1,6 +1,6 @@
 # py-drawio-labels
 
-Lints the cell labels of a draw.io diagram saved as a PNG with its source in an `mxfile` `tEXt` chunk. A compressed diagram is listed in `unsupported` with the locator `diagram[N]`. A Python SDK example for the docs site.
+Lints the labels of a draw.io diagram saved as a PNG with its source in an `mxfile` `tEXt` chunk. The sample reads each double-quoted `value="..."` attribute in the diagram XML as a label, whatever element holds it, and skips an empty one; it does not parse the XML. A compressed diagram is listed in `unsupported` with the locator `diagram[N]`. A Python SDK example for the docs site.
 
 - Sentinel: a `.drawio.png` cell label is linted with the locator `drawio/label[1]`: 1 finding, exit 1; a compressed diagram is listed as unsupported: `extract-unsupported` notice, exit 0.
 - Refusal: a `.drawio.png` without an `mxfile` chunk: `binary-no-source` in `unchecked`, exit 2.
@@ -22,7 +22,7 @@ Lints the cell labels of a draw.io diagram saved as a PNG with its source in an 
 
 The pack ships for the managed Python runtime: `runtime = "python"`, `python = "3.12"` and `command = "plugin.py"`. `scripts/validation-plugins/stage.sh py-drawio-labels` builds the SDK wheel, copies it to `wheels/` and writes `pylock.toml` with its sha256, for `slopvac --offline plugins add py-drawio-labels --source ./py-drawio-labels` and `plugins sync`, which exit 0 offline once uv has a managed Python 3.12, as [the overview](../../README.md#install-a-python-pack) shows.
 
-The test `managed::py_drawio_labels` installs the managed copy through the offline installer, which checks its lock and wheel hashes. It then adds, syncs and trusts the plugin through the CLI, and runs the steps of the first case in the managed environment, checking each step's exit code and JSON report. `plugins sync` builds the pack's environment from its lock and wheel, and `lint` runs the plugin as `<env>/bin/python -I -B plugin.py` in that environment.
+The test `managed::py_drawio_labels` installs the managed copy through the offline installer, which checks its lock and wheel hashes. It then adds, syncs and trusts the plugin through the CLI, and runs the steps of the first case in the managed environment, checking the expectations that the case lists for each step. `plugins sync` builds the pack's environment from its lock and wheel, and `lint` runs the plugin as `<env>/bin/python -I -B plugin.py` in that environment.
 
 The host and conformance cases run the same `plugin.py` natively: the staged copy's `command` is `bin/probe`, which runs it with `python -I -B` in an SDK environment of the staging.
 

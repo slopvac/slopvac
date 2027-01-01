@@ -15,7 +15,7 @@ Each eval answers one question, and each has its own command. The table lists th
 | --- | --- | --- |
 | Rule scorecard | For each rule: recall on seeded defects, precision on labeled findings, false positives on clean controls, and findings per 100 words of human and LLM text. | `task eval-run OUT=results.json` (the engine is `slopvac` on `PATH`, or set `ENGINE`), or `python -m evals run --available --out results.json` on a partial cache, then `python -m evals score results.json --labels evals/labels/labels.jsonl`; without `--labels` the score has no adjudicated precision |
 | A/B | Does a change to the engine or a rule make any rule worse? | `task eval-ab A=a.json B=b.json` (two stored results of `eval-run`) |
-| Differential | Do eight report formats agree on the findings (severity is compared for JSON and text only), does `--fix` settle, and does the engine never panic? No model call. | `python -m evals differential --engine ./slopvac --out differential.json` |
+| Differential | Do eight report formats agree on the findings (severity is compared for JSON and text only), does `--fix` settle, and does the engine never panic? No model call. | `python -m evals differential --engine slopvac --out differential.json` (a 3.x `slopvac` on `PATH`, or the path of a build such as `target/release/slopvac`) |
 | Diagram rules | Recall and precision of the `diagram.*` rules on diagrams that an LLM wrote. | `task eval-diagrams` |
 | Model evals | Which models rewrite and review prose without losing facts? | `python -m evals models plan\|run\|summarize\|cost\|recommend\|rescore` |
 
@@ -25,8 +25,7 @@ The differential eval writes its report to the file that `--out` names, and it t
 
 - A pass does not verify severity in six of the formats (`sarif`, `rdjsonl`, `codeclimate`, `junit`, `checkstyle` and `github`). `evals/differential.py` marks them "severity not compared".
 - The command exits 0 when every check passes, 1 when a check fails and 2 when the run is incomplete. Treat exit 2 as no result.
-- A skipped document that is not in the cache counts as an undocumented skip, so a run on a partial cache exits 2. On this checkout, `evals.fetch` could download only 13 of 1,505 documents, and the differential run on the debug binary exited 2 with 605 inputs checked, 952 skipped and 126 errors.
-- The run takes more than 10 minutes.
+- A skipped document that is not in the cache counts as an undocumented skip, so a run on a partial cache exits 2.
 
 A score is a rate with an interval, because the corpus is a sample. For seeded recall and for false positives on controls, the resampling draws root parents, because a document and its variants are correlated. A rate with a wide interval is a rough check, not a ranking.
 
@@ -57,20 +56,24 @@ Until more results exist, these points help you choose:
 
 - Use a reviewer from a different model family than the author. [Choosing models for review](choosing-review-models.md) says where to set each model, and what slopvac checks when the two match.
 - Do not treat the published mechanical and update rows as a ranking. Nearly all models scored 1.00 on them, so they do not separate the models. The rewrite rows rank `gpt-6.1-sol` first, but on 11 tasks only its lead over `gpt-6-luna` is clear of noise.
-- Run your own comparison when the choice matters. A comparison spends money on a provider, so get approval first. Each step needs its inputs:
+- Run your own comparison when the choice matters. A comparison spends money on a provider, so get approval first. Run the steps in order, each with its inputs:
 
-  ```sh
-  python -m evals models plan --models models.json
-  python -m evals models run --models models.json --confirm-calls <N> --max-invocations <M> --out models-result.json
-  python -m evals models cost models-result.json
-  ```
+  1. `python -m evals models plan --models evals/models.json`
+  2. `python -m evals models run --models evals/models.json --engine slopvac --confirm-calls <N> --max-invocations <M> --out models-result.json`
+  3. `python -m evals models cost models-result.json`
 
-  In `models.json`, each model has a `family`, a `tier` and a `command` that reads the prompt on stdin. `plan` needs the corpus cache from [What the evals measure](#what-the-evals-measure), and it exits 2 with a fetch hint when documents are missing. It prints `total_calls`, which is 1,560 for the committed `evals/models.json` after `evals.fetch` and `build_derived`. `run` refuses to start until `--confirm-calls` equals `total_calls`, so you approve the size of the plan. The flag does not count what the run spends: a call in the plan that fails can be retried, so the number of model commands that run, and the cost, can be higher. `--max-invocations` is required too: it is a hard cap on spawned model commands, retries included, across resumes. It caps invocations, not dollars.
+  `--engine` names the 3.x slopvac that scores the answers. Without it, `run` uses `target/release/slopvac` of the checkout and refuses to start when that build is missing. In `evals/models.json`, each model has a `family`, a `tier` and a `command` that reads the prompt on stdin. `plan` needs the corpus cache from [What the evals measure](#what-the-evals-measure), and it exits 2 with a fetch hint when documents are missing. It prints `total_calls`, which is 1,560 for the committed `evals/models.json` after `evals.fetch` and `build_derived`. `run` refuses to start until `--confirm-calls` equals `total_calls`, so you approve the size of the plan. The flag does not count what the run spends: a call in the plan that fails can be retried, so the number of model commands that run, and the cost, can be higher. `--max-invocations` is required too: it is a hard cap on spawned model commands, retries included, across resumes. It caps invocations, not dollars.
 - `models rescore` scores an earlier run again from its archived journal with the current scorers, and asks no model, so it spends nothing on a provider. See "Rescoring an archived run" in `evals/README.md`.
 - `models cost` takes a results file or a `.journal.jsonl` file, and prints the tokens and an estimated cost from `evals/prices.json`. The estimate is marked incomplete when usage or a price is missing. The command rejects the output of `eval-run`, which is a different kind of file.
 
 ## Publish a result
 
-When a run is ready to publish, pass the full set of results files that the recommendations rest on to `python -m evals models recommend`, not only the new run. The command writes only the rows of the files you name; it does not read the committed file. Preview with `python -m evals models recommend <results>... --out preview.json --publish`, compare it with `crates/slopvac-agents/data/model-evals.json`, and then run it again with `--out crates/slopvac-agents/data/model-evals.json`. `--rescored DATE` records the rescore date, and `--separated TYPE:HIGHER>LOWER` records the gaps that a paired resample separates. The rate of each row counts only the candidates that all reviewers of its review type reviewed. A row whose reviewers share no candidate is marked `comparable: false` and is not ranked.
+When a run is ready to publish, pass the full set of results files that the recommendations rest on to `python -m evals models recommend`, not only the new run. The command writes only the rows of the files you name; it does not read the committed file. Without `--publish` it writes a file with no rows, marked as pending re-evaluation, so pass `--publish` on both runs below. Quote each `--separated` value, because the shell reads an unquoted `>` as a redirection. Replace the placeholders with your results files and the rescore date, and the example pair with the pairs your resample separates:
+
+1. Preview: `python -m evals models recommend <results>... --publish --rescored <DATE> --separated 'rewrite:gpt-6.1-sol>gpt-6-luna' --out preview.json`.
+2. Compare `preview.json` with `crates/slopvac-agents/data/model-evals.json`.
+3. Write the committed file with the same arguments: `python -m evals models recommend <results>... --publish --rescored <DATE> --separated 'rewrite:gpt-6.1-sol>gpt-6-luna' --out crates/slopvac-agents/data/model-evals.json`.
+
+`--rescored DATE` records the rescore date; leave it out when no file was rescored. `--separated TYPE:HIGHER>LOWER` records a gap that a paired resample separates, and it can repeat. The rate of each row counts only the candidates that all reviewers of its review type reviewed. A row whose reviewers share no candidate is marked `comparable: false` and is not ranked.
 
 Then regenerate the recommendations page with `SLOPVAC_BLESS=1 cargo nextest run -p slopvac-agents --test it models::`. A test fails when the committed file differs from the output of the generator, so a page that drifts from the data fails the test suite.

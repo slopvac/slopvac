@@ -1,5 +1,5 @@
 name: slopvac
-description: Lint prose and source comments with slopvac 3.0, report findings through reviewdog, code scanning and Code Climate, and gate the job on the linter's exit code.
+description: Lint prose, and source comments under a config that sets mode = "code-comments", with slopvac 3.0; report findings through reviewdog, code scanning and Code Climate; and gate the job on the linter's exit code.
 author: Sjors Robroek
 
 branding:
@@ -13,6 +13,9 @@ inputs:
       shell command, so quote a path that holds a space, such as
       "docs/release notes.md". When changed-files-only is true, the paths are not
       linted, but the value is still split, and an unbalanced quote fails the step.
+      To lint source comments, set changed-files-only to false, name the source
+      files or their directory here, and set mode = "code-comments" in the
+      slopvac.toml that covers them; the Action passes no --mode.
     required: false
     default: "."
   changed-files-only:
@@ -20,7 +23,8 @@ inputs:
       Lint only the .md, .mdx, .markdown, .txt, .rst and .html files this pull
       request touches. Needs a pull request event, and the base commit, head and
       merge base in the clone (fetch-depth: 0 is the simple way). With no such
-      file the step passes with zero documents. A checkout of the pull request head also needs access
+      file the lint step passes with zero documents; a failed install or plugin
+      sync before it still fails the job. A checkout of the pull request head also needs access
       to the event's merge commit, which the Action fetches by SHA from origin,
       so the checkout must be of the base repository with credentials. Under
       pull_request_target a base-only checkout fails; see "Pull requests from
@@ -55,11 +59,15 @@ inputs:
     description: >-
       auto, review, annotations or none. auto tries a reviewdog pull request
       review with suggestions for a same-repository pull request when the
-      workflow actor is not Dependabot or Renovate, and falls back to annotations when the review
+      workflow actor is not dependabot[bot] or renovate[bot], and falls back to annotations when the review
       fails (for example a read-only token). Other pull requests use
       annotations. Pushes report through a check run. A failed post only warns.
-      Any other reporter value fails the report step. A run with no file to lint
-      skips that step, so it passes without checking the value.
+      reviewdog posts only findings on lines the pull request adds, while the
+      gate counts every finding of the linted files. none stops the posting
+      only: the lint step still writes the rdjsonl report, and a failure to
+      write it fails the job. Any other reporter value fails the report step.
+      With no target path, as when changed-files-only finds no changed prose
+      file, the Action skips that step and does not check the value.
     required: false
     default: auto
   github-token:
@@ -98,7 +106,10 @@ inputs:
       and PyPI sha256 hashes (the log shows both). When the Action installs
       slopvac, it refuses one older than 3.0. A `binary` value skips the
       install and that check, so this input then has no effect.
-      Setting it is the reproducible choice, and an explicit value is passed through unchanged.
+      An explicit value is installed with `uv tool install slopvac==<version>`:
+      it fixes the version number, but the Action checks no hash and does not
+      restrict uv to wheels. An empty value pins the exact version and the
+      sha256 of each wheel, and installs only a wheel.
     required: false
     default: ""
   profile:
@@ -152,9 +163,10 @@ inputs:
     default: "<removed in 3.0>"
   binary:
     description: >-
-      Use this slopvac binary instead of installing one from PyPI. For testing an
-      unreleased build. The Action skips the install, the hash check and the
-      3.0 version check for it, and runs the file as given.
+      Path of a trusted slopvac 3.0 or later binary that the caller supplies,
+      used instead of installing one from PyPI. The Action skips the install,
+      the hash check and the 3.0 version check for it, and runs the file as
+      given, so the caller verifies the binary.
     required: false
     default: ""
 

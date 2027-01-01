@@ -17,7 +17,7 @@ Each format suits a different reader:
 
 - `text` suits logs, scripts and diffs. It prints one line per finding, stays stable between releases and uses no color.
 - `pretty` suits a person at a terminal. It groups the findings by document, and its layout can change in any release, so do not parse it.
-- `full` is `pretty` with the source line quoted under a caret, so you can see the match without opening the file.
+- `full` is `pretty` with the source line quoted under a caret, so you can see the match without opening the file. A finding whose line slopvac cannot quote, or whose quote does not fit the width of the table, is listed without one.
 - `json` suits programs. It holds the complete report, and `schemas/v3/lint-report.schema.json` describes it.
 - `github` prints workflow commands, which GitHub shows as annotations on the pull request.
 - `sarif` feeds GitHub code scanning and any other tool that reads SARIF.
@@ -33,7 +33,8 @@ Each format suits a different reader:
 When you name no format, slopvac picks one from where the output goes. These rules decide it:
 
 - With no `--format` and no shorthand flag, a terminal gets `pretty`, and any other output, such as a pipe or a file, gets `text`.
-- `--out FILE` and `--open` write `html`, unless you name a format.
+- `--out FILE` writes `html` unless you name a format.
+- `--open` writes `html` and opens it in a browser. It takes no other format: `--open` with `--json`, or with `--format` naming anything but `html`, is a usage error and exits 2.
 - A file that `--out` writes never contains color codes.
 
 The exit code does not depend on the format, so a CI job can switch formats without changing how it gates. Slopvac exits with 0 when every document passes, with 1 when a gate failed, and with 2 when the run was incomplete.
@@ -45,7 +46,7 @@ slopvac lint docs/ --format sarif --out slopvac.sarif
 slopvac lint docs/ --json > report.json
 ```
 
-One run writes one format. To produce a second format, run `lint` once for each format. The GitHub Action is the exception: it writes `rdjsonl`, SARIF and Code Climate in one step.
+One run writes one format. To produce a second format, run `lint` once for each format. The GitHub Action does the same inside its lint step: it runs `lint` once for JSON, once for `rdjsonl`, and once each for SARIF and Code Climate unless their inputs turn them off.
 
 ## Render with a plugin
 
@@ -54,7 +55,8 @@ When no built-in format fits, a code plugin can render the report. The plugin de
 1. Trust the plugin with `slopvac plugins trust <id>`, naming the plugin.
 2. List the hook under `reporters` in the `[hooks]` table of `slopvac.toml`. Settings for the hook go in a `[hooks.options."<plugin>:<hook>"]` table.
 3. Pick the hook as the format of a run with `--format plugin:<plugin>:<hook>`. The formats in the tables above are the built-in ones, and the [command-line reference](../reference/cli.md) lists the `--out` option.
-4. Read the result on standard output, or in the file that `--out` names.
+4. Keep the run to one config. A reporter takes its plugins, `[hooks]` and `[formats]` from a single config. When the inputs resolve to two or more configs, such as two nested projects, the run stops with `reporter-config-ambiguous` and exit 2 before it lints anything. Pass `--config FILE` to name the config, as [Use plugins](configuration.md#use-plugins) shows.
+5. Read the result on standard output, or in the file that `--out` names.
 
 A reporter is never a default format, so it runs only when you select it. Slopvac refuses a hook that `reporters` does not list. When a reporter fails, the run ends as incomplete, and any existing `--out` file stays as it was. On standard output slopvac shows the plugin text escaped, while the `--out` file holds the text exactly as the plugin wrote it. The [plugin protocol](../contract/plugin-protocol.md) defines the request, the reply and the failure codes, and the [configuration contract](../contract/config.md) defines the hook settings.
 

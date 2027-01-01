@@ -9,9 +9,6 @@
 "choosing-review-models" = [
   "sha256:a25279627577584d1d63dbfc135937f2f55a0d8f61dfa9d64091171c92a4672c",
 ]
-"eval-results" = [
-  "sha256:671befc5c964f89ce4685be8ac14d89d5bcff3e8f218a381a916d6630110e6fe",
-]
 "output-formats" = [
   "sha256:12070266cb8d3cbeceee0292658992339250f9e2117e3b18cc534ac3763daa67",
 ]
