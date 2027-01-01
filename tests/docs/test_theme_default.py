@@ -1,10 +1,11 @@
-"""The docs site's first visit is light, in a real browser, on a built docs page.
+"""The built docs site in a real browser: the first visit is light, and the keyboard reaches
+what scrolls.
 
 A dark OS preference and no stored choice must give Light on the page and in the theme
 switcher, whether or not the browser lets the page use storage. An explicit choice is kept.
 The switcher then has to work: choosing Auto follows the OS.
 
-The test needs the built site (`SLOPVAC_THEME_SITE`, default `site/dist`), Node, and the
+The tests need the built site (`SLOPVAC_THEME_SITE`, default `site/dist`), Node, and the
 Playwright package from `tests/a11y` with Chromium installed. `SLOPVAC_REQUIRE_NODE=1` turns a
 missing Node into a failure; CI sets it.
 """
@@ -24,6 +25,9 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 RUNNER = Path(__file__).with_name("theme_browser.mjs")
+A11Y_RUNNER = Path(__file__).with_name("a11y_browser.mjs")
+# One page with code blocks and one with a table.
+A11Y_ROUTES = ("v3/guides/quick-start/", "v3/cli/lint/")
 PLAYWRIGHT = ROOT / "tests" / "a11y"
 ROUTE = "v3/cli/doctor/"
 LIGHT = {"theme": "light", "selector": "light"}
@@ -36,16 +40,15 @@ class _Quiet(SimpleHTTPRequestHandler):
         pass
 
 
-@pytest.fixture(scope="module")
-def results() -> dict[str, dict]:
-    """Runs every scenario once, in one Node process, against a local server of the build."""
+def _browse(runner: Path, path: str, *args: str) -> dict[str, dict]:
+    """Runs a Node runner against a local server of the build and reads its JSON."""
     node = shutil.which("node")
     if node is None:
         if os.environ.get("SLOPVAC_REQUIRE_NODE"):
             pytest.fail("node is not on PATH and SLOPVAC_REQUIRE_NODE is set")
         pytest.skip("node is not on PATH (CI sets SLOPVAC_REQUIRE_NODE)")
     site = Path(os.environ.get("SLOPVAC_THEME_SITE", ROOT / "site" / "dist"))
-    page = site / ROUTE / "index.html"
+    page = site / path / "index.html"
     if not page.is_file() or not (PLAYWRIGHT / "node_modules" / "playwright").is_dir():
         message = f"needs the built site ({page}) and `npm ci --prefix tests/a11y`"
         if os.environ.get("SLOPVAC_REQUIRE_NODE"):
@@ -54,10 +57,10 @@ def results() -> dict[str, dict]:
     handler = functools.partial(_Quiet, directory=str(site))
     with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        url = f"http://127.0.0.1:{server.server_address[1]}/{ROUTE}"
+        url = f"http://127.0.0.1:{server.server_address[1]}/{path}"
         try:
             done = subprocess.run(
-                [node, str(RUNNER), str(PLAYWRIGHT), url],
+                [node, str(runner), str(PLAYWRIGHT), url, *args],
                 capture_output=True,
                 text=True,
                 timeout=180,
@@ -67,6 +70,35 @@ def results() -> dict[str, dict]:
             server.shutdown()
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout)
+
+
+@pytest.fixture(scope="module")
+def results() -> dict[str, dict]:
+    """Runs every theme scenario once, in one Node process."""
+    return _browse(RUNNER, ROUTE)
+
+
+def test_what_scrolls_is_a_named_tab_stop_and_the_rest_is_not() -> None:
+    pages = _browse(A11Y_RUNNER, "", *A11Y_ROUTES)
+    narrow = [b for page in pages.values() for b in page["narrow"]]
+    wide = [b for page in pages.values() for b in page["wide"]]
+    assert {b["tag"] for b in narrow if b["scrolls"]} == {"pre", "table"}
+    # Widening releases a block: the same one scrolled before and has no tab stop after.
+    assert any(
+        before["scrolls"] and not after["scrolls"]
+        for page in pages.values()
+        for before, after in zip(page["narrow"], page["wide"], strict=True)
+    )
+    for block in narrow + wide:
+        if block["scrolls"]:
+            assert block["tabindex"] == "0" and block["name"], block
+            assert block["role"] == ("group" if block["tag"] == "pre" else None), block
+        else:
+            assert block["tabindex"] is None and block["name"] is None, block
+            assert block["role"] != "region", block
+    for page in pages.values():
+        keys = page["search"]["keys"]
+        assert keys and page["search"]["name"] == " ".join(["Search", *keys])
 
 
 @pytest.mark.parametrize(

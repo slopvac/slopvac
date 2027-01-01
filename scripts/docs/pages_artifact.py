@@ -180,10 +180,12 @@ def api_index(api: Path) -> str | None:
     return (
         "<!doctype html>\n"
         '<html lang="en">\n'
-        '<head><meta charset="utf-8"><title>API reference</title></head>\n'
-        "<body><h1>API reference</h1>\n"
+        '<head><meta charset="utf-8"><title>API reference</title>\n'
+        # Space the list, so that neighbouring links are separate targets (WCAG 2.2, target size).
+        "<style>li { line-height: 2 }</style></head>\n"
+        "<body><main><h1>API reference</h1>\n"
         "<p>Rustdoc for the workspace crates, and the Python plugin SDK.</p>\n"
-        f"<ul>\n{chr(10).join(items)}\n</ul></body>\n"
+        f"<ul>\n{chr(10).join(items)}\n</ul></main></body>\n"
         "</html>\n"
     )
 

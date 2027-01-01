@@ -427,6 +427,18 @@ def test_a_copy_button_keeps_its_visible_phrase_in_its_accessible_name() -> None
         assert attrs["aria-label"].startswith(text), (attrs["aria-label"], text)
 
 
+def test_every_code_block_is_a_named_tab_stop_that_is_not_a_landmark() -> None:
+    # axe scrollable-region-focusable at 375px: a block that scrolls needs a tab stop and
+    # a name; role=group names it without adding a landmark.
+    body, _ = _home()
+    blocks = [dict(re.findall(r'([\w-]+)="([^"]*)"', attrs))
+              for attrs in re.findall(r"<pre([^>]*)>", body)]
+    assert blocks
+    assert all(b.get("tabindex") == "0" and b.get("role") == "group" for b in blocks), blocks
+    names = [b.get("aria-label", "") for b in blocks]
+    assert all(names) and len(set(names)) == len(names), names
+
+
 def test_each_copy_button_holds_a_separate_result_element() -> None:
     body, _ = _home()
     for m in re.finditer(r"<button[^>]*data-copy[^>]*>(.*?)</button>", body, re.S):

@@ -287,6 +287,11 @@ def _agents(s: landing.Section, v: str) -> list[str]:
     ]
 
 
+def _pre(body: str, name: str) -> str:
+    """A code block that a keyboard can scroll: a named tab stop that is not a landmark."""
+    return f'<pre tabindex="0" role="group" aria-label="{_html(name)}">{body}</pre>'
+
+
 def _runs(s: landing.Section, v: str) -> list[str]:
     items = landing.labelled(s.heading, s.blocks[0].items)
     return [_open(s), _h2(s, v), _rows(items, v), "</section>"]
@@ -297,7 +302,7 @@ def _tune(page: landing.Landing, s: landing.Section, v: str) -> list[str]:
     house = page.runs.house
     files = []
     for name, text in page.runs.house_files:
-        files += [f'<p class="fname">{_html(name)}</p>', f"<pre>{_toml(text)}</pre>"]
+        files += [f'<p class="fname">{_html(name)}</p>', _pre(_toml(text), name)]
     line = _marked(house.text, _hits(house.text, house.findings), lambda _, t: f"<u>{t}</u>")
     found = "".join(f'<p><span class="sev">{_html(f.severity)}</span> {_html(f.message)}</p>'
                     for f in house.findings)
@@ -332,7 +337,10 @@ def _plugins(page: landing.Landing, s: landing.Section, v: str) -> list[str]:
         *_columns(columns, v),
         f'<div class="trust"><h3>{_inline(trust_heading.text, v)}</h3>'
         f"<p>{_inline(trust.text, v)}</p></div>",
-        f'<div class="plug-run"><pre>{transcript}</pre><pre>{_toml(lock.text)}</pre></div>',
+        '<div class="plug-run">'
+        + _pre(transcript, "Plugin commands and their output")
+        + _pre(_toml(lock.text), "Plugin entry in slopvac.toml")
+        + "</div>",
         "</section>",
     ]
 

@@ -767,3 +767,13 @@ def test_a_refresh_to_another_page_fails_even_when_the_final_url_matches() -> No
     assert probe_site.problem(check, response) == probe_site.Problem(
         check.url, 200, moved_to="https://b/other"
     )
+
+
+def test_the_api_index_holds_its_content_in_a_main_landmark(dist: Path) -> None:
+    pages_artifact.finish(dist, SITE)
+    page = (dist / "api/index.html").read_text()
+    before, _, rest = page.partition("<main>")
+    inside, closed, after = rest.partition("</main>")
+    assert closed
+    assert "<h1>" in inside and "<ul>" in inside
+    assert "<h1>" not in before + after
