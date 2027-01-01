@@ -85,6 +85,13 @@ pub(crate) enum PackMessage {
         api: u64,
         supported: String,
     },
+    /// A plugin's rule uses a key that an extension API later than the manifest's added: the
+    /// `pos` list of a pattern rule.
+    #[code("plugin-api-too-low")]
+    #[message(
+        "the rule sets `pos`, which extension API {needed} added, but the manifest declares `slopvac_api = {declared}`; declare `slopvac_api = {needed}`"
+    )]
+    PosNeedsApi { declared: u32, needed: u32 },
     /// The installed manifest disagrees with the lock entry.
     #[code("plugin-manifest-mismatch")]
     #[message("plugin `{id}`: the installed manifest has another {field} than the lock")]

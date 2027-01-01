@@ -108,6 +108,8 @@ An entry has these keys:
 The tags form a closed set, the schema's [`PennTag`](../../schemas/v3/rule.schema.json#/$defs/PennTag): the 51 tags the English model gives, punctuation tags included.
 A rule file that names another tag does not load (`rules-pos-tag-unknown`).
 
+Extension API 2 added `pos`. A plugin whose rules set it declares `slopvac_api = 2` or later; at API 1 the plugin does not load (`plugin-api-too-low`, plugins.md, section 2).
+
 An entry reads the token whose source span equals the span of its group.
 A group that covers part of a token, or more than one token, has no token, so its entry fails and the match is not reported.
 An optional group that took no part in the match passes its entry.

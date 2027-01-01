@@ -433,7 +433,11 @@ impl<'de> Deserialize<'de> for ApiVersion {
 
 impl ApiVersion {
     /// The `slopvac_api` values this build supports.
-    pub const SUPPORTED: [u32; 1] = [1];
+    pub const SUPPORTED: [u32; 2] = [1, 2];
+
+    /// The extension API that added the `pos` list of a pattern rule. A plugin whose rules set
+    /// `pos` declares this `slopvac_api` or a later one.
+    pub const POS: u32 = 2;
 
     /// The largest `slopvac_api` any reader accepts: the manifest, the lock and the index.
     pub const MAX: u32 = u32::MAX;

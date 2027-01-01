@@ -435,7 +435,7 @@ fn validate_exits_1_for_an_api_this_slopvac_does_not_implement() {
     let plugin = sandbox.new_plugin();
     edit(
         &plugin.join("slopvac-plugin.toml"),
-        "slopvac_api = 1",
+        "slopvac_api = 2",
         "slopvac_api = 99",
     );
     let ran = sandbox.plugins(&["validate", "acme"]).code(1);

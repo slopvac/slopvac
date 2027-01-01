@@ -15,6 +15,7 @@ mod manifest_head_agreement;
 mod plugin_checks;
 mod plugin_errors;
 mod plugin_id;
+mod pos_api;
 mod properties;
 mod python_runtime;
 mod redaction;

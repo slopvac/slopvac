@@ -99,6 +99,15 @@ pub enum RuleFault {
     /// Matching hit a limit.
     #[error("matching hit a limit")]
     Match,
+    /// A rule sets `pos`, which a later extension API than the manifest declares added. The
+    /// two versions are not file text.
+    #[error("{}", crate::messages::PackMessage::PosNeedsApi { declared: *.declared, needed: *.needed })]
+    PosNeedsApi {
+        /// The `slopvac_api` of the manifest.
+        declared: u32,
+        /// The API that added `pos` ([`slopvac_model::ApiVersion::POS`]).
+        needed: u32,
+    },
 }
 
 impl RuleFault {
@@ -130,6 +139,9 @@ impl RuleFault {
             }
             Self::Scope { refusal } => Some(refusal.code()),
             Self::Core { code, .. } => *code,
+            Self::PosNeedsApi { .. } => {
+                Some(crate::messages::code_of!(PosNeedsApi { declared, needed }))
+            }
             _ => None,
         }
     }

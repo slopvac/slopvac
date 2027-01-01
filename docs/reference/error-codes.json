@@ -1150,6 +1150,14 @@
     },
     {
       "catalog": "slopvac-plugin-loader",
+      "code": "plugin-api-too-low",
+      "kind": "error",
+      "retired": false,
+      "source": "PackMessage",
+      "summary": "A plugin's rule uses a key that an extension API later than the manifest's added: the `pos` list of a pattern rule."
+    },
+    {
+      "catalog": "slopvac-plugin-loader",
       "code": "plugin-api-unsupported",
       "kind": "error",
       "retired": false,

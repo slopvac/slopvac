@@ -705,7 +705,7 @@ fn expected_version_bytes(method: &str, notices: &str) -> String {
     format!(
         concat!(
             r#"{{"install_method":"{method}","name":"slopvac","notices":{notices},{versions},"#,
-            r#""slopvac_api":[1],"version":"{version}"}}"#,
+            r#""slopvac_api":[1,2],"version":"{version}"}}"#,
             "\n"
         ),
         method = method,

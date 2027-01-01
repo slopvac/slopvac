@@ -339,6 +339,36 @@ fn rule_problems(errors: &slopvac_rules::LoadErrors, origin: Source) -> PluginLo
     }
 }
 
+/// Refuse each rule that sets `pos` when the manifest declares an extension API before the one
+/// that added it ([`slopvac_model::ApiVersion::POS`]), so a plugin that needs `pos` cannot claim an API that a
+/// host without it implements. The problems name the file and line of each rule, and no file
+/// text.
+fn refuse_pos_below_its_api(manifest: &Manifest, rules: &RuleSet) -> Result<(), PluginLoadError> {
+    let declared = manifest.slopvac_api.get();
+    if declared >= slopvac_model::ApiVersion::POS {
+        return Ok(());
+    }
+    let problems: Vec<RuleProblem> = rules
+        .rules()
+        .filter(|rule| !rule.pos_conditions().is_empty())
+        .map(|rule| {
+            RuleProblem::new(
+                rule.file().display().to_string(),
+                rule.line(),
+                RuleFault::PosNeedsApi {
+                    declared,
+                    needed: slopvac_model::ApiVersion::POS,
+                },
+            )
+        })
+        .collect();
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(PluginLoadError::Rules { problems })
+    }
+}
+
 /// The embedded core compiled for the interpreter, shared by the presets, the catalogue and the
 /// synced-plugin loads ([`LoadedPlugin::embedded_core`]).
 static INTERPRETED_CORE: SharedCore = SharedCore::new();
@@ -664,6 +694,7 @@ impl LoadedPlugin {
             &mut *reader.budget,
         )
         .map_err(|e| rule_problems(&e, origin))?;
+        refuse_pos_below_its_api(&manifest, &rules)?;
         let mut genres = Vec::new();
         let mut compiled_genres = Vec::new();
         for (path, text) in reader.read_all(&provides.genres)? {

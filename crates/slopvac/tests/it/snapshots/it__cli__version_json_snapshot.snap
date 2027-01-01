@@ -67,7 +67,8 @@ expression: doc
     ]
   },
   "slopvac_api": [
-    1
+    1,
+    2
   ],
   "version": "[version]"
 }
