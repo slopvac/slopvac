@@ -15,11 +15,23 @@ accepted = [
   "ISC",
   "MIT",
   "MIT-0",
+  # Allowed by deny.toml since the owner decision of 2026-12-22. MPL-2.0 section 3.2 needs the
+  # recipients told where each covered file's source is; the notices name every crate's source.
+  "MPL-2.0",
   "Unicode-3.0",
   "Unlicense",
   "Zlib",
   "CDLA-Permissive-2.0",
 ]
+# The crates that reach a shipped binary: the release targets, without dev-dependencies.
+targets = [
+  "aarch64-apple-darwin",
+  "aarch64-unknown-linux-gnu",
+  "aarch64-unknown-linux-musl",
+  "x86_64-unknown-linux-gnu",
+  "x86_64-unknown-linux-musl",
+]
+ignore-dev-dependencies = true
 
 [pcre2-sys.clarify]
 license = "(MIT OR Unlicense) AND BSD-3-Clause AND BSD-2-Clause"
@@ -44,3 +56,19 @@ license = "BSD-2-Clause"
 start = "Copyright Zoltan Herczeg"
 end = "SUCH DAMAGE."
 checksum = "1bc1f100861b4a49d19e483874536955dcfe04730407dfdb5de9027a881057b4"
+
+# cargo-about does not recognise this crate's LICENSE file and would print the MIT template,
+# which names no copyright holder.
+[minisign-verify.clarify]
+license = "MIT"
+
+[[minisign-verify.clarify.files]]
+path = "LICENSE"
+license = "MIT"
+checksum = "42c8695fbc468866d9756be99af0ba4e37d733f8daa3c8827c8d80b8bec1b2f9"
+
+# The slopvac crate's licence is every licence of its THIRD-PARTY-NOTICES, which
+# scripts/third_party_notices.py writes, so it names licences that no dependency may have.
+# The notices leave out first-party crates, so this adds no text to them.
+[slopvac]
+accepted = ["CC-BY-SA-4.0", "ICU", "Unicode-DFS-2016"]

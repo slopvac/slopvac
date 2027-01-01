@@ -6,15 +6,17 @@ build-backend = "maturin"
 name = "slopvac"
 description = "Command-line prose linter for AI-generated text patterns."
 readme = "PYPI.md"
-license = "Apache-2.0"
-license-files = ["LICENSE"]
+# Every licence of THIRD-PARTY-NOTICES, written by scripts/third_party_notices.py.
+license = "Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND CC-BY-SA-4.0 AND CDLA-Permissive-2.0 AND ICU AND ISC AND MIT AND MPL-2.0 AND Unicode-3.0 AND Unicode-DFS-2016 AND Zlib"
+# THIRD-PARTY-NOTICES: what the binary embeds (scripts/third_party_notices.py). The cargo-dist
+# archives ship the same file (dist-workspace.toml).
+license-files = ["LICENSE", "THIRD-PARTY-NOTICES"]
 requires-python = ">=3.9"
 authors = [{ name = "Sjors Robroek" }]
 keywords = ["linter", "prose", "documentation", "ai-slop"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Developers",
-  "License :: OSI Approved :: Apache Software License",
   "Programming Language :: Rust",
   "Topic :: Software Development :: Quality Assurance",
   "Topic :: Text Processing :: Linguistic",

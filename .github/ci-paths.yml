@@ -411,6 +411,12 @@ generated:
   - 'pyproject.toml'
   - 'uv.lock'
   - 'scripts/sync_release_please_crates.py'
+  # scripts/third_party_notices.py writes the notices from these and the crates above.
+  - 'scripts/third_party_notices.py'
+  - 'scripts/install_cargo_about.sh'
+  - 'scripts/install_release_archive.sh'
+  - 'about.toml'
+  - 'vendor/**'
   # scripts/contract/compat_matrix.py writes matrix.json and matrix.md from these, the crates
   # above and the compat tags of the tests.
   - 'scripts/contract/compat_matrix.py'

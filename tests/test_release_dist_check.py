@@ -27,11 +27,24 @@ def metadata(name: str, version: str) -> bytes:
     return f"Metadata-Version: 2.4\nName: {name}\nVersion: {version}\n\nbody\n".encode()
 
 
-def write_wheel(directory: Path, version: str, tag: str, name="slopvac", inner=None):
+#: The notices that the release checkout commits, which every binary wheel must ship as is.
+NOTICES = (ROOT / "crates/slopvac/THIRD-PARTY-NOTICES").read_bytes()
+
+
+def write_wheel(
+    directory: Path,
+    version: str,
+    tag: str,
+    name="slopvac",
+    inner=None,
+    notices: bytes | None = NOTICES,
+):
     inner = inner or version
     path = directory / f"slopvac-{version}-py3-none-{tag}.whl"
     with zipfile.ZipFile(path, "w") as wheel:
         wheel.writestr(f"{name}-{inner}.dist-info/METADATA", metadata(name, inner))
+        if notices is not None:
+            wheel.writestr(f"{name}-{inner}.dist-info/licenses/THIRD-PARTY-NOTICES", notices)
     return path
 
 
@@ -97,6 +110,47 @@ def test_a_wheel_of_another_project_is_refused(dist):
 def test_a_wheel_whose_metadata_names_another_version_is_refused(dist):
     write_wheel(dist, "3.0.0", "any", inner="3.0.1")
     assert "version is '3.0.1', not '3.0.0'" in refused(dist, "3.0.0", wheels=1)
+
+
+@pytest.mark.parametrize(
+    ("notices", "problem"),
+    [
+        (None, "no dist-info/licenses/THIRD-PARTY-NOTICES"),
+        (b"MIT only.\n", "THIRD-PARTY-NOTICES differs from crates/slopvac/THIRD-PARTY-NOTICES"),
+        (
+            b"The tagger model is licensed CC BY-SA 4.0.\n",
+            "THIRD-PARTY-NOTICES differs from crates/slopvac/THIRD-PARTY-NOTICES",
+        ),
+        (NOTICES[:-1], "THIRD-PARTY-NOTICES differs from crates/slopvac/THIRD-PARTY-NOTICES"),
+    ],
+    ids=["absent", "no-model-licence", "model-licence-only", "truncated"],
+)
+def test_a_binary_wheel_without_its_third_party_notices_is_refused(dist, notices, problem):
+    write_wheel(dist, "3.0.0", TARGETS[1], notices=notices)
+    assert problem in refused(dist, "3.0.0", wheels=1)
+
+
+def test_a_binary_wheel_with_the_committed_notices_passes(dist):
+    write_wheel(dist, "3.0.0", TARGETS[1])
+    prov.check_dist(dist, "3.0.0", wheels=1)
+
+
+def test_a_binary_wheel_with_two_notices_members_is_refused(dist):
+    path = write_wheel(dist, "3.0.0", TARGETS[1])
+    with pytest.warns(UserWarning, match="Duplicate name"), zipfile.ZipFile(path, "a") as wheel:
+        wheel.writestr("slopvac-3.0.0.dist-info/licenses/THIRD-PARTY-NOTICES", b"other\n")
+    assert "2 dist-info/licenses/THIRD-PARTY-NOTICES members, not one" in refused(
+        dist, "3.0.0", wheels=1
+    )
+
+
+def test_a_binary_wheel_whose_notices_are_a_link_is_refused(dist):
+    path = write_wheel(dist, "3.0.0", TARGETS[1], notices=None)
+    link = zipfile.ZipInfo("slopvac-3.0.0.dist-info/licenses/THIRD-PARTY-NOTICES")
+    link.external_attr = (0o120777) << 16
+    with zipfile.ZipFile(path, "a") as wheel:
+        wheel.writestr(link, b"../../THIRD-PARTY-NOTICES")
+    assert "THIRD-PARTY-NOTICES is not a regular file" in refused(dist, "3.0.0", wheels=1)
 
 
 @pytest.mark.parametrize("name", ["Slopvac", "slopvac", "SLOPVAC"])

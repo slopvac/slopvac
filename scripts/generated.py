@@ -194,6 +194,34 @@ ENTRIES: tuple[Entry, ...] = (
         ),
         outputs=("release-please-config.json", ".release-please-manifest.json"),
     ),
+    # The third-party notices that the wheel and the archives ship: every crate's licence from
+    # cargo-about, and the notices of the model, prose, PCRE2, sljit, the Rust standard
+    # library, musl and the Unicode data in the generated tables. The generator also writes
+    # the licence expression of both manifests. The check run passes `--check`, which compares
+    # all three files and writes none, so a stale manifest fails instead of being repaired.
+    Entry(
+        "third-party-notices",
+        (*UV_PY, "scripts/third_party_notices.py"),
+        inputs=(
+            "scripts/third_party_notices.py",
+            "scripts/install_cargo_about.sh",
+            "scripts/install_release_archive.sh",
+            "about.toml",
+            "Cargo.toml",
+            "Cargo.lock",
+            "rust-toolchain.toml",
+            "crates",
+            "vendor",
+        ),
+        outputs=(
+            "crates/slopvac/THIRD-PARTY-NOTICES",
+            "crates/slopvac/Cargo.toml",
+            "crates/slopvac/pyproject.toml",
+        ),
+        check_flag="--check",
+        # The notices name the Unicode version from the headers of the two tables these write.
+        needs=("text-unicode-tables", "sanitize-tables"),
+    ),
     # The facts the landing page states about the code: the hook kinds by wire name and what
     # each agent harness supports. The example reads `HookKind::ALL` and `HARNESSES`.
     Entry(
