@@ -400,8 +400,9 @@ pub struct PatternMatch {
     #[schemars(extend("default" = false))]
     pub match_all_caps: bool,
     /// Part-of-speech tests on the tokens of each match. A match is reported only when every
-    /// entry passes. The engine tags the document's prose once, with the English Penn
-    /// Treebank model, and only when a loaded rule sets this key.
+    /// entry passes. The engine tags the prose with the English Penn Treebank model at most
+    /// once for each document, and only when a rule with this key has a match in it or a
+    /// vocabulary rule runs on it.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

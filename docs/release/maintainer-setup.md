@@ -59,7 +59,7 @@ In Settings, Environments, `pypi`:
 6. Add the one-time bootstrap token: a crates.io token scoped to `publish-new` for the crate name `slopvac-plugin` that expires within one day, stored as the environment secret `CARGO_REGISTRY_TOKEN` in `crates-io`, never as a repository secret. Create it yourself; no agent creates it. The exception is recorded in [engineering standards](../engineering.md#approved-departures).
 7. Revoke the token at crates.io after the first publish, and delete the environment secret.
 
-To publish, run `publish-crates.yml` on the release tag (`v3.0.0` or `rc/v3.0.0-rc.N`, the exact crate version) with `dry-run` off, and approve the deployment. Who dispatches follows step 3: another eligible account when self-review is prevented, the owner otherwise. The first publish also sets `bootstrap-token` on. Every later publish leaves it off, and the job exchanges its OIDC token for a short-lived crates.io token with the pinned `rust-lang/crates-io-auth-action`. Pull requests that touch the crate run `cargo publish --dry-run` with no secret and no OIDC token.
+To publish, run `publish-crates.yml` on the release tag (the tag of the exact crate version: `v3.0.0` or `rc/v3.0.0-rc.N`) with `dry-run` off, and approve the deployment. Who dispatches follows step 3: another eligible account when self-review is prevented, the owner otherwise. The first publish also sets `bootstrap-token` on. Every later publish leaves it off, and the job exchanges its OIDC token for a short-lived crates.io token with the pinned `rust-lang/crates-io-auth-action`. Pull requests that touch the crate run `cargo publish --dry-run` with no secret and no OIDC token.
 
 ## The `candidate-signing` environment
 
