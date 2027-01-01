@@ -237,21 +237,6 @@ jobs:
       # the link fragments below.
       - name: Check the landing page headings
         run: uv run python scripts/docs/landing.py site/dist
-      # axe-core on every page Astro built, at a phone and a desktop viewport, with the pinned
-      # packages and the tags of tests/a11y. The generated API reference under api/ is not
-      # checked, because the rustdoc and pdoc templates fail axe on their own; it does not exist
-      # yet at this step. The browser is a11y.yml's digest-pinned Playwright image. A push to
-      # main skips the check, as it skips the generator test.
-      - name: Install the pinned axe and Playwright packages
-        if: github.event_name != 'push'
-        run: npm ci --prefix tests/a11y
-      - name: Check the built pages with axe (api/ excluded)
-        if: github.event_name != 'push'
-        # yamllint disable-line rule:line-length
-        uses: docker://mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
-        with:
-          entrypoint: node
-          args: tests/a11y/check-site.mjs site/dist
       - name: Build rustdoc
         env:
           RUSTDOCFLAGS: -D warnings
@@ -269,6 +254,65 @@ jobs:
       # and llms copies plus a redirect page for each page, so old links keep resolving.
       - name: Add the custom domain and the old-base redirects
         run: uv run python scripts/docs/pages_artifact.py site/dist
+      # axe-core at a phone and a desktop viewport, with the pinned packages and the tags of
+      # tests/a11y, on one page for each layout, not on every page. A new layout or page
+      # generator means adding its page to `args` and to this list. A listed page that the
+      # site lacks fails the step.
+      #   /                                      site/src/pages/index.astro (landing)
+      #   /404.html                              Starlight's 404 page
+      #   /api/                                  scripts/docs/pages_artifact.py (API index)
+      # The other pages use Starlight's doc layout, one for each source of content:
+      #   /v3/                                   the navigation index (nav.py)
+      #   /v3/guides/quick-start/                quick start
+      #   /v3/guides/configuration/              guide
+      #   /v3/reference/error-codes/             error code reference
+      #   /v3/config/                            configuration reference
+      #   /v3/rules/ai-residue/                  rule category
+      #   /v3/rules/ai-residue/chat-leakage/     rule
+      #   /v3/plugins/protocol/                  contract: plugin protocol
+      #   /v3/plugins/manifest/                  contract: plugin manifest
+      #   /v3/plugins/bundled/                   bundled plugins
+      #   /v3/schemas/                           schemas
+      #   /v3/styles/google/                     style
+      #   /v3/terms/                             terms
+      #   /v3/genres/how-to/                     genre
+      #   /v3/cli/                               CLI reference index
+      #   /v3/cli/plugins/                       CLI command
+      #   /v3/sdk/python/                        SDK guide
+      # The rustdoc and pdoc pages below /api/ are not checked: their templates fail axe on
+      # their own. The browser is a11y.yml's digest-pinned Playwright image. A push to main
+      # skips the check, as it skips the generator test.
+      - name: Install the pinned axe and Playwright packages
+        if: github.event_name != 'push'
+        run: npm ci --prefix tests/a11y
+      - name: Check one page of each layout with axe
+        if: github.event_name != 'push'
+        # yamllint disable-line rule:line-length
+        uses: docker://mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
+        with:
+          entrypoint: node
+          args: >-
+            tests/a11y/check-site.mjs site/dist
+            /
+            /404.html
+            /api/
+            /v3/
+            /v3/guides/quick-start/
+            /v3/guides/configuration/
+            /v3/reference/error-codes/
+            /v3/config/
+            /v3/rules/ai-residue/
+            /v3/rules/ai-residue/chat-leakage/
+            /v3/plugins/protocol/
+            /v3/plugins/manifest/
+            /v3/plugins/bundled/
+            /v3/schemas/
+            /v3/styles/google/
+            /v3/terms/
+            /v3/genres/how-to/
+            /v3/cli/
+            /v3/cli/plugins/
+            /v3/sdk/python/
       # Lychee checks the built site offline, so only internal links count; external links
       # are not fetched here (test.yml's fast-checks job checks the README against the network). The site is
       # checked at both bases: the root base that slopvac.dev serves, and the old Pages

@@ -1,13 +1,12 @@
-// Runs axe-core on the pages of the built docs site at a phone and a desktop viewport, with
-// the tags check-report.mjs uses.
+// Runs axe-core on the listed pages of the built docs site at a phone and a desktop viewport,
+// with the tags check-report.mjs uses.
 //
-// Usage: node check-site.mjs <site-dir>
-// Checks every .html file below <site-dir> except the generated API reference under api/:
-// the rustdoc and pdoc templates fail axe on their own.
-// Exit 0: no violation. Exit 1: at least one violation. Exit 2: setup error, which
-// includes a site with no page and a request for a file that the site does not have.
+// Usage: node check-site.mjs <site-dir> <route>...
+// A route is a path below the site root; one that ends in / names its index.html. The caller
+// lists one page for each layout (.github/workflows/docs-site.yml).
+// Exit 0: no violation. Exit 1: at least one violation. Exit 2: setup error, which includes
+// a listed page or a file a page loads that the site does not have.
 import { existsSync } from "node:fs";
-import { readdir } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import path from "node:path";
 
@@ -22,20 +21,10 @@ const VIEWPORTS = [
   { width: 375, height: 812 },
   { width: 1280, height: 800 },
 ];
-const EXCLUDED = "api/";
-
 class SetupError extends Error {}
 
-async function listRoutes(site) {
-  let files;
-  try {
-    files = await readdir(site, { recursive: true });
-  } catch (error) {
-    throw new SetupError(`cannot read ${site}: ${error.message}`);
-  }
-  const pages = files.filter((file) => file.endsWith(".html") && !file.startsWith(EXCLUDED));
-  if (pages.length === 0) throw new SetupError(`${site} holds no page`);
-  return pages.map((file) => `/${file}`.replace(/\/index\.html$/, "/")).sort();
+function siteFile(site, name) {
+  return path.join(site, name.endsWith("/") ? `${name}index.html` : name);
 }
 
 async function checkPage(browser, site, route, viewport, missing) {
@@ -45,7 +34,7 @@ async function checkPage(browser, site, route, viewport, missing) {
       const url = new URL(request.request().url());
       if (url.origin !== ORIGIN) return request.abort();
       const name = decodeURIComponent(url.pathname);
-      const file = path.join(site, name.endsWith("/") ? `${name}index.html` : name);
+      const file = siteFile(site, name);
       if (!existsSync(file)) {
         missing.add(name);
         return request.abort();
@@ -63,8 +52,11 @@ async function checkPage(browser, site, route, viewport, missing) {
   }
 }
 
-async function main(site) {
-  const routes = await listRoutes(site);
+async function main(site, routes) {
+  const absent = routes.filter((route) => !existsSync(siteFile(site, route)));
+  if (absent.length > 0) {
+    throw new SetupError(`${site} lacks listed pages:\n${absent.join("\n")}`);
+  }
   const runs = routes.flatMap((route) => VIEWPORTS.map((viewport) => ({ route, viewport })));
   const queue = [...runs];
   const missing = new Set();
@@ -89,20 +81,17 @@ async function main(site) {
       }
     }
   }
-  console.log(
-    `${routes.length} page(s), ${runs.length} run(s), ${violations} violation(s). ` +
-      `The generated API reference under ${EXCLUDED} is not checked.`,
-  );
+  console.log(`${routes.length} page(s), ${runs.length} run(s), ${violations} violation(s).`);
   if (missing.size > 0) {
     throw new SetupError(`the site lacks files its pages load:\n${[...missing].join("\n")}`);
   }
   return violations === 0 ? 0 : 1;
 }
 
-const [site] = process.argv.slice(2);
+const [site, ...routes] = process.argv.slice(2);
 try {
-  if (!site) throw new SetupError("usage: node check-site.mjs <site-dir>");
-  process.exitCode = await main(path.resolve(site));
+  if (routes.length === 0) throw new SetupError("usage: node check-site.mjs <site-dir> <route>...");
+  process.exitCode = await main(path.resolve(site), routes);
 } catch (error) {
   console.error(`setup error: ${error.message}`);
   process.exitCode = 2;
