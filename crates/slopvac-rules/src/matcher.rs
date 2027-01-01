@@ -179,16 +179,9 @@ impl LexicalMatcher {
     ) -> Result<Vec<PosCandidate>, TextError> {
         Ok(self
             .pattern
-            .captures_all(text)?
+            .find_all_with_groups(text, groups)?
             .into_iter()
-            .filter_map(|caps| {
-                let range = caps.first().cloned().flatten()?;
-                let groups = groups
-                    .iter()
-                    .map(|&i| caps.get(i).cloned().flatten())
-                    .collect();
-                Some(PosCandidate { range, groups })
-            })
+            .map(|(range, groups)| PosCandidate { range, groups })
             .collect())
     }
 }

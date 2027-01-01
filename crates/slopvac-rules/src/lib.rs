@@ -42,3 +42,7 @@ pub use ruleset::{
 pub use scan_cost::{ScanConstruct, UncheckedSyntax};
 pub use schema::{category_schema, rule_file_schema, rule_schema, schema_generator};
 pub use scope::{LabelField, ScopeRefusal};
+/// The capture-group reads of this thread's searches, for tests that bound them.
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub use slopvac_text::group_reads;

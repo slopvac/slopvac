@@ -86,6 +86,34 @@ fn an_unset_group_has_no_range() {
     assert_eq!(found[0].groups, [None]);
 }
 
+/// The captures of a pattern with many groups are read only for group 0 and the entry's
+/// group, so the candidates of a block hold no range of the other groups.
+#[test]
+fn a_candidate_reads_only_the_match_and_its_entry_groups() {
+    let others = "()".repeat(256);
+    let set = load(&rule(
+        &json!({
+            "kind": "pattern",
+            "pattern": format!(r"\b(?<word>x){others}\b"),
+            "pos": [{"group": "word", "tags": ["NN"]}],
+        }),
+        &json!([]),
+    ))
+    .unwrap();
+    let loaded = set.rules().next().unwrap();
+    let text = "x ".repeat(128);
+    let before = slopvac_rules::group_reads();
+    let found = loaded.find_pos_candidates(&text).unwrap();
+    let reads = slopvac_rules::group_reads() - before;
+    assert_eq!(found.len(), 128);
+    assert_eq!(reads, 2 * 128);
+    assert_eq!(
+        found.iter().map(|c| c.range.clone()).collect::<Vec<_>>(),
+        loaded.find_all(&text).unwrap()
+    );
+    assert!(found.iter().all(|c| c.groups == [Some(c.range.clone())]));
+}
+
 #[test]
 fn a_rule_without_pos_entries_has_no_candidates() {
     let set = load(&rule(

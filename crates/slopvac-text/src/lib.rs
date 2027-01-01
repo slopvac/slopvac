@@ -40,4 +40,8 @@ pub use sentences::{Sentence, split_sentences, split_sentences_tail, split_sente
 #[cfg(feature = "work-counters")]
 #[doc(hidden)]
 pub use sentences::{take_cuts_found, take_peak_sentences_held, take_sentences_built};
+/// The capture-group reads of this thread's searches, for tests that bound them.
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub use slopvac_pcre2::group_reads;
 pub use tokens::{count_words, joined_words, tokens};

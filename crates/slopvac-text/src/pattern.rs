@@ -189,18 +189,14 @@ impl Pattern {
     }
 
     /// Every non-overlapping match, left to right, as [`Pattern::find_all`] finds them, each
-    /// with the byte range of every capture group: index 0 is the match, and an unset group
-    /// is `None`.
-    pub fn captures_all(
+    /// with the byte range of each group of `groups`, by index: an unset group is `None`. Only
+    /// the match and `groups` are read out of each match.
+    pub fn find_all_with_groups(
         &self,
         text: &str,
-    ) -> Result<Vec<Vec<Option<std::ops::Range<usize>>>>, TextError> {
-        Ok(self
-            .0
-            .captures_all(text)?
-            .into_iter()
-            .map(|c| (0..c.len()).map(|i| c.get(i)).collect())
-            .collect())
+        groups: &[usize],
+    ) -> Result<Vec<slopvac_pcre2::GroupMatch>, TextError> {
+        Ok(self.0.find_all_with_groups(text, groups)?)
     }
 }
 
