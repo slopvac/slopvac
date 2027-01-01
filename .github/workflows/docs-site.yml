@@ -280,39 +280,42 @@ jobs:
       #   /v3/cli/plugins/                       CLI command
       #   /v3/sdk/python/                        SDK guide
       # The rustdoc and pdoc pages below /api/ are not checked: their templates fail axe on
-      # their own. The browser is a11y.yml's digest-pinned Playwright image. A push to main
-      # skips the check, as it skips the generator test.
+      # their own. The browser is a11y.yml's digest-pinned Playwright image, run with
+      # `docker run` because pinact cannot pin a `uses: docker://` step; .github/renovate.json5
+      # updates PLAYWRIGHT_IMAGE. A push to main skips the check, as it skips the generator test.
       - name: Install the pinned axe and Playwright packages
         if: github.event_name != 'push'
         run: npm ci --prefix tests/a11y
       - name: Check one page of each layout with axe
         if: github.event_name != 'push'
-        # yamllint disable-line rule:line-length
-        uses: docker://mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
-        with:
-          entrypoint: node
-          args: >-
-            tests/a11y/check-site.mjs site/dist
-            /
-            /404.html
-            /api/
-            /v3/
-            /v3/guides/quick-start/
-            /v3/guides/configuration/
-            /v3/reference/error-codes/
-            /v3/config/
-            /v3/rules/ai-residue/
-            /v3/rules/ai-residue/chat-leakage/
-            /v3/plugins/protocol/
-            /v3/plugins/manifest/
-            /v3/plugins/bundled/
-            /v3/schemas/
-            /v3/styles/google/
-            /v3/terms/
-            /v3/genres/how-to/
-            /v3/cli/
-            /v3/cli/plugins/
-            /v3/sdk/python/
+        env:
+          # yamllint disable-line rule:line-length
+          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
+        run: >-
+          docker run --rm --env CI
+          --volume "$GITHUB_WORKSPACE:/github/workspace" --workdir /github/workspace
+          --entrypoint node "$PLAYWRIGHT_IMAGE"
+          tests/a11y/check-site.mjs site/dist
+          /
+          /404.html
+          /api/
+          /v3/
+          /v3/guides/quick-start/
+          /v3/guides/configuration/
+          /v3/reference/error-codes/
+          /v3/config/
+          /v3/rules/ai-residue/
+          /v3/rules/ai-residue/chat-leakage/
+          /v3/plugins/protocol/
+          /v3/plugins/manifest/
+          /v3/plugins/bundled/
+          /v3/schemas/
+          /v3/styles/google/
+          /v3/terms/
+          /v3/genres/how-to/
+          /v3/cli/
+          /v3/cli/plugins/
+          /v3/sdk/python/
       # Lychee checks the built site offline, so only internal links count; external links
       # are not fetched here (test.yml's fast-checks job checks the README against the network). The site is
       # checked at both bases: the root base that slopvac.dev serves, and the old Pages
