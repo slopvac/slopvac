@@ -7,7 +7,9 @@ name: After the release
 # `skip-github-release` in stable mode, so release-please leaves the PR `autorelease: pending`,
 # and opens no new release PR while a merged one carries that label.
 #
-# `smoke` starts release-smoke.yml with the tag, which installs the published release.
+# `smoke` starts release-smoke.yml with the tag, which installs the published release. It then starts
+# docs-deploy.yml on main: the site links the release tag, so a deploy before the tag is skipped,
+# and a tag push starts none.
 #
 # `pypi` starts publish-pypi.yml on the tag. PyPI Trusted Publishing names that file, and PyPI
 # refuses a trusted publisher inside a reusable workflow, so the upload cannot be a dist job.
@@ -80,7 +82,7 @@ jobs:
             -f tag="$tag" -f dry-run=false
 
   smoke:
-    name: Start the release smoke test
+    name: Start the release smoke test and the docs deploy
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -94,6 +96,11 @@ jobs:
           set -euo pipefail
           tag="$(jq -r '.announcement_tag' <<<"$PLAN")"
           gh workflow run release-smoke.yml --repo "$GITHUB_REPOSITORY" --ref main -f tag="$tag"
+
+      - name: Dispatch docs-deploy.yml on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run docs-deploy.yml --repo "$GITHUB_REPOSITORY" --ref main
 
   branch:
     name: Delete the release branch

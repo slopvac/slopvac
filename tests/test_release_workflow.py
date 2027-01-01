@@ -712,6 +712,18 @@ def test_a_later_push_queued_behind_the_bump_leaves_the_bump_dispatch(history, g
     }
 
 
+def test_the_docs_deploy_is_dispatched_on_main_after_the_release(github, tmp_path):
+    """The site links the release tag, and no push deploys it once the tag exists."""
+    context: dict[str, object] = {
+        "inputs.plan": json.dumps({"announcement_tag": "v3.0.0"}),
+        "github.token": "token",
+    }
+    assert run_steps(AFTER_JOBS["smoke"]["steps"], context, github, tmp_path) is None
+    assert lines(github["dispatches"])[-1] == (
+        "workflow run docs-deploy.yml --repo slopvac/slopvac --ref main"
+    )
+
+
 BRANCH_JOB = AFTER_JOBS["branch"]
 
 
