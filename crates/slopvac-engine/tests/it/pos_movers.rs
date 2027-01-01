@@ -92,6 +92,11 @@ fn instruction_not_imperative_takes_a_longer_subject() {
                 "A read-only replica needs to lag behind.",
                 &["A read-only replica needs to"],
             ),
+            // The sixth word is the last that the subject takes.
+            (
+                "The new default cache size limit value must be set.",
+                &["The new default cache size limit value must"],
+            ),
             // Inline code fills a slot of the subject.
             (
                 "The `whenScaled` policy must be set.",
@@ -110,6 +115,11 @@ fn instruction_not_imperative_takes_a_longer_subject() {
             ("The files the loader reads must exist.", &[]),
             ("The key of the old index must match.", &[]),
             ("The worker drains the queue.", &[]),
+            // Silent: a seventh word.
+            (
+                "The new default cache size limit value setting must be set.",
+                &[],
+            ),
         ],
     );
 }
@@ -229,6 +239,11 @@ fn document_preamble_takes_the_tutorial_forms() {
                 "Start the server. In this tutorial, it listens on port 8080.",
                 &["In this tutorial"],
             ),
+            // A closing quote after the terminal mark still ends the sentence.
+            (
+                "He said “Ready.” In this tutorial you configure the loader.",
+                &["In this tutorial"],
+            ),
             ("The code in this tutorial is old.", &[]),
             ("This tutorial assumes a running server.", &[]),
         ],
@@ -236,16 +251,29 @@ fn document_preamble_takes_the_tutorial_forms() {
 }
 
 #[test]
-fn meta_narration_frames_takes_we_will_with_a_navigation_verb() {
+fn meta_narration_frames_takes_we_will_with_an_unambiguous_navigation_verb() {
     check(
         "ai-tells-structure",
         "meta-narration-frames",
         &[
-            ("We will cover the flags later.", &["We will cover"]),
-            ("We'll discuss errors next.", &["We'll discuss"]),
-            ("We will go through each step.", &["We will go through"]),
+            ("We will dive into the flags later.", &["We will dive into"]),
+            ("We'll dive into errors next.", &["We'll dive into"]),
+            ("We will explore the loader.", &["We will explore"]),
+            ("We will walk through each step.", &["We will walk through"]),
+            // Silent: a verb that also commits to an action is left to
+            // meta-narration-remainder.
+            ("We will cover the flags later.", &[]),
+            (
+                "If the deployment fails, we will cover the recovery costs.",
+                &[],
+            ),
+            ("We'll introduce a delay between retries.", &[]),
+            ("We will discuss the terms with your team.", &[]),
+            ("We'll explain the outage to each customer.", &[]),
+            ("We will go through the logs tonight.", &[]),
+            ("We will go over the budget.", &[]),
+            ("We'll look at your ticket today.", &[]),
             ("We will use the token.", &[]),
-            ("We will go forward with the registry.", &[]),
         ],
     );
 }

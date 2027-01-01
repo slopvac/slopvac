@@ -432,7 +432,7 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "\\bthe (?:purpose|aim|goal|intent|objective) of this\\s+(?:document|page|guide|topic|article|section|README|readme)\\b|\\bthis (?:document|page|guide|topic|article|README|readme|tutorial)\\s+(?:describes|explains|shows|covers|outlines|details|introduces|walks you through|will (?:describe|explain|show|cover))\\b|\\bin this (?:document|page|guide|topic|article|post)\\b|\\bby the end of this\\s+(?:document|page|guide|topic|article|tutorial)\\b|(?:^|(?<=[.!?]\\s)|(?<=[.!?]\\s\\s))in this tutorial\\b",
+        "pattern": "\\bthe (?:purpose|aim|goal|intent|objective) of this\\s+(?:document|page|guide|topic|article|section|README|readme)\\b|\\bthis (?:document|page|guide|topic|article|README|readme|tutorial)\\s+(?:describes|explains|shows|covers|outlines|details|introduces|walks you through|will (?:describe|explain|show|cover))\\b|\\bin this (?:document|page|guide|topic|article|post)\\b|\\bby the end of this\\s+(?:document|page|guide|topic|article|tutorial)\\b|(?:^|(?<=[.!?]\\s)|(?<=[.!?]\\s\\s)|(?<=[.!?][\"'”’)\\]]\\s)|(?<=[.!?][\"'”’)\\]]\\s\\s)|(?<=[.!?][\"'”’)\\]]{2}\\s)|(?<=[.!?][\"'”’)\\]]{2}\\s\\s))in this tutorial\\b",
         "ignore_case": true
       },
       "examples": [

@@ -12,8 +12,8 @@ expression: document
     },
     "weak": {
       "errors": 0,
-      "findings": 1,
-      "per_100_words": 0.256,
+      "findings": 0,
+      "per_100_words": 0.0,
       "warnings": 0
     }
   },
@@ -94,12 +94,12 @@ expression: document
       "budget": 1.5,
       "category": "ai-tells-structure",
       "errors": 0,
-      "findings": 2,
+      "findings": 1,
       "gating_per_100_words": -0.0,
       "over_budget": false,
-      "per_100_words": 0.513,
-      "score": 98.7,
-      "suggestions": 2,
+      "per_100_words": 0.256,
+      "score": 99.4,
+      "suggestions": 1,
       "warnings": 0
     },
     {
@@ -358,22 +358,6 @@ expression: document
   "errors": 0,
   "findings": [
     {
-      "ai_signal": "weak",
-      "category": "ai-tells-structure",
-      "column": 79,
-      "end_column": 96,
-      "end_line": 23,
-      "line": 23,
-      "matched_text": "We will introduce",
-      "message": "meta-narration: We will introduce -- delete it. Navigation is the table of contents' job",
-      "rule_id": "core:ai-tells-structure.meta-narration-frames",
-      "severity": "suggestion",
-      "span": {
-        "end": 637,
-        "start": 620
-      }
-    },
-    {
       "ai_signal": "strong",
       "category": "ai-tells-structure",
       "column": 28,
@@ -396,7 +380,7 @@ expression: document
   },
   "paragraphs": 20,
   "path": "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186.md",
-  "per_100_words": 0.513,
+  "per_100_words": 0.256,
   "profile": "relaxed",
   "prose": {
     "errors": 0,
@@ -404,10 +388,10 @@ expression: document
     "per_100_words": 0.0,
     "warnings": 0
   },
-  "score": 98.7,
+  "score": 99.4,
   "sentences": 33,
-  "suggestions": 2,
-  "total_findings": 2,
+  "suggestions": 1,
+  "total_findings": 1,
   "unchecked": [],
   "warnings": 0,
   "words": 390

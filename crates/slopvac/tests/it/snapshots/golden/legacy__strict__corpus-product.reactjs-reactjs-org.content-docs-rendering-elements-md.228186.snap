@@ -11,9 +11,9 @@ expression: document
       "warnings": 0
     },
     "weak": {
-      "errors": 1,
-      "findings": 4,
-      "per_100_words": 1.026,
+      "errors": 0,
+      "findings": 3,
+      "per_100_words": 0.769,
       "warnings": 0
     }
   },
@@ -93,12 +93,12 @@ expression: document
     {
       "budget": 0.3,
       "category": "ai-tells-structure",
-      "errors": 2,
-      "findings": 2,
-      "gating_per_100_words": 0.513,
-      "over_budget": true,
-      "per_100_words": 0.513,
-      "score": 53.4,
+      "errors": 1,
+      "findings": 1,
+      "gating_per_100_words": 0.256,
+      "over_budget": false,
+      "per_100_words": 0.256,
+      "score": 74.4,
       "suggestions": 0,
       "warnings": 0
     },
@@ -355,24 +355,8 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 12,
+  "errors": 11,
   "findings": [
-    {
-      "ai_signal": "weak",
-      "category": "ai-tells-structure",
-      "column": 79,
-      "end_column": 96,
-      "end_line": 23,
-      "line": 23,
-      "matched_text": "We will introduce",
-      "message": "meta-narration: We will introduce -- delete it. Navigation is the table of contents' job",
-      "rule_id": "core:ai-tells-structure.meta-narration-frames",
-      "severity": "error",
-      "span": {
-        "end": 637,
-        "start": 620
-      }
-    },
     {
       "ai_signal": "none",
       "category": "prose-craft",
@@ -863,10 +847,9 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "12 error(s), limit 0",
-      "5.00 severity-weighted findings per 100 words, budget 1.5",
-      "score 13.6, minimum 85.0",
-      "ai-tells-structure at 0.51 severity-weighted findings per 100 words, budget 0.3",
+      "11 error(s), limit 0",
+      "4.74 severity-weighted findings per 100 words, budget 1.5",
+      "score 17.6, minimum 85.0",
       "prose-craft at 1.92 severity-weighted findings per 100 words, budget 0.8",
       "ste-descriptive at 0.77 severity-weighted findings per 100 words, budget 0.4",
       "ste-verbs at 0.77 severity-weighted findings per 100 words, budget 0.4"
@@ -874,7 +857,7 @@ expression: document
   },
   "paragraphs": 20,
   "path": "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186.md",
-  "per_100_words": 7.692,
+  "per_100_words": 7.436,
   "profile": "strict",
   "prose": {
     "errors": 10,
@@ -882,10 +865,10 @@ expression: document
     "per_100_words": 6.41,
     "warnings": 15
   },
-  "score": 13.6,
+  "score": 17.6,
   "sentences": 33,
   "suggestions": 3,
-  "total_findings": 30,
+  "total_findings": 29,
   "unchecked": [],
   "warnings": 15,
   "words": 390

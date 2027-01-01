@@ -133,7 +133,12 @@ fn device_assumption_takes_click_a_in_and_that() {
             ("Click a row to open it.", &["Click a "]),
             ("Click in the search box.", &["Click in "]),
             ("Click that button to save.", &["Click that "]),
+            ("Double click in the editor.", &["click in "]),
             ("Count each click of the button.", &[]),
+            // Silent: `click` as a noun before a new alternative.
+            ("You will hear a click in the relay.", &[]),
+            ("The click that follows means the latch closed.", &[]),
+            ("Each mouse click a user makes is logged.", &[]),
         ],
     );
 }

@@ -879,12 +879,13 @@
     }
   },
   "prose-inclusive.device-assumption": {
-    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule leaves \"hover over\" alone when a finding or a position is the object. The owner's rule review (2026-12-24, rule 132) sets the rule text. 3.x also matches `click a`, `click in` and `click that` (slopvac-2jwf.6).",
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule leaves \"hover over\" alone when a finding or a position is the object. The owner's rule review (2026-12-24, rule 132) sets the rule text. 3.x also matches `click a`, `click in` and `click that` (slopvac-2jwf.6), unless a determiner or an adjective before `click` makes it a noun (`a click in the relay`).",
     "match_fields": {
       "substitutions": {
         "source_sha256": "6463af4eda179fab7707c7084a971c0dd893230115a349854473d4aef19274eb",
         "value": {
-          "\\bclick(?:ing|ed)? (?:on |the |this |a |in |that )": "select, choose",
+          "\\bclick(?:ing|ed)? (?:on |the |this )": "select, choose",
+          "(?<!\\ba |\\ban |\\bthe |\\bthis |\\bthat |\\beach |\\bevery |\\bany |\\bno |\\bone |\\banother |\\baudible |\\bloud |\\bsoft |\\bfaint |\\bmouse |\\bfirst |\\blast |\\bnext )\\bclick(?:ing|ed)? (?:a |in |that )": "select, choose",
           "\\btap(?:ping|ped)? (?:on |the |this )": "select, choose",
           "\\bswipe (?:the |this )": "select, navigate to",
           "\\bdouble[- ]click (?:on |the )": "select, open",
@@ -4545,7 +4546,7 @@
       }
     },
     "source_pattern_sha256": "31bd77769a59101ae21b23319a4bb993cc340ba7987d7202a54f8a880e1166de",
-    "pattern": "\\bthe (?:purpose|aim|goal|intent|objective) of this\\s+(?:document|page|guide|topic|article|section|README|readme)\\b|\\bthis (?:document|page|guide|topic|article|README|readme|tutorial)\\s+(?:describes|explains|shows|covers|outlines|details|introduces|walks you through|will (?:describe|explain|show|cover))\\b|\\bin this (?:document|page|guide|topic|article|post)\\b|\\bby the end of this\\s+(?:document|page|guide|topic|article|tutorial)\\b|(?:^|(?<=[.!?]\\s)|(?<=[.!?]\\s\\s))in this tutorial\\b",
+    "pattern": "\\bthe (?:purpose|aim|goal|intent|objective) of this\\s+(?:document|page|guide|topic|article|section|README|readme)\\b|\\bthis (?:document|page|guide|topic|article|README|readme|tutorial)\\s+(?:describes|explains|shows|covers|outlines|details|introduces|walks you through|will (?:describe|explain|show|cover))\\b|\\bin this (?:document|page|guide|topic|article|post)\\b|\\bby the end of this\\s+(?:document|page|guide|topic|article|tutorial)\\b|(?:^|(?<=[.!?]\\s)|(?<=[.!?]\\s\\s)|(?<=[.!?][\"'”’)\\]]\\s)|(?<=[.!?][\"'”’)\\]]\\s\\s)|(?<=[.!?][\"'”’)\\]]{2}\\s)|(?<=[.!?][\"'”’)\\]]{2}\\s\\s))in this tutorial\\b",
     "source_note_sha256": "dd0cc4b44a3c18fd6a697badd51c3bb781c24fe9b2b1839d7855ad8fad2f8bbc",
     "note": "SLOP AXIS on a measured base rate, and the strongest ratio in the set: 0.7 hits per 10k words across 147,473 words of human-written technical documentation (slop-axis median 0.8), against 177 per 10k on a synthetic generated-slop fixture -- roughly 250x. Announcing the document's own subject before stating any of it is the canonical opening move of generated prose, which is why it is enforced at every tier. From Splunk's UserFocus; the `allows you to` half of that rule lives in prose-agency.false-agency. prose-craft.self-reference covers \"this section\" mid-document. Mechanised half of the structure catalog's \"Meta-narration\" tell. `This tutorial explains` and a sentence that opens on `In this tutorial` match too (slopvac-2jwf.5). In the human documents of the accuracy corpus they add 24 matches, 21 of them announcements by one reader's judgement."
   },
@@ -5099,7 +5100,7 @@
     }
   },
   "ai-tells-structure.meta-narration-frames": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 98) sets the rule text, which the frozen 2.x YAML does not carry. 3.x also matches `we will` before a navigation verb (slopvac-2jwf.5).",
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 98) sets the rule text, which the frozen 2.x YAML does not carry. 3.x also matches `we will dive into`, `we'll dive into`, `we will explore` and `we will walk through` (slopvac-2jwf.5).",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -5157,20 +5158,6 @@
           "we'll walk through",
           "in this guide",
           "buckle up",
-          "we will cover",
-          "we'll cover",
-          "we will discuss",
-          "we'll discuss",
-          "we will explain",
-          "we'll explain",
-          "we will introduce",
-          "we'll introduce",
-          "we will go through",
-          "we'll go through",
-          "we will go over",
-          "we'll go over",
-          "we will look at",
-          "we'll look at",
           "we will dive into",
           "we'll dive into",
           "we will explore",
@@ -5179,7 +5166,7 @@
       }
     },
     "source_note_sha256": "edc3c6e6ffaabfacd4dd7baa532c58ba3571a32773ea632031536fc4aee63564",
-    "note": "Mechanizable core. The document-opening frame is already mechanised as prose-inflation.document-preamble at a MEASURED 250x slop ratio; this token list reaches the mid-document and imperative forms that rule's anchors miss. Judgement remainder in ai-tells-structure.meta-narration-remainder. Overlaps upstream ai-tells.Metacommentary, ai-tells.UnpackExplore, and ai-tells.StructureAnnouncements, all of which stay enabled. `we will` and `we'll` before a navigation verb (cover, discuss, explain, introduce, go through, go over, look at, dive into) match too, as do `we will explore` and `we will walk through` (slopvac-2jwf.5). In the human documents of the accuracy corpus they add 10 matches, all announcements. `we will use` and other verbs stay silent."
+    "note": "Mechanizable core. The document-opening frame is already mechanised as prose-inflation.document-preamble at a MEASURED 250x slop ratio; this token list reaches the mid-document and imperative forms that rule's anchors miss. Judgement remainder in ai-tells-structure.meta-narration-remainder. Overlaps upstream ai-tells.Metacommentary, ai-tells.UnpackExplore, and ai-tells.StructureAnnouncements, all of which stay enabled. `we will dive into` and `we'll dive into` match too, as do `we will explore` and `we will walk through` (slopvac-2jwf.5). `we will` before cover, discuss, explain, introduce, go through, go over or look at stays silent, because the same words also state a commitment (`we will cover the recovery costs`); meta-narration-remainder takes those sentences."
   },
   "ai-tells-structure.meta-narration-remainder": {
     "why": "3.x only: the owner's rule review (2026-12-24, rule 99) sets the rule text, which the frozen 2.x YAML does not carry.",

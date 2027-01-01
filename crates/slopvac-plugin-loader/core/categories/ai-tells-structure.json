@@ -545,20 +545,6 @@
           "we'll walk through",
           "in this guide",
           "buckle up",
-          "we will cover",
-          "we'll cover",
-          "we will discuss",
-          "we'll discuss",
-          "we will explain",
-          "we'll explain",
-          "we will introduce",
-          "we'll introduce",
-          "we will go through",
-          "we'll go through",
-          "we will go over",
-          "we'll go over",
-          "we will look at",
-          "we'll look at",
           "we will dive into",
           "we'll dive into",
           "we will explore",
@@ -598,7 +584,7 @@
       "citation": {
         "source": "AI tells catalog — structure.md (\"Meta-narration\")",
         "url": "https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing",
-        "note": "Mechanizable core. The document-opening frame is already mechanised as prose-inflation.document-preamble at a MEASURED 250x slop ratio; this token list reaches the mid-document and imperative forms that rule's anchors miss. Judgement remainder in ai-tells-structure.meta-narration-remainder. Overlaps upstream ai-tells.Metacommentary, ai-tells.UnpackExplore, and ai-tells.StructureAnnouncements, all of which stay enabled. `we will` and `we'll` before a navigation verb (cover, discuss, explain, introduce, go through, go over, look at, dive into) match too, as do `we will explore` and `we will walk through` (slopvac-2jwf.5). In the human documents of the accuracy corpus they add 10 matches, all announcements. `we will use` and other verbs stay silent."
+        "note": "Mechanizable core. The document-opening frame is already mechanised as prose-inflation.document-preamble at a MEASURED 250x slop ratio; this token list reaches the mid-document and imperative forms that rule's anchors miss. Judgement remainder in ai-tells-structure.meta-narration-remainder. Overlaps upstream ai-tells.Metacommentary, ai-tells.UnpackExplore, and ai-tells.StructureAnnouncements, all of which stay enabled. `we will dive into` and `we'll dive into` match too, as do `we will explore` and `we will walk through` (slopvac-2jwf.5). `we will` before cover, discuss, explain, introduce, go through, go over or look at stays silent, because the same words also state a commitment (`we will cover the recovery costs`); meta-narration-remainder takes those sentences."
       }
     },
     {
