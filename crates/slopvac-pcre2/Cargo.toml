@@ -11,7 +11,8 @@ publish.workspace = true
 [features]
 # Test seams of this crate, and the scan counter of the vendored PCRE2
 # (vendor/pcre2-sys/VENDOR.md). Only the dev-dependency below and the `test-support` features
-# of the crates above it enable it, so a release build has none.
+# of the crates above it enable it, so a build without those features, such as the default
+# release build, has none.
 test-support = ["pcre2-sys/slopvac-scan-counter"]
 
 [dependencies]

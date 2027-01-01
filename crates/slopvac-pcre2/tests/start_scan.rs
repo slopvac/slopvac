@@ -32,14 +32,16 @@ fn scan(pattern: &str, subject: &str) -> (Vec<Range<usize>>, usize) {
 }
 
 #[rstest]
-// The first code unit is `f`; the text has no `F`.
-#[case::other_case_of_the_first_code_unit_absent("foo", "foo bar ")]
+// The first code unit is `f`, and a one-letter pattern has no required code unit, so the first
+// code unit search is the only one that runs; the text has no `F`.
+#[case::other_case_of_the_first_code_unit_absent("f", "foo bar ")]
 // The first code unit is `F`; the text has no `F`.
-#[case::pattern_case_of_the_first_code_unit_absent("FOO", "foo bar ")]
+#[case::pattern_case_of_the_first_code_unit_absent("F", "foo bar ")]
+// `\w+` gives no first code unit, so the required code unit search is the only one that runs.
 // The required code unit is `R`; the text has no `R`.
 #[case::pattern_case_of_the_required_code_unit_absent(r"\w+AR", "foo bar ")]
-// The required code unit is `r`; the text has no `r`.
-#[case::other_case_of_the_required_code_unit_absent(r"\w+ar", "FOO BAR ")]
+// The required code unit is `r`; the text has no `R`.
+#[case::other_case_of_the_required_code_unit_absent(r"\w+ar", "foo bar ")]
 fn the_start_searches_of_a_caseless_scan_read_each_byte_a_bounded_number_of_times(
     #[case] pattern: &str,
     #[case] unit: &str,
@@ -49,7 +51,8 @@ fn the_start_searches_of_a_caseless_scan_read_each_byte_a_bounded_number_of_time
         let (matches, scanned) = scan(pattern, &subject);
         assert_eq!(matches.len(), repeats, "{pattern:?} x {repeats}");
         // Each match starts where the search under test found a code unit, and a hit reads at
-        // least that byte, so a counter that counts nothing, or a search that never runs, fails.
+        // least that byte. The other search does not run, so a counter that counts nothing, or
+        // a search under test that never runs, fails.
         assert!(
             scanned >= repeats,
             "{pattern:?} x {repeats}: the start searches read {scanned} bytes for {repeats} matches"
@@ -101,9 +104,9 @@ static COMPILED: LazyLock<Vec<(Regex, Regex)>> =
 // A 20-byte subject: the second chunk holds the last 4 bytes only.
 #[case::first_unit_in_a_short_final_chunk("ab", 18, "AB", &[(18, 20)])]
 #[case::first_unit_absent_with_a_short_final_chunk("ab", 20, "", &[])]
-#[case::required_unit_at_15(r"\w+B", 15, "b", &[(0, 16)])]
-#[case::required_unit_other_case_at_16(r"\w+B", 16, "B", &[(0, 17)])]
-#[case::required_unit_at_16_no_match(r"\w+B", 15, " b", &[])]
+#[case::required_unit_other_case_at_15(r"\w+B", 15, "b", &[(0, 16)])]
+#[case::required_unit_at_16(r"\w+B", 16, "B", &[(0, 17)])]
+#[case::required_unit_other_case_at_16_no_match(r"\w+B", 15, " b", &[])]
 // `B` at 18 in the second chunk, `b` before it at 16.
 #[case::required_unit_earlier_other_case_hit(r"\w+B", 16, "bxB", &[(0, 19)])]
 #[case::required_unit_in_a_short_final_chunk(r"\w+B", 19, "b", &[(0, 20)])]

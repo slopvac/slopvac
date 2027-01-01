@@ -36,16 +36,23 @@ release asset. The archive's PGP signature was not checked.
 - `Cargo.toml`: the original manifest (`Cargo.toml.orig` of the crate), with version
   `0.2.10+pcre2.10.50` and `deprecated` allowed, as a path dependency's warnings are not capped.
 - `update-pcre2` also applies the patches in `patches/`, without fuzz. It builds the new tree
-  under `tmp/` and replaces `upstream/` only once each copy and patch step has succeeded. A
-  patch that does not apply stops the update and leaves `upstream/` as it was. With no
-  patches left it copies the release unchanged.
+  in a stage directory of its own under `tmp/updates/`, and replaces `upstream/` only once each
+  copy and patch step has succeeded. A patch that does not apply stops the update and leaves
+  `upstream/` as it was. With no patches left it copies the release unchanged. One update runs
+  at a time: a second one fails while the first holds `tmp/updates/publish.lock`, and takes
+  over the lock of an update that was killed. To publish, it moves `upstream/` to
+  `tmp/updates/previous-upstream` and the stage to `upstream/`, then deletes the old tree. When
+  an update stops between the two moves, its exit trap moves the old tree back; after a
+  `kill -9`, the next update does. The test `tests/test_update_pcre2.py` runs the script
+  offline on a small release archive.
 - `build.rs` asks Cargo to rebuild when `upstream/` or `build.rs` changes. It printed only
   `rerun-if-env-changed`, so Cargo kept a stale build of an edited source. It also defines
   `SLOPVAC_SCAN_COUNTER` when the `slopvac-scan-counter` feature is on. Only the vendored
   `pcre2_match.c` has the counter, so that build compiles `upstream/` even when
   `PCRE2_SYS_STATIC=0` and pkg-config finds a system PCRE2.
 - `Cargo.toml` adds the `slopvac-scan-counter` feature. Only the `test-support` feature of
-  `slopvac-pcre2` turns it on, so a release build has no counter.
+  `slopvac-pcre2` turns it on, so a build without that feature, such as the default release
+  build, has no counter.
 - `src/` and the bindings are unchanged. The 10.50 `pcre2.h` keeps every function and layout
   that slopvac uses; `slopvac-pcre2` binds the callout block itself.
 
@@ -69,7 +76,9 @@ release asset. The archive's PGP signature was not checked.
 - The same patch adds the test seam `slopvac_pcre2_take_scan_count()`, compiled only with
   `SLOPVAC_SCAN_COUNTER`. It counts, per thread, the bytes that the start-of-match memchr()
   searches read. The test `start_scan` in `slopvac-pcre2` requires that count to be at least
-  one byte per match and at most 8 bytes per subject byte for its fixtures. It also checks
+  one byte per match and at most 8 bytes per subject byte for its fixtures. Each fixture runs
+  one search only: a one-letter pattern has no required code unit, and `\w+` gives no first
+  code unit. It also checks
   the matches at the chunk edges and on random subjects against `(*NO_START_OPT)`, which turns
   the searches off. The test fails when the patch is lost.
 

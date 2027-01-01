@@ -7,8 +7,11 @@
 # need to be copied below. This way, we only vendor into source control what is
 # actually necessary for building PCRE2.
 
-# slopvac: the script builds the new tree in $stage and replaces $dest only once every copy and
-# patch step has succeeded, so a failed update leaves $dest as it was (VENDOR.md).
+# slopvac: the script builds the new tree in a stage directory of its own and replaces $dest
+# only once every copy and patch step has succeeded, so a failed update leaves $dest as it was.
+# One update runs at a time, under $lock. Publication moves $dest to $previous and the stage to
+# $dest, then deletes $previous. An update stopped between the two moves leaves $previous,
+# which the exit trap, or else the next update, moves back to $dest (VENDOR.md).
 set -euo pipefail
 
 pcre2_sys_dir="$(dirname "$0")"
@@ -19,11 +22,58 @@ version="10.50"
 dir="pcre2-$version"
 archive="$dir.tar.gz"
 url="https://github.com/PCRE2Project/pcre2/releases/download/pcre2-$version/$archive"
-work="tmp/updates/pcre2-$version"
-stage="$work/stage"
+updates="tmp/updates"
+previous="$updates/previous-$dest"
+lock="$updates/publish.lock"
+locked=0
+work=""
 
-rm -rf "$work"
-mkdir -p "$work"
+# Restore $dest from $previous when a publication stopped between its two moves, or delete
+# $previous when the new tree is already in place. Call it only while holding $lock.
+recover_previous() {
+  if [[ -e "$previous" ]]; then
+    if [[ -e "$dest" ]]; then
+      rm -rf "$previous"
+    else
+      mv "$previous" "$dest"
+      echo "update-pcre2: restored $dest from $previous" >&2
+    fi
+  fi
+}
+
+on_exit() {
+  if [[ "$locked" == 1 ]]; then
+    recover_previous
+    rm -rf "$lock"
+  fi
+  if [[ -n "$work" ]]; then
+    rm -rf "$work"
+  fi
+}
+trap on_exit EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# The lock holds the pid of its update. A lock whose update is gone, killed with no chance to
+# run its exit trap, is taken over.
+mkdir -p "$updates"
+if ! mkdir "$lock" 2>/dev/null; then
+  holder="$(cat "$lock/pid" 2>/dev/null || true)"
+  if [[ -z "$holder" ]] || kill -0 "$holder" 2>/dev/null; then
+    echo "update-pcre2: another update holds $lock; remove it if none is running" >&2
+    exit 1
+  fi
+  rm -rf "$lock"
+  mkdir "$lock"
+fi
+locked=1
+echo "$$" > "$lock/pid"
+recover_previous
+# Under the lock, any other stage is a killed update's.
+rm -rf "$updates"/pcre2-*
+
+work="$(mktemp -d "$updates/pcre2-$version.XXXXXX")"
+stage="$work/stage"
 curl -fL "$url" > "$work/$archive"
 (cd "$work" && tar xf "$archive")
 
@@ -94,5 +144,8 @@ for patch_file in patches/*.patch; do
   fi
 done
 
-rm -rf "$dest"
+if [[ -e "$dest" ]]; then
+  mv "$dest" "$previous"
+fi
 mv "$stage" "$dest"
+rm -rf "$previous"
