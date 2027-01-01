@@ -975,7 +975,7 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - (2) Keep the kind only, as `TrustError::TreeUnresolved` does, rejected because these errors print their cause, and the OS code tells a full disk from a refused write.
   - Residual risk: a caller loses any detail beyond the kind and the OS code, and a temporary file that cannot be created loses its OS code as well.
   - Scope: `io_err`, the writes and the `persist` sites in `trust.rs` and `trust/key.rs`, and `PyEnvError::io` and `write_record` in `pyenv/mod.rs`, and every `SyncError::Source` built by `SyncError::source_io` in `sync/error.rs`.
-  - These sites cover each I/O failure on a path source.
+  - The `SyncError::Source` sites cover each I/O failure on a path source.
   - One is the in-place metadata read in `sync/verified.rs`.
   - The others are in `sync/mod.rs`: the segment walk and root check in `confined_path`, the cache-hit hash in `acquire_path`, and the open and copy in `copy_path`.
   - The same helper applies, so one redaction policy covers all three stores.
