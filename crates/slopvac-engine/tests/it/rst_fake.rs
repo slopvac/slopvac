@@ -93,6 +93,33 @@ fn link_layouts(dir: &Path) {
         dir.join("outside-link/python3"),
     )
     .unwrap();
+    // Links outside the project whose chain passes through the project and ends at a file
+    // outside it: by a file link, by a directory link, by a relative target and by `..`.
+    fs::create_dir_all(dir.join("chain")).unwrap();
+    symlink(
+        dir.join("project/.venvx/bin/python"),
+        dir.join("chain/python3"),
+    )
+    .unwrap();
+    symlink(
+        dir.join("project/trusted-link/python3"),
+        dir.join("chain/dir-python3"),
+    )
+    .unwrap();
+    symlink(
+        "../project/.venvx/bin/python",
+        dir.join("chain/relative-python3"),
+    )
+    .unwrap();
+    symlink(
+        dir.join("project/bin/../../trusted/python3"),
+        dir.join("chain/climb-python3"),
+    )
+    .unwrap();
+    // A chain that stays outside the project, and a loop.
+    symlink("../outside-link/python3", dir.join("chain/outside-python3")).unwrap();
+    symlink("loop-b", dir.join("chain/loop-a")).unwrap();
+    symlink("loop-a", dir.join("chain/loop-b")).unwrap();
 }
 
 /// Every script is written before the test starts a process. A script that is still open
@@ -378,6 +405,72 @@ fn an_override_through_a_link_inside_the_project_is_refused() {
             named.display()
         );
     }
+}
+
+#[test]
+fn an_override_whose_link_chain_passes_through_the_project_is_refused() {
+    let fakes = fakes();
+    let root = fakes.path("project");
+    let real_root = fs::canonicalize(&root).unwrap();
+    for named in [
+        "chain/python3",
+        "chain/dir-python3",
+        "chain/relative-python3",
+        "chain/climb-python3",
+    ] {
+        let named = fakes.path(named);
+        // Neither the file it resolves to nor a directory on the named path is inside.
+        assert!(!fs::canonicalize(&named).unwrap().starts_with(&real_root));
+        let result = check_override(&named, &[root.clone()]);
+        assert!(
+            matches!(result, Err(OverrideError::InsideProject(_))),
+            "{}: {result:?}",
+            named.display()
+        );
+    }
+}
+
+#[test]
+fn an_override_whose_link_chain_stays_outside_the_project_is_accepted() {
+    let fakes = fakes();
+    let named = fakes.path("chain/outside-python3");
+    let real = fs::canonicalize(fakes.path("argv-bin/python3")).unwrap();
+    assert_eq!(
+        check_override(&named, &[fakes.path("project")]),
+        Ok(Trusted::new(real, named))
+    );
+}
+
+#[test]
+fn an_override_in_a_link_loop_is_not_executable() {
+    let fakes = fakes();
+    assert_eq!(
+        check_override(&fakes.path("chain/loop-a"), &[fakes.path("project")]),
+        Err(OverrideError::NotExecutable)
+    );
+}
+
+#[test]
+fn an_override_link_outside_the_project_that_resolves_into_it_is_refused() {
+    let fakes = fakes();
+    let result = check_override(&fakes.path("links/python3"), &[fakes.path("project")]);
+    assert!(
+        matches!(result, Err(OverrideError::InsideProject(_))),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn an_override_that_leaves_the_project_by_dot_dot_is_refused() {
+    let fakes = fakes();
+    let result = check_override(
+        &fakes.path("project/../trusted/python3"),
+        &[fakes.path("project")],
+    );
+    assert!(
+        matches!(result, Err(OverrideError::InsideProject(_))),
+        "{result:?}"
+    );
 }
 
 #[test]

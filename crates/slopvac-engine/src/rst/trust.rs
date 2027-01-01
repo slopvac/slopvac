@@ -12,11 +12,16 @@
 //!
 //! The user can name an interpreter in `SLOPVAC_RST_CONVERTER`. It needs an absolute path
 //! outside every project root. Project files never set it. A link inside a project root is
-//! under the repository's control, so the path as given must not pass through one either.
+//! under the repository's control, so the path is refused when the file it resolves to, a
+//! directory on the path as given, or any entry that resolving it looks up (each link and
+//! each directory on the way) lies inside a project root.
 //!
 //! Whichever way it was found, the interpreter runs by the file the check resolved, so a link
-//! that changes after the check cannot redirect the run. The child still sees the path as
-//! named in `argv[0]`, which a virtual environment needs to find its `pyvenv.cfg`.
+//! that changes after the check does not change which file executes. The child still sees the
+//! path as named in `argv[0]`, which a virtual environment needs to find its `pyvenv.cfg`. A
+//! link on that path that is re-pointed after the check can still change the `pyvenv.cfg` and
+//! the standard library that the interpreter loads. The check leaves such a link outside
+//! every project root, so re-pointing it needs write access that the same user already has.
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -213,8 +218,10 @@ fn resolve_candidate(candidate: PathBuf, roots: &[PathBuf]) -> Option<Result<Tru
 
 /// Check an interpreter the user named.
 ///
-/// The path is refused when it, or any directory on it, resolves inside a project root, and
-/// when the file it resolves to lies there.
+/// The path is refused when the file it resolves to lies inside a project root, when a
+/// directory on the path as given resolves inside one, and when resolving it looks up
+/// anything inside one: the named file, each link it leads to, and each directory on the way,
+/// relative targets and `..` included.
 ///
 /// # Errors
 /// Returns the reason the path cannot be trusted.
@@ -237,7 +244,80 @@ pub fn check_override(path: &Path, project_roots: &[PathBuf]) -> Result<Trusted,
     {
         return Err(OverrideError::InsideProject(root));
     }
+    let looked_up = resolution_lookups(path).map_err(|_| OverrideError::NotExecutable)?;
+    if let Some(root) = looked_up.iter().find_map(|entry| inside(entry, &roots)) {
+        return Err(OverrideError::InsideProject(root));
+    }
     Ok(Trusted::new(real, path.to_owned()))
+}
+
+/// The most links [`resolution_lookups`] follows, as Linux's `MAXSYMLINKS`.
+const MAX_LINKS: usize = 40;
+
+/// One step of a path being resolved.
+enum Step {
+    /// The prefix and root of an absolute path.
+    Root(PathBuf),
+    Parent,
+    Name(std::ffi::OsString),
+}
+
+fn steps(path: &Path) -> Vec<Step> {
+    use std::path::Component;
+    let mut steps = Vec::new();
+    for component in path.components() {
+        match component {
+            Component::Prefix(_) | Component::RootDir => {
+                if let Some(Step::Root(root)) = steps.last_mut() {
+                    root.push(component);
+                } else {
+                    steps.push(Step::Root(PathBuf::from(component.as_os_str())));
+                }
+            }
+            Component::CurDir => {}
+            Component::ParentDir => steps.push(Step::Parent),
+            Component::Normal(name) => steps.push(Step::Name(name.to_owned())),
+        }
+    }
+    steps
+}
+
+/// Every entry that resolving `path` looks up, one component at a time as the kernel does,
+/// each in the canonical form of its directory: the directories and links of the path as
+/// given and of every link target it leads to.
+///
+/// # Errors
+/// Fails when a component does not exist, or after [`MAX_LINKS`] links (a loop).
+fn resolution_lookups(path: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let mut looked_up = Vec::new();
+    let mut links = 0;
+    // Holds no link: each link met is replaced by its target.
+    let mut resolved = PathBuf::new();
+    let mut pending = steps(path);
+    pending.reverse();
+    while let Some(step) = pending.pop() {
+        match step {
+            Step::Root(root) => resolved = root,
+            Step::Parent => {
+                resolved.pop();
+            }
+            Step::Name(name) => {
+                looked_up.push(std::fs::canonicalize(&resolved)?.join(&name));
+                let next = resolved.join(&name);
+                if !std::fs::symlink_metadata(&next)?.file_type().is_symlink() {
+                    resolved = next;
+                    continue;
+                }
+                if links == MAX_LINKS {
+                    return Err(std::io::Error::other("too many levels of links"));
+                }
+                links += 1;
+                // A relative target resolves against `resolved`, the link's directory.
+                pending.extend(steps(&std::fs::read_link(&next)?).into_iter().rev());
+            }
+        }
+    }
+    Ok(looked_up)
 }
 
 /// `dir/name` when it is an executable file.
