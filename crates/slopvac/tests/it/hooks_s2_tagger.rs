@@ -434,6 +434,31 @@ fn a_tagger_process_that_dies_leaves_the_document_unchecked() {
     assert_eq!(run.code, Some(2));
 }
 
+/// Failure. A program whose `#!` line names an interpreter that does not exist never starts,
+/// so the document is unchecked with `plugin-spawn-failed` (plugin-protocol.md, section 10),
+/// and the message gives the cause.
+#[test]
+fn a_tagger_whose_interpreter_is_missing_fails_to_start() {
+    let world = World::with_interpreter(
+        &[tagger("domain", &["acme-sentinel"])],
+        &cfg(&["acme:domain"]),
+        "/nonexistent/python3",
+    );
+    world.trust();
+    world.write("doc.md", text());
+
+    let run = lint(&world);
+
+    assert_eq!(
+        run.unchecked("doc.md"),
+        vec!["plugin-spawn-failed".to_owned()],
+        "{}",
+        run.report
+    );
+    assert_eq!(world.spawns(), 0, "the plugin never ran");
+    assert_eq!(run.code, Some(2));
+}
+
 /// Failure. A request-level error leaves the document without the plugin's tags, in
 /// `unchecked`, and the run exits 2.
 #[test]

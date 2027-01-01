@@ -262,6 +262,46 @@ pub(crate) fn command<'a>(
     cmd
 }
 
+/// The bytes of a `#!` line that the kernel reads: Linux's `BINPRM_BUF_SIZE`.
+#[cfg(unix)]
+const SHEBANG_BYTES: usize = 256;
+
+/// Why `program` cannot start, when its `#!` line names an absolute interpreter that does not
+/// exist: the kernel's `exec` would fail with `ENOENT` for it. The launcher sees that failure
+/// only after it has started, and reports it on the plugin's own standard error and in its exit
+/// status, which a plugin that started can write too. So the host checks the interpreter before
+/// it starts the launcher, and reports a failed start (plugin-protocol.md, section 10). A
+/// program it cannot read, or one with no `#!` line or a relative interpreter, gets no answer
+/// here: the launcher's own start reports it.
+#[cfg(unix)]
+pub(crate) fn missing_interpreter(program: &Path) -> Option<String> {
+    use std::io::Read as _;
+    let mut head = Vec::with_capacity(SHEBANG_BYTES);
+    std::fs::File::open(program)
+        .ok()?
+        .take(SHEBANG_BYTES as u64)
+        .read_to_end(&mut head)
+        .ok()?;
+    let line = head.strip_prefix(b"#!")?;
+    let line = &line[..line.iter().position(|b| *b == b'\n').unwrap_or(line.len())];
+    let interpreter = line
+        .split(|b| *b == b' ' || *b == b'\t')
+        .find(|word| !word.is_empty())?;
+    let interpreter = Path::new(<OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(
+        interpreter,
+    ));
+    if !interpreter.is_absolute() {
+        return None;
+    }
+    let err = std::fs::metadata(interpreter).err()?;
+    (err.kind() == std::io::ErrorKind::NotFound).then(|| {
+        HostText::RunFailed {
+            error: format!("{}: {err}", interpreter.display()),
+        }
+        .to_string()
+    })
+}
+
 /// Run as the plugin launcher if the first argument is [`FLAG`], and never
 /// return then. Otherwise return at once.
 ///
@@ -972,5 +1012,25 @@ mod parse_tests {
         }
         // Two arg0 elements: the second is not the separator.
         assert!(parse(&line(&["arg0=a", "arg0=b"])).is_err());
+    }
+
+    /// Only an absolute interpreter on the `#!` line that does not exist is a failed start.
+    #[rstest::rstest]
+    #[case::missing("#!/nonexistent/python3\n", true)]
+    #[case::missing_after_a_space("#! /nonexistent/python3 -u\n", true)]
+    #[case::present("#!/bin/sh\n", false)]
+    #[case::present_with_an_argument("#!/usr/bin/env python3\n", false)]
+    #[case::relative("#!python3\n", false)]
+    #[case::no_line("print('hi')\n", false)]
+    #[case::empty_line("#!\n", false)]
+    fn a_missing_interpreter_is_found_before_the_start(#[case] head: &str, #[case] missing: bool) {
+        let dir = tempfile::tempdir().unwrap();
+        let program = dir.path().join("plugin");
+        std::fs::write(&program, head).unwrap();
+        assert_eq!(
+            super::missing_interpreter(&program).is_some(),
+            missing,
+            "{head:?}"
+        );
     }
 }

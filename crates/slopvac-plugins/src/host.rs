@@ -2701,6 +2701,13 @@ fn spawn(spec: &PluginSpec, mut launch: Launch, cfg: &HostConfig) -> Result<Conn
         error: PluginError::SpawnFailed(messages::named(&spec.name, &e.to_string())),
         teardown: Teardown::default(),
     };
+    #[cfg(unix)]
+    if let Some(detail) = crate::launch::missing_interpreter(launch.program()) {
+        return Err(StartError {
+            error: PluginError::SpawnFailed(messages::named(&spec.name, &detail)),
+            teardown: Teardown::default(),
+        });
+    }
     let mut cmd = plugin_command(spec, &launch, cfg).map_err(|error| StartError {
         error,
         teardown: Teardown::default(),
