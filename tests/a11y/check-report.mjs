@@ -18,7 +18,7 @@ const DEFAULT_INPUTS = [
   path.join(snapshots, "it__snapshots_all_formats__html.snap"),
   path.join(snapshots, "it__snapshots_all_formats__binary_html.snap"),
 ];
-const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"];
+export const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"];
 const SCHEMES = ["light", "dark"];
 
 class SetupError extends Error {}

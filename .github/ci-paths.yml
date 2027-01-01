@@ -488,6 +488,9 @@ docs-site:
   # The theme test runs in the Playwright image that this pin and a11y.yml name.
   - 'tests/a11y/package.json'
   - 'tests/a11y/package-lock.json'
+  # The axe check of the built pages, and the module it takes its tags from.
+  - 'tests/a11y/check-site.mjs'
+  - 'tests/a11y/check-report.mjs'
   # tests/docs/test_journey_step_state.py reads every journey file.
   - 'docs/journeys/J*/journey.md'
   # The generator tests run in this job and use the locked dev environment.
