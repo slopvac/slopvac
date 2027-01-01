@@ -23,14 +23,6 @@ slopvac migrate
 
 It prints a diff and the finding count of each rule that changed, from the 3.0 engine on your files before and after migration. On the before side, each 2.x config and `slopvac-allow` rule id reads in its 3.0 form, and a document outside every config reads under the 2.x `normal` profile. Both sides load the terms files and word blocklists of their config and leave out the documents that its `exclude` list names. The counts do not come from 2.x and do not show that 2.x results stay the same. It exits 0 with every file unchanged. `--format=json`: `migrate-output.schema.json`.
 
-The before side can be approximate. When the command cannot reproduce the 2.x settings of a config, it prints a warning for that config and the line `Findings: the comparison is incomplete for <configs>`, and the JSON lists those configs in `incomplete`. An empty `by_rule`, or no counts at all, then does not show that nothing changed. Check the warnings and `incomplete` before you read the counts.
-
-To check the write later, save the JSON preview first. Pass the same path and migration flags that you pass to `--write`, such as `--preserve-behavior`, because the counts describe the migration that those flags make. A preview without `--preserve-behavior` does not describe a `--preserve-behavior` write.
-
-```sh
-slopvac migrate --format=json > migrate-preview.json
-```
-
 ## 3. Resolve blockers
 
 A 2.x setting with no 3.0 equivalent stops the command with exit 2 and one `config-legacy-dropped` line per setting (file, line, key, reason), before it writes.
@@ -93,7 +85,15 @@ When the 2.x config sets `vocabulary.path`, `--preserve-behavior` also lists the
 
 A data plugin now needs trust, as a code plugin does, because its data changes lint results. After `slopvac plugins sync`, run `slopvac plugins trust <id>` once for each data plugin that the config lists or that a listed plugin requires. Until then `slopvac lint` stops with `plugin-untrusted` and exit 2. `slopvac plugins status` shows that the plugin is not trusted. An installed data plugin is trusted by its content hash, so a changed one needs trust again. A data plugin read in place from a project directory is trusted by its location: an edit needs no new trust, and a move does. In CI, name each hash in `SLOPVAC_TRUST`. For a plugin in a project directory, use the `SLOPVAC_TRUST hash` that `plugins trust` prints, which covers the id and the path text and never the files. For any other plugin, use the content hash.
 
-## 5. Verify and undo
+### Check the write
+
+The before side can be approximate. When the command cannot reproduce the 2.x settings of a config, it prints a warning for that config and the line `Findings: the comparison is incomplete for <configs>`, and the JSON lists those configs in `incomplete`. An empty `by_rule`, or no counts at all, then does not show that nothing changed. Check the warnings and `incomplete` before you read the counts.
+
+Before the write, save the JSON preview. Pass the same path and migration flags that you pass to `--write`, such as `--preserve-behavior`, because the counts describe the migration that those flags make. A preview without `--preserve-behavior` does not describe a `--preserve-behavior` write.
+
+```sh
+slopvac migrate --format=json > migrate-preview.json
+```
 
 Lint the project after the write:
 
@@ -106,6 +106,10 @@ Exit status 2 means that the lint is incomplete: some documents or checks did no
 For each rule in the `by_rule` list of `migrate-preview.json`, count the findings with that rule id in `documents[].findings[]` of `lint-after.json`, over the Markdown and MDX documents. Each count should equal the rule's `after` value. `lint .` also lints other file kinds, and the preview lists only the rules whose count changed, so compare those rules and those documents only. A config listed in `incomplete` has no reliable `before`.
 
 Matching counts are a spot check, not proof that the write made the previewed change. They cover only the rules whose count changed, and a finding can move to another line or document without changing a count. Read the diff of the preview for the full change.
+
+## 5. Verify and undo
+
+Check the write as "4. Apply" says.
 
 To undo a write, run `slopvac migrate --restore`. It uses the backup of the last write, restores backed-up files, removes created files and deletes the backup. It keeps a `.slopvac/` directory you had before. Without `--force`, a file changed since stops it with `migrate-file-changed`. A write that still has changes to make stops until you restore or remove that backup. To keep the migration, remove the backup directory. A second `slopvac migrate` finds nothing to change.
 
