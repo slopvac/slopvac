@@ -9,10 +9,11 @@ use std::cmp::Reverse;
 use std::ops::Range;
 
 use slopvac_model::NonEmptyString;
-use slopvac_text::{Pattern, TextError, escape};
+use slopvac_text::{MAX_PATTERN_BYTES, Pattern, TextError, escape};
 
 use crate::model::{
-    Match, MatchKind, MetricMatch, PatternMatch, PlaceholderSource, SubstitutionMatch, TokensMatch,
+    Match, MatchKind, MetricMatch, PatternMatch, PlaceholderName, PlaceholderSource,
+    SubstitutionMatch, TokensMatch,
 };
 
 /// Values the loader substitutes into patterns, and how it compiles them.
@@ -188,7 +189,7 @@ pub(crate) fn compile(
     m: &Match,
     options: &CompileOptions,
 ) -> Result<Option<LexicalMatcher>, CompileError> {
-    plan(m, options).map(|p| p.compile(false)).transpose()
+    plan(m, options)?.map(|p| p.compile(false)).transpose()
 }
 
 /// Whether the compiled pattern of `m` takes values from [`CompileOptions`]: a `pattern` with
@@ -205,7 +206,10 @@ pub(crate) fn depends_on_options(m: &Match) -> bool {
 
 /// Build the pattern text of the lexical kinds and of a metric's counted pattern; every other
 /// kind has nothing to compile. A counted pattern compiles as written: its `(?i)` sets the case.
-pub(crate) fn plan(m: &Match, options: &CompileOptions) -> Option<Planned> {
+///
+/// # Errors
+/// A pattern's placeholders would make it longer than [`MAX_PATTERN_BYTES`].
+pub(crate) fn plan(m: &Match, options: &CompileOptions) -> Result<Option<Planned>, CompileError> {
     let (kind, source, ignore_case, match_all_caps) = match m {
         Match::Tokens(t) => (
             MatchKind::Tokens,
@@ -215,7 +219,7 @@ pub(crate) fn plan(m: &Match, options: &CompileOptions) -> Option<Planned> {
         ),
         Match::Pattern(p) => (
             MatchKind::Pattern,
-            pattern_source(p, options),
+            pattern_source(p, options)?,
             p.ignore_case,
             p.match_all_caps,
         ),
@@ -228,14 +232,14 @@ pub(crate) fn plan(m: &Match, options: &CompileOptions) -> Option<Planned> {
         Match::Metric(MetricMatch {
             pattern: Some(p), ..
         }) => (MatchKind::Metric, p.as_str().to_owned(), false, true),
-        _ => return None,
+        _ => return Ok(None),
     };
-    Some(Planned {
+    Ok(Some(Planned {
         kind,
         source,
         ignore_case,
         match_all_caps,
-    })
+    }))
 }
 
 /// One word-edge pair around a group of alternatives.
@@ -296,12 +300,16 @@ fn substitution_source(s: &SubstitutionMatch) -> String {
     parts.join("|")
 }
 
-/// Replace each placeholder with an alternation of the allowed words: single ASCII alphabetic
-/// words, escaped, sorted without regard to case. With none, the placeholder becomes `(?!)`.
-fn pattern_source(p: &PatternMatch, options: &CompileOptions) -> String {
-    let mut source = p.pattern.as_str().to_owned();
+/// Replace each placeholder with one group of the allowed words, `(?:…|…)`: single ASCII
+/// alphabetic words, which need no escape, sorted without regard to case. The group keeps the
+/// alternation from splitting the pattern around it. With none, the placeholder becomes `(?!)`.
+///
+/// # Errors
+/// The pattern with the words would be longer than [`MAX_PATTERN_BYTES`]. Nothing is built then.
+fn pattern_source(p: &PatternMatch, options: &CompileOptions) -> Result<String, CompileError> {
+    let pattern = p.pattern.as_str();
     let Some(placeholders) = &p.placeholders else {
-        return source;
+        return Ok(pattern.to_owned());
     };
     let mut words: Vec<&str> = options
         .allowed_words
@@ -311,15 +319,72 @@ fn pattern_source(p: &PatternMatch, options: &CompileOptions) -> String {
         .collect();
     words.sort_by_key(|w| w.to_ascii_lowercase());
     words.dedup();
-    let alternation = if words.is_empty() {
-        "(?!)".to_owned()
-    } else {
-        words.into_iter().map(escape).collect::<Vec<_>>().join("|")
-    };
-    for name in placeholders.keys() {
-        source = source.replace(name.as_str(), &alternation);
+    let names: Vec<&str> = placeholders.keys().map(PlaceholderName::as_str).collect();
+    expand(pattern, &names, &words, MAX_PATTERN_BYTES).map_err(|len| CompileError {
+        message: crate::messages::pattern_too_long(len, MAX_PATTERN_BYTES).to_string(),
+        source_text: pattern.to_owned(),
+    })
+}
+
+/// The placeholder text when no allowed word is left: a group that never matches.
+const NO_WORDS: &str = "(?!)";
+
+/// `pattern` with each of `names` replaced by the group of `words`, in one pass from the left,
+/// the longest name at a place first, so a word that spells a name is never replaced again.
+/// `Err` holds the length the result would have when that is over `cap` bytes. The length is
+/// counted before any byte is copied.
+fn expand(pattern: &str, names: &[&str], words: &[&str], cap: usize) -> Result<String, usize> {
+    let bytes = pattern.as_bytes();
+    let mut places: Vec<Range<usize>> = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        let longest = names
+            .iter()
+            .filter(|name| bytes[at..].starts_with(name.as_bytes()))
+            .map(|name| name.len())
+            .max();
+        match longest {
+            Some(len) => {
+                places.push(at..at + len);
+                at += len;
+            }
+            None => at += 1,
+        }
     }
-    source
+    // `(?:`, each word with the `|` or `)` after it.
+    let group_len = if words.is_empty() {
+        NO_WORDS.len()
+    } else {
+        3 + words.iter().map(|w| w.len() + 1).sum::<usize>()
+    };
+    let kept = pattern.len() - places.iter().map(Range::len).sum::<usize>();
+    let len = group_len
+        .checked_mul(places.len())
+        .and_then(|groups| groups.checked_add(kept))
+        .unwrap_or(usize::MAX);
+    if len > cap {
+        return Err(len);
+    }
+    let mut out = String::with_capacity(len);
+    if places.is_empty() {
+        out.push_str(pattern);
+        return Ok(out);
+    }
+    // The check above bounds the group too: it fits inside the result at least once.
+    let group = if words.is_empty() {
+        NO_WORDS.to_owned()
+    } else {
+        format!("(?:{})", words.join("|"))
+    };
+    let mut last = 0;
+    for place in places {
+        // A name is ASCII, so each place starts and ends on a character boundary.
+        out.push_str(&pattern[last..place.start]);
+        out.push_str(&group);
+        last = place.end;
+    }
+    out.push_str(&pattern[last..]);
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -412,6 +477,37 @@ mod tests {
     }
 
     #[test]
+    fn an_expansion_at_the_cap_is_built_and_one_byte_over_is_refused() {
+        // `x` + `(?:ab|c)` + `y` is 10 bytes.
+        assert_eq!(
+            expand("xAy", &["A"], &["ab", "c"], 10).as_deref(),
+            Ok("x(?:ab|c)y")
+        );
+        assert_eq!(expand("xAy", &["A"], &["ab", "c"], 9), Err(10));
+        assert_eq!(expand("AxA", &["A"], &[], 9).as_deref(), Ok("(?!)x(?!)"));
+        assert_eq!(expand("AxA", &["A"], &[], 8), Err(9));
+    }
+
+    #[test]
+    fn each_placeholder_is_one_group_of_the_allowed_words() {
+        let m: Match = serde_json::from_value(json!({
+            "kind": "pattern", "pattern": r"\bALLOWED blorpet\b",
+            "placeholders": {"ALLOWED": "allowed-words"}, "ignore_case": false
+        }))
+        .unwrap();
+        let options = CompileOptions {
+            allowed_words: vec!["Acme".to_owned(), "Other".to_owned()],
+            ..CompileOptions::default()
+        };
+        let c = compile(&m, &options).unwrap().unwrap();
+        // Without the group, `Acme` alone would match: `\bAcme|Other blorpet\b`.
+        assert_eq!(
+            spans(&c, "Acme blorpet, Other blorpet, Acme alone, Other alone."),
+            ["Acme blorpet", "Other blorpet"]
+        );
+    }
+
+    #[test]
     fn a_placeholder_becomes_the_allowed_words_sorted_without_case() {
         let m: Match = serde_json::from_value(json!({
             "kind": "pattern", "pattern": r"\b(?!(?:ALLOWED)\b)[A-Z][a-z]+",
@@ -425,7 +521,7 @@ mod tests {
         };
         let c = compile(&m, &options).unwrap().unwrap();
         assert!(
-            c.source().contains(r"(?!(?:Alpha|beta|Zeta)\b)"),
+            c.source().contains(r"(?!(?:(?:Alpha|beta|Zeta))\b)"),
             "{}",
             c.source()
         );

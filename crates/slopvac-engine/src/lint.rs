@@ -420,6 +420,15 @@ pub enum EngineError {
     /// A value the engine built broke a model invariant. This is a bug.
     #[error("{}", crate::messages::internal(.0))]
     Internal(String),
+    /// A rule's pattern does not compile with the settings' `terms.allow` words behind its
+    /// `allowed-words` placeholder, for example because the words make it longer than the PCRE2
+    /// pattern cap, so the document is not checked. It names the rule, never the pattern or the
+    /// words.
+    #[error("{}", crate::messages::EngineText::AllowedWordsCompile { rule: ToString::to_string(.rule) })]
+    AllowedWordsCompile {
+        /// The rule whose pattern does not compile.
+        rule: RuleId,
+    },
     /// A span the engine built from its own read was reversed. This is a bug, and the span
     /// error stays the source.
     #[error("{}", crate::messages::internal(.0))]
@@ -437,6 +446,12 @@ struct Active {
     pub(crate) rule: usize,
     severity: Severity,
     replacements: LazyReplacements,
+    /// The rule's pattern compiled with the settings' allowed words, when its `allowed-words`
+    /// placeholder takes them (rules.md, "PCRE2 patterns"). The loaded matcher holds `(?!)` there.
+    words: Option<slopvac_rules::LexicalMatcher>,
+    /// The pattern does not compile with the settings' allowed words, so each document that the
+    /// rule applies to is refused with [`EngineError::AllowedWordsCompile`].
+    words_refused: bool,
 }
 
 impl Active {
@@ -447,7 +462,32 @@ impl Active {
             rule,
             severity,
             replacements: LazyReplacements::default(),
+            words: None,
+            words_refused: false,
         }
+    }
+
+    /// Refuse the document when the rule's pattern, `loaded`, does not compile with the
+    /// settings' allowed words.
+    fn check_words(&self, loaded: &slopvac_rules::LoadedRule) -> Result<(), EngineError> {
+        if self.words_refused {
+            return Err(EngineError::AllowedWordsCompile {
+                rule: loaded.id().clone(),
+            });
+        }
+        Ok(())
+    }
+
+    /// Byte ranges of every match of `loaded`, this rule as the set holds it, in `text`: through
+    /// the pattern with the settings' allowed words when the rule has one.
+    fn find_all(
+        &self,
+        loaded: &slopvac_rules::LoadedRule,
+        text: &str,
+    ) -> Result<Vec<Range<usize>>, TextError> {
+        self.words
+            .as_ref()
+            .map_or_else(|| loaded.find_all(text), |words| words.find_all(text))
     }
 }
 
@@ -980,6 +1020,7 @@ impl Engine {
             code_scorers: Vec::new(),
         };
         engine.resolve();
+        engine.fill_allowed_words();
         // The built-in terms also exempt their spans, so they load even when no casing rule
         // runs. They never raise a refusal notice.
         engine.terms = TermSet::builtin();
@@ -1246,6 +1287,25 @@ impl Engine {
             let ids = rules.iter().map(|(_, rule)| rule.id.clone()).collect();
             self.checkers
                 .push((Box::new(SignalChecker::from_rules(rules)), ids));
+        }
+    }
+
+    /// Compile again, with the settings' allowed words, each active pattern whose
+    /// `allowed-words` placeholder takes them. Each engine serves one settings group, so a
+    /// document's own `terms.allow` list, from an `[[overrides]]` block or front matter, fills
+    /// the placeholder for that document (config.md, section 1.2). A pattern that does not
+    /// compile with them refuses each document it applies to, so the other settings groups of
+    /// the run keep their results.
+    fn fill_allowed_words(&mut self) {
+        if self.settings.allowed_words.is_empty() {
+            return;
+        }
+        for active in &mut self.active {
+            let loaded = &self.sets[active.set].categories()[active.category].rules()[active.rule];
+            match loaded.with_allowed_words(&self.settings.allowed_words) {
+                Ok(words) => active.words = words,
+                Err(_) => active.words_refused = true,
+            }
         }
     }
 
@@ -1769,7 +1829,7 @@ impl Engine {
         let live = if matches!(input.kind, Kind::Diagram(_)) {
             Vec::new()
         } else {
-            crate::hooks::live_taggers(&self.code_taggers, input.source, &failures)
+            crate::hooks::live_taggers(&self.code_taggers, input.path, input.source, &failures)
         };
         let charge = input
             .segment_context
@@ -2565,6 +2625,7 @@ impl Run<'_> {
             if !self.applies(rule) {
                 continue;
             }
+            active.check_words(loaded)?;
             // In code-comment mode a comment is the unit whatever the scope of the rule: 2.x
             // replaced it with the comment scope of the source language.
             let scope = if comments { Scope::Prose } else { rule.scope };
@@ -2588,7 +2649,7 @@ impl Run<'_> {
                     Some(check) => check
                         .find(unit.text)
                         .map(|found| found.into_iter().collect()),
-                    None => loaded.find_all(unit.text),
+                    None => active.find_all(loaded, unit.text),
                 }
                 .map_err(|source| EngineError::RuleMatch {
                     rule: loaded.id().clone(),

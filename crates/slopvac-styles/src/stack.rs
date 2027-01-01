@@ -16,6 +16,17 @@ use crate::{StyleError, StyleSource};
 #[derive(Debug, Clone, Copy)]
 pub struct StylePresets<S>(pub S);
 
+impl<S: StyleSource> StylePresets<S> {
+    /// Whether `listed` names the style `name`, under any spelling of its identity: the
+    /// chain holds the first spelling that reached it, which may be a parent's bare one.
+    fn lists(&self, listed: &[String], name: &str) -> bool {
+        let identity = self.0.canonical(name);
+        listed
+            .iter()
+            .any(|entry| self.0.canonical(entry) == identity)
+    }
+}
+
 impl<S: StyleSource> Presets for StylePresets<S> {
     fn style(&self, name: &str) -> Option<Vec<Setting>> {
         let chain = apply_order(&[name.to_owned()], &self.0).ok()?;
@@ -50,7 +61,7 @@ impl<S: StyleSource> Presets for StylePresets<S> {
         !apply_order(listed, &self.0).is_ok_and(|chain| {
             chain
                 .iter()
-                .any(|(name, style)| listed.contains(name) && !style.genre_settings)
+                .any(|(name, style)| !style.genre_settings && self.lists(listed, name))
         })
     }
 

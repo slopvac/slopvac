@@ -145,6 +145,120 @@ fn a_parent_in_another_namespace_is_refused_as_foreign() {
     );
 }
 
+/// A plugin genre whose `styles` names a style of another namespace, core included, is foreign,
+/// and one that names a style no plugin supplies is refused at the `styles` key. A bare name names
+/// a style of the genre's own plugin.
+#[rstest]
+#[case::core("[core:docs]", Some("foreign"))]
+#[case::other_plugin("[nopack:s]", Some("foreign"))]
+#[case::missing("[gone]", Some("missing"))]
+#[case::qualified_missing("[acme:gone]", Some("missing"))]
+#[case::own_bare("[s]", None)]
+#[case::own_qualified("[acme:s]", None)]
+fn a_plugin_genre_may_activate_only_its_own_plugin_styles(
+    #[case] styles: &str,
+    #[case] refused: Option<&str>,
+) {
+    let genre = format!("schema_version: 3\nid: g\nstyles: {styles}\n");
+    let dir = plugin(
+        "acme",
+        "genres = [\"g.yaml\"]\nstyles = [\"s.toml\"]",
+        &[("g.yaml", &genre), ("s.toml", "schema_version = 3\n")],
+    );
+
+    let result = Plugins::new(vec![load(&dir, Source::Data).unwrap()], &[]);
+
+    let outcome = match result {
+        Ok(_) => None,
+        Err(PluginLoadError::PresetParentForeign { .. }) => Some("foreign"),
+        Err(PluginLoadError::UnresolvedStyle { line, column, .. }) => {
+            assert_eq!((line, column), (Some(3), Some(1)));
+            Some("missing")
+        }
+        Err(_) => Some("other"),
+    };
+    assert_eq!(outcome, refused);
+}
+
+/// A plugin genre whose `styles` reach a style that does not resolve, through a missing,
+/// ambiguous or cyclic parent, is refused at its `styles` key. The valid style listed beside it
+/// does not let the genre load with no styles.
+#[rstest]
+#[case::missing_parent(&[("bad.toml", "schema_version = 3\nextends = [\"gone\"]\n")], false)]
+#[case::ambiguous_parent(&[("bad.toml", "schema_version = 3\nextends = [\"p\"]\n"), ("p.toml", "schema_version = 3\n")], true)]
+#[case::cyclic_parent(&[("bad.toml", "schema_version = 3\nextends = [\"loop\"]\n"), ("loop.toml", "schema_version = 3\nextends = [\"bad\"]\n")], false)]
+fn a_genre_style_whose_parents_do_not_resolve_is_refused(
+    #[case] styles: &[(&str, &str)],
+    #[case] other_supplies_p: bool,
+) {
+    let genre = "schema_version: 3\nid: g\nstyles: [strict, bad]\n";
+    let strict = "schema_version = 3\n[rules]\n\"c.r\" = \"error\"\n";
+    let mut files = vec![("g.yaml", genre), ("strict.toml", strict)];
+    files.extend_from_slice(styles);
+    let listed: Vec<String> = files[1..].iter().map(|(n, _)| format!("\"{n}\"")).collect();
+    let provides = format!("genres = [\"g.yaml\"]\nstyles = [{}]", listed.join(", "));
+    let dir = plugin("acme", &provides, &files);
+    let other = plugin(
+        "other",
+        "styles = [\"p.toml\"]",
+        &[("p.toml", "schema_version = 3\n")],
+    );
+    let mut loaded = vec![load(&dir, Source::Data).unwrap()];
+    if other_supplies_p {
+        loaded.push(load(&other, Source::Data).unwrap());
+    }
+
+    let result = Plugins::new(loaded, &[]);
+
+    match result {
+        Err(PluginLoadError::UnresolvedStyle { line, column, .. }) => {
+            assert_eq!((line, column), (Some(3), Some(1)));
+        }
+        Err(e) => panic!("refused for another reason: {e}"),
+        Ok(_) => panic!("the genre loaded"),
+    }
+}
+
+/// A style that a genre's `styles` lists applies once, at its place in the list, however a later
+/// style spells it as a parent: a bare `base` and `acme:base` are one style. So `strict`, listed
+/// after `base`, still wins over it.
+#[rstest]
+#[case::bare("base")]
+#[case::qualified("acme:base")]
+fn a_listed_style_keeps_its_place_when_a_later_style_extends_it(#[case] parent: &str) {
+    let leaf = format!("schema_version = 3\nextends = [\"{parent}\"]\n");
+    let dir = plugin(
+        "acme",
+        "genres = [\"g.yaml\"]\nstyles = [\"base.toml\", \"strict.toml\", \"leaf.toml\"]",
+        &[
+            (
+                "g.yaml",
+                "schema_version: 3\nid: g\nstyles: [base, strict, leaf]\n",
+            ),
+            (
+                "base.toml",
+                "schema_version = 3\n[rules]\n\"c.r\" = \"warning\"\n",
+            ),
+            (
+                "strict.toml",
+                "schema_version = 3\n[rules]\n\"c.r\" = \"error\"\n",
+            ),
+            ("leaf.toml", &leaf),
+        ],
+    );
+    let plugins = Plugins::new(vec![load(&dir, Source::Data).unwrap()], &[]).unwrap();
+
+    let chain = plugins.genre_chain("g");
+
+    let levels: Vec<&str> = chain
+        .iter()
+        .flatten()
+        .filter(|s| s.path.first().is_some_and(|h| h == "rules"))
+        .map(|s| s.value.as_str().unwrap_or_default())
+        .collect();
+    assert_eq!(levels, ["warning", "error"], "{chain:?}");
+}
+
 #[test]
 fn a_diamond_of_parents_is_not_a_cycle() {
     let plugins = plugins_with(&[("a", "b, c"), ("b", "d"), ("c", "d"), ("d", "")]).unwrap();

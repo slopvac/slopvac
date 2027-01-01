@@ -41,6 +41,34 @@ fn a_core_style_turns_the_genre_layer_off() {
     assert!(!plugins.genre_settings(&["core:s".to_owned()]));
 }
 
+/// A listed style that is also reached first as another listed style's parent, under the
+/// bare name: it is still listed, so it turns the genre layer off. Reached only as a parent,
+/// it does not.
+#[test]
+fn a_listed_style_turns_the_genre_layer_off_however_it_was_reached_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let manifest = "schema_version = 3\nid = \"core\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+                    kind = \"data\"\n\n[provides]\nstyles = [\"styles/*.toml\"]\n";
+    fs::write(dir.path().join(MANIFEST_FILE), manifest).unwrap();
+    fs::create_dir(dir.path().join("styles")).unwrap();
+    fs::write(
+        dir.path().join("styles/base.toml"),
+        "schema_version = 3\ngenre_settings = false\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("styles/leaf.toml"),
+        "schema_version = 3\nextends = [\"base\"]\n",
+    )
+    .unwrap();
+    let plugin = LoadedPlugin::load(&DirSource::new(dir.path()), Source::Core).unwrap();
+    let plugins = Plugins::new(vec![plugin], &[]).unwrap();
+
+    let listed = ["core:leaf".to_owned(), "core:base".to_owned()];
+    assert!(!plugins.genre_settings(&listed));
+    assert!(plugins.genre_settings(&["core:leaf".to_owned()]));
+}
+
 #[rstest]
 fn a_plugin_style_with_a_core_only_key_is_refused_like_an_unknown_key(
     #[values(Source::Data, Source::Plugin)] origin: Source,
