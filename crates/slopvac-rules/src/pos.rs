@@ -234,6 +234,17 @@ pub enum PosNeighbour {
     Next,
 }
 
+impl PosNeighbour {
+    /// Where the token lies from the group's token, as a preposition: `before` or `after`.
+    #[must_use]
+    pub const fn relation(self) -> &'static str {
+        match self {
+            Self::Previous => "before",
+            Self::Next => "after",
+        }
+    }
+}
+
 /// A test of the part-of-speech tag of one token of a match. It names exactly one of `tags`
 /// and `not_tags`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]

@@ -678,6 +678,48 @@ fn guidance(r: &slopvac_rules::Rule) -> impl Iterator<Item = String> {
     .filter_map(|(label, text)| text.map(|t| format!("- **{label}.** {t}")))
 }
 
+/// `tags` as backticked tags in a list: `` `A` ``, `` `A` or `B` `` or `` `A`, `B` or `C` ``.
+fn tag_list<'a>(tags: impl IntoIterator<Item = &'a slopvac_rules::PennTag>) -> String {
+    let names: Vec<String> = tags.into_iter().map(|t| format!("`{t}`")).collect();
+    match names.split_last() {
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{} or {last}", rest.join(", ")),
+        None => String::new(),
+    }
+}
+
+/// One `pos` entry as a clause: which token it reads, and the tags it passes.
+fn pos_clause(entry: &slopvac_rules::PosCondition) -> String {
+    let group = format!("the `{}` group", entry.group.as_str());
+    let token = match entry.token {
+        None => group,
+        Some(neighbour) => format!("the token {} {group}", neighbour.relation()),
+    };
+    let past = entry.skip.as_ref().map_or_else(String::new, |skip| {
+        format!(", past tokens tagged {},", tag_list(skip.iter()))
+    });
+    let test = match (&entry.tags, &entry.not_tags) {
+        (Some(tags), _) => format!("is tagged {}", tag_list(tags.iter())),
+        (None, Some(tags)) => format!("is not tagged {}", tag_list(tags.iter())),
+        (None, None) => String::new(),
+    };
+    format!("{token}{past} {test}")
+}
+
+/// The `pos` entries of a pattern rule as one line, or none for a rule without them. A match is
+/// reported only when every entry passes, so the clauses are joined as one condition.
+fn pos_line(entries: &[slopvac_rules::PosCondition]) -> Option<String> {
+    let clauses: Vec<String> = entries.iter().map(pos_clause).collect();
+    let text = clauses.join("; ");
+    let mut chars = text.chars();
+    let first = chars.next()?;
+    Some(format!(
+        "- **Part of speech.** {}{}.",
+        first.to_uppercase(),
+        chars.as_str()
+    ))
+}
+
 /// The section of `rule`.
 fn rule_section(rule: &LoadedRule, ships_off: bool, genres: &Genres) -> Vec<String> {
     let r = rule.rule();
@@ -691,8 +733,9 @@ fn rule_section(rule: &LoadedRule, ships_off: bool, genres: &Genres) -> Vec<Stri
             kind_name(rule.kind()),
             kind_blurb(rule.kind())
         ),
-        format!("- **Ships as.** {}", ships_as(rule, ships_off)),
     ];
+    lines.extend(pos_line(rule.pos_conditions()));
+    lines.push(format!("- **Ships as.** {}", ships_as(rule, ships_off)));
     lines.extend(genre_line(&genre_levels(rule, ships_off, genres)));
     lines.push(format!("- **Scope.** {}", word(&r.scope)));
     if r.text_type != slopvac_text::TextType::Any {
@@ -812,6 +855,37 @@ mod tests {
     fn the_fixture_catalog_renders_as_the_hand_written_reference() {
         let want = include_str!("../tests/fixtures/reference/fixture.md");
         assert_eq!(render(&fixture()), want);
+    }
+
+    /// A pattern rule with a `pos` list names each tag test in its section, after its kind: the
+    /// group's own token, and the token before or after it with the tags passed over.
+    #[test]
+    fn a_pattern_rule_shows_its_part_of_speech_tests() {
+        const POS: &str = r#"{"schema_version":3,"id":"pos","title":"Pos",
+            "description":"Pos.","rules":[
+            {"id":"tagged","name":"Tagged","message":"m","severity":"warning","scope":"prose",
+             "match":{"kind":"pattern","pattern":"\\b(?<only>only)\\s+(?<verb>[a-z]+s)\\b",
+               "pos":[{"group":"verb","tags":["VBZ"]},
+                      {"group":"only","token":"previous","not_tags":["MD","VB","VBZ"]},
+                      {"group":"verb","token":"next","skip":["RB","RBR"],"tags":["VBN"]}]},
+             "ai_signal":"none","ai_signal_source":"unmeasured","citation":{"source":"s"}}]}"#;
+        let set = RuleSet::from_sources(
+            &PluginId::new("t").expect("a plugin id"),
+            [(PathBuf::from("pos.json"), POS.to_owned())],
+            &CompileOptions::default(),
+        )
+        .expect("the fixture loads");
+        let doc = render(&Catalog::from_sets(vec![set]));
+        let kind = "- **Kind.** pattern (a regular expression)\n";
+        let start = doc.find(kind).expect("the rule has a kind line") + kind.len();
+        let line = doc[start..].lines().next().unwrap_or_default();
+        assert_eq!(
+            line,
+            "- **Part of speech.** The `verb` group is tagged `VBZ`; the token before the \
+             `only` group is not tagged `MD`, `VB` or `VBZ`; the token after the `verb` group, \
+             past tokens tagged `RB` or `RBR`, is tagged `VBN`.",
+            "{doc}"
+        );
     }
 
     /// A rule of a category that ships off shows `off` with the level it reports at once

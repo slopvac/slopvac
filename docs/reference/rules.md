@@ -781,6 +781,7 @@ Cut low-value negative inventory
 State the full behaviour, not a restriction
 
 - **Kind.** pattern (a regular expression)
+- **Part of speech.** The `verb` group is tagged `VBZ`; the token before the `only` group is not tagged `MD`, `VB`, `VBD`, `VBG`, `VBN`, `VBP` or `VBZ`; the token after the `verb` group is not tagged `MD`, `VB`, `VBD` or `VBP`.
 - **Ships as.** warning
 - **Genre levels.** suggestion in `informal`.
 - **Scope.** prose
