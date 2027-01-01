@@ -387,6 +387,11 @@ pub static RETIRED: &[Retired] = &[
         kind: Kind::Text,
         note: "A blocklist without an `entries` array no longer lists the keys it defines, because a key is the file's own text (policies section 1.7).",
     },
+    Retired {
+        code: "plugins-fetch-failed",
+        kind: Kind::Error,
+        note: "No command reported it: a registry that cannot be listed reports the code of the failure, such as sync-fetch.",
+    },
 ];
 
 /// The entries of [`ALL`], paired with their catalog names.

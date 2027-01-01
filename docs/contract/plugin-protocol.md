@@ -489,7 +489,7 @@ The host raises these codes in its own diagnostics. They have no numeric code, b
 | `plugin-cleanup-incomplete` | The plugin shut down cleanly (section 3), but the host's own cleanup after the exit, such as the removal of the plugin's run copy, did not end within the host's wait for it. A run copy that is left behind stays for a later sweep. |
 | `plugin-protocol-violation` | A framing error, a limit breach or a duplicate key. |
 | `plugin-output-invalid` | A result does not match its schema, or breaks a rule such as span bounds. |
-| `plugin-spawn-failed` | The program did not start. |
+| `plugin-spawn-failed` | The program did not start. A missing `#!` interpreter does not get this code, because the launcher's `exec` fails after the launcher has started. It gets `plugin-exited`, as a file in a format the system does not run does. The standard error tail then carries the launcher's cause, except for a plugin that receives a variable, whose standard error the host withholds (section 7). |
 | `launcher-not-installed` | The running program did not install the plugin launcher, so the host cannot start a plugin or a git plugin source. Nothing was spawned. |
 | `plugin-declaration-mismatch` | The reply disagrees with the hashed manifest (section 4.3). |
 | `request-id-exhausted` | The request counter reached 2^53-1. |

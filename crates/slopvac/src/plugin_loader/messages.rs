@@ -5,8 +5,9 @@ use slopvac_messages::{Catalog, Entry};
 /// A plugin that did not load.
 #[derive(Debug, Catalog)]
 pub(crate) enum PluginLoadMessage {
-    /// The refusal has no code of its own. The text renders nowhere today: the code reaches a
-    /// debug log and the skip reason of a run.
+    /// The refusal has no code of its own. The code labels the refusal's own text on standard
+    /// error and in the report's `notices`, and is the `code` of the plugin in `plugins list`;
+    /// the text of this entry renders nowhere.
     #[code("plugin-not-loaded")]
     #[message("the plugin did not load")]
     NotLoaded,

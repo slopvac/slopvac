@@ -9,7 +9,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use clap::ArgMatches;
-use slopvac_config::{Discovery, Inputs, LoadedConfig, Presets, Resolved, describe, load_labeled};
+use slopvac_config::{
+    ConfigLayer, Discovery, Inputs, LoadedConfig, Presets, Resolved, Setting, describe,
+    load_labeled,
+};
 use slopvac_messages::Catalog as _;
 use slopvac_model::CategoryName;
 use slopvac_rules::LoadedRule;
@@ -45,6 +48,8 @@ impl Effective {
 
 /// Resolved settings, ready to answer per rule.
 pub struct Severities {
+    /// The config the levels come from, kept so [`Severities::in_genre`] can resolve it again.
+    config: Arc<LoadedConfig>,
     resolved: Resolved,
     /// Category ids that more than one plugin ships. A bare config key for such an id names
     /// none of them.
@@ -124,26 +129,41 @@ impl Severities {
                 })
             })?;
         }
-        Ok((Self::from_config(&config, catalog.presets()), catalog))
+        Ok((Self::from_config(config, catalog.presets()), catalog))
     }
 
     /// Resolve `config` with the styles and genres of `presets`. There is no document path, so
     /// it resolves at the empty path, and only a path-scoped layer (`[[overrides]]`,
     /// `[[genres]]`) whose `files` pattern matches the empty path, such as `**`, applies here.
     #[must_use]
-    fn from_config(config: &LoadedConfig, presets: &dyn Presets) -> Self {
-        let inputs = Inputs {
-            presets,
-            front_matter: &[],
-            directives: &[],
-            cli: &[],
-            env: &[],
-        };
+    fn from_config(config: Arc<LoadedConfig>, presets: &dyn Presets) -> Self {
         Self {
-            resolved: config.resolve(Path::new(""), &inputs),
+            resolved: resolve_at_root(&config, presets, &[]),
+            config,
             shared: HashSet::new(),
             unnamed_rules: HashSet::new(),
             off_by_default: BTreeSet::new(),
+        }
+    }
+
+    /// These severities for a document of the genre `genre`, a genre key of the run, with
+    /// the levels of its genre chain applied as lint applies them to a document that names the
+    /// genre (docs/contract/profiles.md, "Judgement rules"). The genre wins over one that a
+    /// `[[genres]]` block gives, as a genre the document names does.
+    #[must_use]
+    pub fn in_genre(&self, genre: &str, presets: &dyn Presets) -> Self {
+        let named = Setting {
+            path: vec!["genre".to_owned()],
+            value: serde_json::Value::from(genre),
+            source: slopvac_config::bare_source(ConfigLayer::Cli),
+            renamed: None,
+        };
+        Self {
+            config: Arc::clone(&self.config),
+            resolved: resolve_at_root(&self.config, presets, std::slice::from_ref(&named)),
+            shared: self.shared.clone(),
+            unnamed_rules: self.unnamed_rules.clone(),
+            off_by_default: self.off_by_default.clone(),
         }
     }
 
@@ -156,7 +176,10 @@ impl Severities {
     /// `presets`, resolved from the config with no files that `slopvac lint` uses then.
     #[must_use]
     pub fn unconfigured(presets: &dyn Presets) -> Self {
-        Self::from_config(&LoadedConfig::without_files(PathBuf::new()), presets)
+        Self::from_config(
+            Arc::new(LoadedConfig::without_files(PathBuf::new())),
+            presets,
+        )
     }
 
     /// Note which bare names of `rules` a bare config key does not name, as lint decides it:
@@ -260,6 +283,18 @@ impl Severities {
     }
 }
 
+/// `config` resolved at the empty path with the `cli` settings on top.
+fn resolve_at_root(config: &LoadedConfig, presets: &dyn Presets, cli: &[Setting]) -> Resolved {
+    let inputs = Inputs {
+        presets,
+        front_matter: &[],
+        directives: &[],
+        cli,
+        env: &[],
+    };
+    config.resolve(Path::new(""), &inputs)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -309,7 +344,7 @@ mod tests {
         std::fs::write(&path, format!("schema_version = 3\n{body}")).expect("write");
         let config =
             slopvac_config::load(&path, lint_settings::presets()).expect("the config loads");
-        Severities::from_config(&config, lint_settings::presets()).for_catalog(rules)
+        Severities::from_config(Arc::new(config), lint_settings::presets()).for_catalog(rules)
     }
 
     /// The levels of `alpha:style.hit` and `beta:style.hit` that `categories` gives them, over

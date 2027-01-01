@@ -93,7 +93,9 @@ pub(crate) enum HostMessage {
     },
     /// The process ended with requests pending.
     #[code("plugin-exited")]
-    #[message("plugin {plugin} exited ({status}){stderr}")]
+    #[message(
+        "plugin {plugin} exited ({status}); check the interpreter named in the plugin's shebang{stderr}"
+    )]
     Exited {
         /// Plugin name, escaped.
         plugin: String,

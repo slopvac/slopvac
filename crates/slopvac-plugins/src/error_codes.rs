@@ -192,7 +192,10 @@ pub(crate) const HOST_CODES: &[HostCode] = &[
         "plugin-output-invalid",
         "A result does not match its schema, or breaks a rule such as span bounds.",
     ),
-    HostCode::new("plugin-spawn-failed", "The program did not start."),
+    HostCode::new(
+        "plugin-spawn-failed",
+        "The program did not start. A missing `#!` interpreter does not get this code, because the launcher's `exec` fails after the launcher has started. It gets `plugin-exited`, as a file in a format the system does not run does. The standard error tail then carries the launcher's cause, except for a plugin that receives a variable, whose standard error the host withholds (section 7).",
+    ),
     HostCode::new(
         "launcher-not-installed",
         "The running program did not install the plugin launcher, so the host cannot start a plugin or a git plugin source. Nothing was spawned.",

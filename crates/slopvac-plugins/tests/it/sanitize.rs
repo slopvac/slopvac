@@ -143,7 +143,7 @@ fn an_exited_plugin_keeps_its_stderr_lines_and_escapes_the_rest() {
         stderr: format!("\nstderr:\n{HOSTILE}\nline two"),
     }
     .to_string();
-    let want = "plugin p exited (code 3)\nstderr:\n\\u{1b}]8;;https://e.example\\u{7}\\u{9b}\\u{202e}\\u{200b}\n\\u{3a}:error::x! \\u{23}#[add-mask]z\nline two";
+    let want = "plugin p exited (code 3); check the interpreter named in the plugin's shebang\nstderr:\n\\u{1b}]8;;https://e.example\\u{7}\\u{9b}\\u{202e}\\u{200b}\n\\u{3a}:error::x! \\u{23}#[add-mask]z\nline two";
     assert_eq!(msg, want);
 }
 
