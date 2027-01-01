@@ -71,6 +71,10 @@ pub enum PartOfSpeech {
     Adverb,
     /// `IN`: a preposition or a subordinating conjunction (`because`, `if`).
     Preposition,
+    /// `PRP$` or `POS`: a possessive pronoun (`our`) or the possessive ending (`'s`).
+    Possessive,
+    /// `CD`: a cardinal number.
+    Numeral,
     /// Any other tag, punctuation included.
     Other,
 }
@@ -90,9 +94,10 @@ impl PartOfSpeech {
         )
     }
 
-    /// A word that can sit in a subject: one that can end it, or an adjective.
+    /// A word that can sit in a subject: one that can end it, an adjective, a possessive or
+    /// a numeral.
     const fn in_subject(self) -> bool {
-        self.ends_subject() || matches!(self, Self::Adjective)
+        self.ends_subject() || matches!(self, Self::Adjective | Self::Possessive | Self::Numeral)
     }
 }
 
@@ -115,10 +120,11 @@ pub fn clause_boundaries(sentence: &str) -> Result<usize, TextError> {
 /// Counts the commas before the first conjunction and adds two. An item after the first
 /// that opens a clause is not an item and is not counted. An item opens a clause when its
 /// words, after any adverbs, prepositions and subordinating conjunctions, start with a
-/// subject and a finite verb: a run of determiners, adjectives, nouns and pronouns that ends
-/// in a noun, a pronoun or a determiner, then a finite verb. `it reads the file` in `When it
-/// starts, it reads the file, and it stops` is a clause, and so are `because they are fast`,
-/// `it stops` and `and then the new worker exits`. A subject and verb later in an item belong
+/// subject and a finite verb: a run of determiners, possessives, numerals, adjectives, nouns
+/// and pronouns that ends in a noun, a pronoun or a determiner, then a finite verb. `it reads
+/// the file` in `When it starts, it reads the file, and it stops` is a clause, and so are
+/// `because they are fast`, `our server stopped`, `two workers stopped`, `it stops` and
+/// `and then the new worker exits`. A subject and verb later in an item belong
 /// to a clause inside the item, as `that it invokes` does in `a loader that it invokes` and
 /// `before you deploy` in `and restart the pool before you deploy`, and the item counts.
 /// `words` are the tagged words of `sentence`, in order, with offsets in `sentence`; without
@@ -378,6 +384,7 @@ mod tests {
 
     use PartOfSpeech::{Adjective as J, Determiner as D, FiniteVerb as V, Noun as N, Other as O};
     use PartOfSpeech::{Adverb as R, Preposition as I, Pronoun as P, ProperNoun as Np};
+    use PartOfSpeech::{Numeral as C, PluralNoun as Ns, Possessive as Ps};
 
     /// The words of `text`, each split at white space and tagged in turn by `tags`. A
     /// comma or full stop that ends a word is a token of its own, tagged [`PartOfSpeech::Other`].
@@ -491,6 +498,37 @@ mod tests {
     }
 
     #[test]
+    fn an_item_whose_subject_opens_with_a_possessive_is_a_clause() {
+        let text =
+            "The build started, our server stopped, their worker restarted, and its cache failed.";
+        assert_eq!(items(text, &[D, N, V, Ps, N, V, Ps, N, V, O, Ps, N, V]), 1);
+    }
+
+    #[test]
+    fn an_item_whose_subject_opens_with_a_numeral_is_a_clause() {
+        let text = "We ship the parser, two workers stopped, the cache, and the report.";
+        assert_eq!(items(text, &[P, V, D, N, C, Ns, V, D, N, O, D, N]), 3);
+    }
+
+    #[test]
+    fn a_possessive_ending_inside_the_subject_keeps_it_a_clause() {
+        // `the team` `'s` `build` is one subject, with the possessive ending as its own word.
+        let text = "We ship the parser, the team 's build failed, the cache, and the report.";
+        assert_eq!(items(text, &[P, V, D, N, D, N, Ps, N, V, D, N, O, D, N]), 3);
+    }
+
+    #[test]
+    fn items_that_open_with_a_possessive_or_a_numeral_but_no_verb_count() {
+        // `our server invokes` is a relative clause inside `two loaders that our server invokes`.
+        let text =
+            "We ship our parser, two loaders that our server invokes, its cache, and the report.";
+        assert_eq!(
+            items(text, &[P, V, Ps, N, C, Ns, O, Ps, N, V, Ps, N, O, D, N]),
+            4
+        );
+    }
+
+    #[test]
     fn an_item_whose_verb_has_no_subject_before_it_counts() {
         // `runs` follows `then`, no subject word.
         let text = "We ship a, then runs it, c, and d.";
@@ -544,7 +582,6 @@ mod tests {
 
     #[test]
     fn a_plural_noun_ends_the_stack_it_sits_in() {
-        use PartOfSpeech::PluralNoun as Ns;
         // `holds` is a verb the tagger may read as a plural noun.
         let text = "the data plugin holds declarative files";
         assert_eq!(

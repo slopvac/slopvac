@@ -40,6 +40,8 @@ const fn part_of_speech(tag: Option<PennTag>) -> PartOfSpeech {
         Some(PennTag::Dt) => PartOfSpeech::Determiner,
         Some(PennTag::Rb | PennTag::Rbr | PennTag::Rbs | PennTag::Wrb) => PartOfSpeech::Adverb,
         Some(PennTag::In) => PartOfSpeech::Preposition,
+        Some(PennTag::PrpPossessive | PennTag::Pos) => PartOfSpeech::Possessive,
+        Some(PennTag::Cd) => PartOfSpeech::Numeral,
         _ => PartOfSpeech::Other,
     }
 }

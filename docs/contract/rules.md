@@ -149,7 +149,7 @@ The 2.x engine measures these names: `sentence_words`, `clause_boundaries`, `par
 
 - `adjectives_per_noun` counts adjectives per common noun, and is 0 in a document with fewer than 10 common nouns;
 - `multiword_noun_words` is the longest run of nouns and adjectives that ends in a noun;
-- `coordinated_items` leaves out an item after the first that opens a clause (`and the new worker stopped`). Such an item starts with a subject and then a finite verb. The subject is a run of determiners, adjectives, nouns and pronouns that ends in a noun, pronoun or determiner, and adverbs, prepositions and subordinating conjunctions may come before it. A subject and verb later in an item, as in `a loader that it invokes`, leave the item in;
+- `coordinated_items` leaves out an item after the first that opens a clause (`and the new worker stopped`). Such an item starts with a subject and then a finite verb. The subject is a run of determiners, possessives, numbers, adjectives, nouns and pronouns that ends in a noun, pronoun or determiner, and adverbs, prepositions and subordinating conjunctions may come before it. A subject and verb later in an item, as in `a loader that it invokes`, leave the item in;
 - `enumerating_paragraph_words` counts a sentence as a series with the `coordinated_items` count, so it changes with it.
 
 A plugin can add a metric. A rule that names a metric nothing measures is reported as unchecked, never as clean.

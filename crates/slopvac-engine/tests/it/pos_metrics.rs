@@ -168,6 +168,14 @@ fn a_stack_reports_its_words() {
     "We ship the parser, it loads the rules, it runs the checks, and the report.",
     false
 )]
+#[case::clauses_whose_subjects_open_with_possessives(
+    "The build started, our server stopped, their worker restarted, and its cache failed.",
+    false
+)]
+#[case::clauses_whose_subjects_open_with_numerals(
+    "We ship the parser, two workers stopped, three tests broke, and the report.",
+    false
+)]
 fn a_clause_is_no_item_of_the_series(#[case] text: &str, #[case] fires: bool) {
     assert_eq!(
         !matched(&engine(&[SERIES]), SERIES, text).is_empty(),
@@ -186,8 +194,9 @@ const NO_SERIES: &str = "The release team met on Monday to review the plan for t
     follows the same steps.";
 
 /// `prose-block` counts a sentence as a series with the counter of
-/// `complex-text-not-in-vertical-list`: a last item that is a clause leaves two items, and a
-/// clause inside a middle item leaves the three.
+/// `complex-text-not-in-vertical-list`: a last item that is a clause leaves two items, a
+/// clause inside a middle item leaves the three, and clauses whose subjects open with
+/// possessives leave one.
 #[rstest]
 #[case::three_series("We keep the logs, the traces, and the metrics.", true)]
 #[case::a_last_item_that_is_a_clause(
@@ -197,6 +206,10 @@ const NO_SERIES: &str = "The release team met on Monday to review the plan for t
 #[case::a_clause_inside_a_middle_item(
     "We ship the parser, a loader that it invokes, and the report.",
     true
+)]
+#[case::clauses_whose_subjects_open_with_possessives(
+    "The build started, our server stopped, their worker restarted, and its cache failed.",
+    false
 )]
 fn a_paragraph_holds_a_series_in_each_sentence_whose_items_are_no_clauses(
     #[case] third: &str,
