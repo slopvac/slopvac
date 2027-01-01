@@ -2,11 +2,12 @@
 # (tag slopvac-2x-oracle-final), and no generator rewrites it on 3.x. A change is a
 # reviewed edit; tests/contract/test_profile_mapping.py and
 # tests/contract/test_preserve_behavior_frozen_2x.py check it.
-# Reproduces the 2.x `strict` profile: category dials, and a rule entry
+# Reproduces the 2.x `strict` profile, but for the one level marked below as
+# changed in 3.x: category dials, and a rule entry
 # wherever the 2.x tier or per-rule default differs from the category level.
 # Judgement rules always get an entry: their level is the review level of the tier.
 schema_version = 3
-description = "Category and rule levels that the 2.x strict profile set. `slopvac migrate` selects it."
+description = "Category and rule levels that the 2.x strict profile set, but for one level that 3.x changed on purpose. `slopvac migrate` selects it."
 genre_settings = false
 
 [categories.ai-residue]

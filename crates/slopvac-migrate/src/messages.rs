@@ -366,9 +366,11 @@ pub(crate) enum MigrateText {
     #[code("migrate-note-dropped-ignored")]
     #[text("dropped {path}: 2.x ignored it for every file it applies to")]
     NoteDroppedIgnored { path: String },
-    /// The legacy style was added to reproduce the profile.
+    /// The legacy style was added for the levels of the profile.
     #[code("migrate-note-added-style")]
-    #[text("added styles = [\"{style}\"] to reproduce the 2.x {profile} profile")]
+    #[text(
+        "added styles = [\"{style}\"] for the levels of the 2.x {profile} profile, but those that 3.x changed on purpose"
+    )]
     NoteAddedStyle { style: String, profile: String },
     /// A profile switch was folded into the override block that selects the profile.
     #[code("migrate-note-merged-switch")]
@@ -624,7 +626,9 @@ pub(crate) enum MigratePhrase {
     HelpWrite,
     /// Help for `--preserve-behavior`.
     #[code("migrate-help-preserve-behavior")]
-    #[text("Reproduce the 2.x profile gates with the core:legacy-<profile> style")]
+    #[text(
+        "Reproduce the 2.x profile gates with the core:legacy-<profile> style, but superficial-ing-analysis is a warning under strict and normal"
+    )]
     HelpPreserveBehavior,
     /// Help for `--restore`.
     #[code("migrate-help-restore")]
