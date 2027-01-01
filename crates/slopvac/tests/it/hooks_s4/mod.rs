@@ -374,6 +374,31 @@ impl World {
         swapped
     }
 
+    /// List `document-path` as an optional feature in the manifest of plugin `id`, lock the
+    /// changed tree, and make the plugin ask for it in its `initialize` reply. The plugin needs
+    /// trust again.
+    pub(crate) fn offer_document_path(&self, id: &str) {
+        let root = self.project().join("plugins").join(id);
+        let digest = || {
+            slopvac_plugins::extract::tree_hash_as(
+                &root,
+                slopvac_plugins::extract::ExecSource::Modes,
+            )
+            .unwrap()
+            .to_string()
+        };
+        let before = digest();
+        let manifest = root.join("slopvac-plugin.toml");
+        let text = fs::read_to_string(&manifest).unwrap();
+        let offered = text.replace("optional = []", "optional = [\"document-path\"]");
+        assert_ne!(offered, text, "the manifest lists its optional features");
+        fs::write(&manifest, offered).unwrap();
+        let lock_path = self.project().join(".slopvac/plugins.lock");
+        let lock = fs::read_to_string(&lock_path).unwrap();
+        fs::write(&lock_path, lock.replace(&before, &digest())).unwrap();
+        fs::write(self.logs(id).join("features.json"), r#"["document-path"]"#).unwrap();
+    }
+
     /// Run `slopvac <args>` in the project.
     pub(crate) fn run(&self, args: &[&str]) -> Run {
         let out = self.slopvac().args(args).output().expect("run");

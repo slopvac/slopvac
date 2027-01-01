@@ -1810,7 +1810,7 @@ impl Engine {
         let live = if matches!(input.kind, Kind::Diagram(_)) {
             Vec::new()
         } else {
-            crate::hooks::live_taggers(&self.code_taggers, input.source, &failures)
+            crate::hooks::live_taggers(&self.code_taggers, input.path, input.source, &failures)
         };
         let charge = input
             .segment_context

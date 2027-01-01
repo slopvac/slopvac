@@ -16,6 +16,8 @@ LOG_DIR holds three files the test writes and two the plugin writes:
   Linux so nothing the interpreter adds at startup shows.
 - environs.jsonl: the same environment, one JSON line per start, so a run that starts the
   plugin once per config shows each start.
+- features.json, when the test writes it: the list of features the `initialize` reply asks
+  for as optional, such as ["document-path"]. Without it the reply asks for none.
 
 script.json:
 
@@ -78,6 +80,14 @@ def script():
             return json.load(f)
     except FileNotFoundError:
         return {}
+
+
+def optional_features():
+    try:
+        with open(os.path.join(log_dir, "features.json")) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return []
 
 
 def manifest_hooks():
@@ -182,7 +192,7 @@ while True:
             "pluginInfo": {"name": "acme", "version": "1.0.0"},
             "capabilities": {
                 "hooks": hooks,
-                "features": {"required": [], "optional": []},
+                "features": {"required": [], "optional": optional_features()},
                 "requiresNetwork": bool(s.get("requires_network", False)),
             },
             "limits": LIMITS,

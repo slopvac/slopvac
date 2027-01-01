@@ -159,7 +159,7 @@ impl Fixers {
             }
             let request = FindingsDocument {
                 findings: selected.iter().map(|&at| wire(&doc.findings[at])).collect(),
-                document: document(None, input.source),
+                document: document(Some(input.path), input.source),
             };
             let reply = match fixer.host.fix(&fixer.hook, request) {
                 Ok(reply) => reply,

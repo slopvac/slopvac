@@ -188,7 +188,7 @@ impl CodeTagger for Room {
         self.label
     }
 
-    fn tags(&self, _text: &str, room: usize) -> Result<Option<Vec<Tag>>, HookFailure> {
+    fn tags(&self, _path: &str, _text: &str, room: usize) -> Result<Option<Vec<Tag>>, HookFailure> {
         self.offered.lock().unwrap().push((self.label, room));
         if self.reply.len() > room {
             return Ok(None);

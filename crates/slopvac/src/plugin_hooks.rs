@@ -18,7 +18,8 @@ use crate::plugin_host::PluginHost;
 const OUTPUT_INVALID: &str = "plugin-output-invalid";
 
 /// The id of the next document of a run. Each request holds one document, and no id repeats in
-/// a run, so a plugin cannot tell two files apart by anything but their text.
+/// a run, so a plugin cannot tell two files apart by the id. Only a plugin granted
+/// `document-path` gets the path (plugin-protocol.md, section 8.1).
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 pub(crate) fn document(path: Option<&str>, text: &str) -> Document {
@@ -50,8 +51,11 @@ impl CodeTagger for PluginTagger {
     /// the reply is then checked before any is built: its kind is one the hook declares, and
     /// its span and confidence were checked by the protocol parser. One bad tag rejects the
     /// whole reply.
-    fn tags(&self, text: &str, room: usize) -> Result<Option<Vec<Tag>>, HookFailure> {
-        let Some(reply) = self.host.tag(&self.hook, document(None, text), room)? else {
+    fn tags(&self, path: &str, text: &str, room: usize) -> Result<Option<Vec<Tag>>, HookFailure> {
+        let Some(reply) = self
+            .host
+            .tag(&self.hook, document(Some(path), text), room)?
+        else {
             return Ok(None);
         };
         if reply.iter().any(|t| !self.declared.contains(&t.kind)) {

@@ -19,14 +19,15 @@ pub trait CodeTagger: Send + Sync {
     /// The hook as `<plugin>:<hook>`.
     fn label(&self) -> &str;
 
-    /// The validated tags of the document `text`, at most `room` of them: the room left in
-    /// the document's tag budget. `None` when the reply holds more tags than `room`, and then
-    /// no tag of it is built.
+    /// The validated tags of the document `text` at `path`, as the report shows it, at most
+    /// `room` of them: the room left in the document's tag budget. `None` when the reply holds
+    /// more tags than `room`, and then no tag of it is built. The host sends `path` only to a
+    /// plugin granted `document-path`.
     ///
     /// # Errors
     /// [`HookFailure`] with the code of the failure, such as `plugin-timeout` or
     /// `plugin-output-invalid`.
-    fn tags(&self, text: &str, room: usize) -> Result<Option<Vec<Tag>>, HookFailure>;
+    fn tags(&self, path: &str, text: &str, room: usize) -> Result<Option<Vec<Tag>>, HookFailure>;
 }
 
 /// A scorer hook of a code plugin, with the minimum the config sets for it.
@@ -56,6 +57,7 @@ pub trait CodeScorer: Send + Sync {
 /// held at a time.
 pub(crate) struct Live<'a> {
     tagger: &'a dyn CodeTagger,
+    path: &'a str,
     text: &'a str,
     failures: &'a Mutex<Vec<Notice>>,
 }
@@ -72,7 +74,7 @@ impl Tagger for Live<'_> {
     }
 
     fn tag_into(&self, _doc: &dyn DocumentView, sink: &mut TagSink) -> Result<(), ContextError> {
-        match self.tagger.tags(self.text, sink.room()) {
+        match self.tagger.tags(self.path, self.text, sink.room()) {
             Ok(Some(tags)) => {
                 for tag in tags {
                     sink.push_with(|| tag)?;
@@ -142,10 +144,11 @@ impl Tagger for SegmentContextCharge {
     }
 }
 
-/// The code taggers over `text`, to run inside the document's tagging. A failed request
-/// adds its entry to `failures`.
+/// The code taggers over `text` at `path`, to run inside the document's tagging. A failed
+/// request adds its entry to `failures`.
 pub(crate) fn live_taggers<'a>(
     taggers: &'a [Arc<dyn CodeTagger>],
+    path: &'a str,
     text: &'a str,
     failures: &'a Mutex<Vec<Notice>>,
 ) -> Vec<Live<'a>> {
@@ -153,6 +156,7 @@ pub(crate) fn live_taggers<'a>(
         .iter()
         .map(|t| Live {
             tagger: t.as_ref(),
+            path,
             text,
             failures,
         })

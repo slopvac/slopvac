@@ -411,6 +411,24 @@ impl World {
         fs::write(self.logs().join("script.json"), script.to_string()).unwrap();
     }
 
+    /// List `document-path` as an optional feature in the manifest, lock the changed tree, and
+    /// make the plugin ask for it in its `initialize` reply. The plugin needs trust again.
+    pub fn offer_document_path(&self) {
+        let plugin = self.project().join("plugins/acme");
+        let manifest = plugin.join("slopvac-plugin.toml");
+        let text = fs::read_to_string(&manifest).unwrap();
+        let offered = text.replace("optional = []", "optional = [\"document-path\"]");
+        assert_ne!(offered, text, "the manifest lists its optional features");
+        fs::write(&manifest, offered).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &plugin,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
+        self.write(".slopvac/plugins.lock", lock_text(&digest));
+        fs::write(self.logs().join("features.json"), r#"["document-path"]"#).unwrap();
+    }
+
     /// Write `bytes` at `rel` in the project.
     pub fn write(&self, rel: &str, bytes: impl AsRef<[u8]>) {
         let path = self.project().join(rel);

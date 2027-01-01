@@ -9,6 +9,8 @@ Every start appends a line to LOG_DIR/spawns. The `method` of every message the 
 appended to LOG_DIR/methods. The params of every `fixer/fix` request are appended to
 LOG_DIR/fix_requests as one JSON line, so a test sees the text, the findings and the hook the
 host sent. The params of every `extractor/extract` request go to LOG_DIR/extract_requests.
+When the test writes LOG_DIR/features.json, a list such as ["document-path"], the `initialize`
+reply asks for those features as optional; without it the reply asks for none.
 
 How a hook answers comes from LOG_DIR/script.json, which the test writes before the run:
 {"hooks": {"<hook id>": {...}}}. A hook with no entry answers with no edits. The keys of an
@@ -172,16 +174,26 @@ def extract(params):
     return {"results": results}
 
 
-INIT = {
-    "protocolVersion": 1,
-    "pluginInfo": {"name": "fixer-plugin", "version": "1.0.0"},
-    "capabilities": {
-        "hooks": [hook_decl(k, i) for k, i in offered],
-        "features": {"required": [], "optional": []},
-        "requiresNetwork": False,
-    },
-    "limits": {"maxMessageBytes": 16777216, "maxBatchDocuments": 64, "maxInFlight": 4},
-}
+def optional_features():
+    try:
+        with open(os.path.join(log_dir, "features.json")) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return []
+
+
+def init():
+    return {
+        "protocolVersion": 1,
+        "pluginInfo": {"name": "fixer-plugin", "version": "1.0.0"},
+        "capabilities": {
+            "hooks": [hook_decl(k, i) for k, i in offered],
+            "features": {"required": [], "optional": optional_features()},
+            "requiresNetwork": False,
+        },
+        "limits": {"maxMessageBytes": 16777216, "maxBatchDocuments": 64, "maxInFlight": 4},
+    }
+
 
 while True:
     msg = read_msg()
@@ -193,7 +205,7 @@ while True:
         with open(os.path.join(log_dir, "methods"), "a") as f:
             f.write(method + "\n")
     if method == "initialize":
-        send({"jsonrpc": "2.0", "id": id_, "result": INIT})
+        send({"jsonrpc": "2.0", "id": id_, "result": init()})
     elif method == "fixer/fix":
         params = msg["params"]
         log("fix_requests", params)
