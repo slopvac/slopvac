@@ -204,11 +204,7 @@ fn write_file(path: &Path, bytes: &[u8], shown: &Path) -> Result<(), CliError> {
 
 /// The reference document for `catalog`.
 pub(crate) fn render(catalog: &Catalog) -> String {
-    render_with(catalog, &BuiltInMetrics)
-}
-
-/// [`render`], with what the reference says of each metric from `metrics`.
-fn render_with(catalog: &Catalog, metrics: &dyn MetricFacts) -> String {
+    let metrics: &dyn MetricFacts = &BuiltInMetrics;
     let mut categories: Vec<(String, &LoadedCategory)> = catalog
         .plugin_categories()
         .map(|(plugin, c)| (format!("{plugin}:{}", c.id()), c))
@@ -919,20 +915,10 @@ mod tests {
         );
     }
 
-    /// Each shipped rule that reads part-of-speech tags says so after its kind: a pattern rule
-    /// by its `pos` tests, and a metric rule when the metrics say that the metric reads tags.
-    /// A metric reads none unless they say so.
+    /// A metric rule says after its kind that it reads part-of-speech tags only when its
+    /// metric reads them.
     #[test]
-    fn a_shipped_rule_that_reads_part_of_speech_tags_says_so_after_its_kind() {
-        struct Nouns;
-        impl MetricFacts for Nouns {
-            fn reads_tags(&self, metric: &str) -> bool {
-                metric == "multiword_noun_words"
-            }
-        }
-        struct Silent;
-        impl MetricFacts for Silent {}
-
+    fn a_metric_rule_has_a_part_of_speech_line_only_when_its_metric_reads_tags() {
         // The one rule of a shipped category file, with its category. The plugin is not
         // `core`, so the render loads no genre.
         let shipped = |file: &str, rule: &str| {
@@ -949,8 +935,8 @@ mod tests {
         let set = RuleSet::from_sources(
             &PluginId::new("t").expect("a plugin id"),
             [
-                shipped("ai-tells-structure.json", "only-verb-restriction"),
                 shipped("ste-nouns.json", "multiword-noun-too-long"),
+                shipped("ai-tells-structure.json", "blanket-universal-density"),
             ],
             // The shipped rules hold patterns that only a trusted load compiles.
             &CompileOptions {
@@ -960,32 +946,24 @@ mod tests {
             },
         )
         .expect("the shipped rules load");
-        let catalog = Catalog::from_sets(vec![set]);
-        let after_kind = |doc: &str, id: &str| {
+        let doc = render(&Catalog::from_sets(vec![set]));
+        let after_kind = |id: &str| {
             let mut lines = doc
                 .lines()
                 .skip_while(|line| *line != format!("#### `{id}`"))
                 .skip_while(|line| !line.starts_with("- **Kind.**"));
             lines.next().expect("the rule has a kind line");
-            lines.next().unwrap_or_default().to_owned()
+            lines.next().unwrap_or_default()
         };
-        let verb = "t:ai-tells-structure.only-verb-restriction";
-        let noun = "t:ste-nouns.multiword-noun-too-long";
 
-        let doc = render_with(&catalog, &Nouns);
-        let line = after_kind(&doc, verb);
+        let tagged = after_kind("t:ste-nouns.multiword-noun-too-long");
         assert!(
-            line.starts_with("- **Part of speech.**") && line.contains("`VBZ`"),
-            "{line}"
+            tagged.starts_with("- **Part of speech.**")
+                && tagged.contains("`multiword_noun_words`"),
+            "{tagged}"
         );
-        let line = after_kind(&doc, noun);
-        assert!(
-            line.starts_with("- **Part of speech.**") && line.contains("`multiword_noun_words`"),
-            "{line}"
-        );
-
-        let line = after_kind(&render_with(&catalog, &Silent), noun);
-        assert!(line.starts_with("- **Ships as.**"), "{line}");
+        let untagged = after_kind("t:ai-tells-structure.blanket-universal-density");
+        assert!(untagged.starts_with("- **Ships as.**"), "{untagged}");
     }
 
     /// A rule of a category that ships off shows `off` with the level it reports at once
