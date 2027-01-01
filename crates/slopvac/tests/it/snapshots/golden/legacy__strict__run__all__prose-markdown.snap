@@ -122,11 +122,11 @@ expression: "run_record(code, &summary)"
       {
         "category": "prose-craft",
         "errors": 0,
-        "findings": 150,
-        "per_100_words": 0.968,
-        "score": 81.8,
+        "findings": 162,
+        "per_100_words": 1.045,
+        "score": 80.1,
         "suggestions": 3,
-        "warnings": 147
+        "warnings": 159
       },
       {
         "category": "prose-discipline",
@@ -203,10 +203,10 @@ expression: "run_record(code, &summary)"
       {
         "category": "ste-practices",
         "errors": 0,
-        "findings": 36,
-        "per_100_words": 0.232,
-        "score": 95.0,
-        "suggestions": 14,
+        "findings": 42,
+        "per_100_words": 0.271,
+        "score": 94.8,
+        "suggestions": 20,
         "warnings": 22
       },
       {
@@ -221,11 +221,11 @@ expression: "run_record(code, &summary)"
       {
         "category": "ste-punctuation",
         "errors": 0,
-        "findings": 87,
-        "per_100_words": 0.561,
-        "score": 91.0,
+        "findings": 85,
+        "per_100_words": 0.548,
+        "score": 91.1,
         "suggestions": 0,
-        "warnings": 87
+        "warnings": 85
       },
       {
         "category": "ste-safety",
@@ -247,10 +247,10 @@ expression: "run_record(code, &summary)"
       },
       {
         "category": "ste-verbs",
-        "errors": 145,
-        "findings": 145,
-        "per_100_words": 0.935,
-        "score": 58.1,
+        "errors": 162,
+        "findings": 162,
+        "per_100_words": 1.045,
+        "score": 57.7,
         "suggestions": 0,
         "warnings": 0
       },
@@ -274,19 +274,19 @@ expression: "run_record(code, &summary)"
       }
     ],
     "documents": 47,
-    "errors": 526,
-    "findings": 922,
+    "errors": 543,
+    "findings": 955,
     "passed": false,
-    "per_100_words": 5.948,
+    "per_100_words": 6.161,
     "prose": {
-      "errors": 466,
-      "findings": 774,
-      "per_100_words": 4.994,
-      "warnings": 256
+      "errors": 483,
+      "findings": 807,
+      "per_100_words": 5.206,
+      "warnings": 266
     },
-    "score": 39.4,
-    "suggestions": 75,
-    "warnings": 321,
+    "score": 37.7,
+    "suggestions": 81,
+    "warnings": 331,
     "words": 15500
   }
 }

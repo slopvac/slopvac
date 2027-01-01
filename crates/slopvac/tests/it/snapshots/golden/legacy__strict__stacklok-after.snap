@@ -286,13 +286,13 @@ expression: document
       "budget": 0.5,
       "category": "ste-punctuation",
       "errors": 0,
-      "findings": 19,
-      "gating_per_100_words": 0.27,
+      "findings": 18,
+      "gating_per_100_words": 0.256,
       "over_budget": false,
-      "per_100_words": 0.541,
-      "score": 83.8,
+      "per_100_words": 0.512,
+      "score": 84.6,
       "suggestions": 0,
-      "warnings": 19
+      "warnings": 18
     },
     {
       "budget": 0.0,
@@ -321,12 +321,12 @@ expression: document
     {
       "budget": 0.4,
       "category": "ste-verbs",
-      "errors": 13,
-      "findings": 13,
-      "gating_per_100_words": 0.37,
-      "over_budget": false,
-      "per_100_words": 0.37,
-      "score": 72.3,
+      "errors": 17,
+      "findings": 17,
+      "gating_per_100_words": 0.484,
+      "over_budget": true,
+      "per_100_words": 0.484,
+      "score": 65.1,
       "suggestions": 0,
       "warnings": 0
     },
@@ -355,7 +355,7 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 34,
+  "errors": 38,
   "findings": [
     {
       "ai_signal": "none",
@@ -435,22 +435,6 @@ expression: document
       "span": {
         "end": 1168,
         "start": 1167
-      }
-    },
-    {
-      "ai_signal": "none",
-      "category": "ste-punctuation",
-      "column": 10,
-      "end_column": 24,
-      "end_line": 30,
-      "line": 30,
-      "matched_text": "server hosted ",
-      "message": "hyphenate the compound modifier \"server hosted\" -- without the hyphen, the words can parse apart",
-      "rule_id": "core:ste-punctuation.hyphen-missing-in-compound-modifier",
-      "severity": "warning",
-      "span": {
-        "end": 1453,
-        "start": 1439
       }
     },
     {
@@ -679,6 +663,22 @@ expression: document
     },
     {
       "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 69,
+      "end_column": 16,
+      "end_line": 177,
+      "line": 176,
+      "matched_text": "has already started",
+      "message": "complex verb construction \"has already started\" -- stacked tenses are hard to parse and translate. Use the simple present, past or future",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "error",
+      "span": {
+        "end": 8584,
+        "start": 8565
+      }
+    },
+    {
+      "ai_signal": "none",
       "category": "ste-sentences",
       "column": 8,
       "end_column": 52,
@@ -691,6 +691,22 @@ expression: document
       "span": {
         "end": 9522,
         "start": 9404
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 46,
+      "end_column": 62,
+      "end_line": 218,
+      "line": 218,
+      "matched_text": "is not enforcing",
+      "message": "complex verb construction \"is not enforcing\" -- stacked tenses are hard to parse and translate. Use the simple present, past or future",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "error",
+      "span": {
+        "end": 10605,
+        "start": 10589
       }
     },
     {
@@ -835,6 +851,22 @@ expression: document
       "span": {
         "end": 13315,
         "start": 12850
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 32,
+      "end_column": 47,
+      "end_line": 273,
+      "line": 273,
+      "matched_text": "aren't reviewed",
+      "message": "passive voice \"aren't reviewed\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 13137,
+        "start": 13122
       }
     },
     {
@@ -1282,6 +1314,22 @@ expression: document
     },
     {
       "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 58,
+      "end_column": 70,
+      "end_line": 483,
+      "line": 483,
+      "matched_text": "are withheld",
+      "message": "passive voice \"are withheld\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 22348,
+        "start": 22336
+      }
+    },
+    {
+      "ai_signal": "none",
       "category": "ste-sentences",
       "column": 61,
       "end_column": 79,
@@ -1348,25 +1396,26 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "34 error(s), limit 0",
-      "score 73.0, minimum 85.0"
+      "38 error(s), limit 0",
+      "score 71.0, minimum 85.0",
+      "ste-verbs at 0.48 severity-weighted findings per 100 words, budget 0.4"
     ]
   },
   "paragraphs": 83,
   "path": "stacklok-after.md",
-  "per_100_words": 1.736,
+  "per_100_words": 1.821,
   "profile": "strict",
   "prose": {
-    "errors": 34,
-    "findings": 57,
-    "per_100_words": 1.622,
-    "warnings": 23
+    "errors": 38,
+    "findings": 60,
+    "per_100_words": 1.707,
+    "warnings": 22
   },
-  "score": 73.0,
+  "score": 71.0,
   "sentences": 351,
   "suggestions": 0,
-  "total_findings": 61,
+  "total_findings": 64,
   "unchecked": [],
-  "warnings": 27,
+  "warnings": 26,
   "words": 3514
 }

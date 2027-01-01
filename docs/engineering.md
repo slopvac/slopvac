@@ -18,14 +18,14 @@ Each rule gives a source. A repository source is a link. A source written as ski
 
 ## Logging and output
 
-- Every user-facing message comes from one message registry. This covers CLI output, error and diagnostic messages, notices, help text, and language server and report text. No literal message at a call site. Each stable error code maps to a message template with named parameters. The docs generator reads the same registry, and a CI check rejects bypassing literals. Why: one source keeps wording, codes and generated docs in step. Target: after `slopvac-8l4.21.6`. Source: [policies, error codes](contract/policies.md#35-error-codes).
+- Every user-facing message comes from one message registry. The registry covers CLI output, error and diagnostic messages, notices, help text, and language server and report text. No literal message at a call site. Each stable error code maps to a message template with named parameters. The docs generator reads the same registry, and a CI check rejects bypassing literals. Why: one source keeps wording, codes and generated docs in step. Target: after `slopvac-8l4.21.6`. Source: [policies, error codes](contract/policies.md#35-error-codes).
 - These exemptions apply, per the design on `slopvac-8l4.21.6`:
   - Clap's built-in text (usage errors and section headings) stays with clap.
   - Prose on generated reference pages is exempt because the prose gate covers it, and so is the code that writes those pages, such as `slopvac-context/src/reference.rs` and `crates/slopvac/src/reference.rs`. So are the comments of the starter config `crates/slopvac/templates/slopvac.toml`, which come from the config schema and which the prose gate covers.
   - `frontmatter-spans` takes no registry dependency because its callers wrap its errors.
   - The refusals of `action.yml` that run before the install step, such as the removed-input check, are inline text: they run before slopvac is installed, when no registry exists yet.
   - The `ValueError` and `RuntimeError` text of the Python plugin SDK (`packages/slopvac-plugin`) is exempt. The binding raises the `Display` text of the core's typed `SetupError`, and a Python author reads it as a Python exception, not as slopvac output. That wording is not a contract: a test of an SDK refusal asserts the exception type, not its text.
-  - Text that only contributors see is exempt. That covers the compile errors of `slopvac-messages-derive`, the lock audit that `check_lock` in `slopvac/src/messages.rs` returns to the registry tests, and the output and the error text of the `slopvac-schemas` generator.
+  - Text that only contributors see is exempt. The exemption covers the compile errors of `slopvac-messages-derive`, the lock audit that `check_lock` in `slopvac/src/messages.rs` returns to the registry tests, and the output and the error text of the `slopvac-schemas` generator.
 - The `evidence` of a context tag takes its text from the registry. The built-in context evidence strings (`slopvac-context/src/builtin/sentence.rs`) use the registry but stay internal, and two of them, the negated literal and the mechanism clause, keep the matched text. Context-tag evidence in a log, a report or stderr must not show the matched text (policies section 1.7).
 - Apart from the exemptions above, the message registry follows these rules, so a later move to Fluent needs no rewrite. Every message code is a valid Fluent message id. Parameters are named, never positional. All rendering goes through one function in `slopvac-messages`, never through per-variant `Display` bodies. Parameter types are plain values (strings, numbers, redacted paths), and counts are marked for later plural selection. Keep text out of code where possible, and add a test that exports the whole catalog as `.ftl` to prove compatibility. Add no Fluent dependency now. Target: after `slopvac-8l4.21.6`.
 - Libraries stay silent. No `println!`, `eprintln!` or `dbg!` in a library crate. They emit `tracing` events and spans and return values. Why: the binary owns the streams. The workspace lints `print_stdout` and `print_stderr` enforce it, and the three binaries opt out with a reasoned allow. Existing violations carry a crate-level `TEMPORARY` allow, and the standards-migration beads `slopvac-8l4.12.33`, `slopvac-8l4.2.32`, `slopvac-8l4.14.26` and `slopvac-8l4.3.50` track the burn-down. Source: skill `lang-rust-libraries`.
@@ -50,7 +50,7 @@ Each rule gives a source. A repository source is a link. A source written as ski
 
 ## Workspace and manifests
 
-- Declare every dependency version once under `[workspace.dependencies]` and use `dep.workspace = true` in the crate. This includes dev-dependencies, patch pins and feature sets. Source: skill `lang-rust-packaging`.
+- Declare every dependency version once under `[workspace.dependencies]` and use `dep.workspace = true` in the crate. The rule also covers dev-dependencies, patch pins and feature sets. Source: skill `lang-rust-packaging`.
 - Every crate except `slopvac-pcre2`, `slopvac-plugin-node` and `slopvac-fs` sets `[lints] workspace = true`. Each of the three repeats the workspace lints with `unsafe_code = "deny"`, so only its FFI module can opt in; the `slopvac-fs` exception, for `src/acl/ffi.rs`, is the one the owner approved on 2026-12-25 (see the approved departures). Every crate inherits `version`, `edition`, `rust-version` and `license` from `[workspace.package]`. The one exception is the `license` of the `slopvac` crate. `scripts/third_party_notices.py` writes it, with the `license` of `crates/slopvac/pyproject.toml`, as the licences of everything the binary embeds (`crates/slopvac/THIRD-PARTY-NOTICES`). The `third-party-notices` entry of `scripts/generated.py` fails when either differs. Source: [`Cargo.toml`](../Cargo.toml), [`crates/slopvac/Cargo.toml`](../crates/slopvac/Cargo.toml).
 - Keep the toolchain pin and the `rust-version` floor. `rust-toolchain.toml` pins the dev toolchain. `mise.toml` repeats its version, components and profile, so a global mise config does not override it. A global override file still wins. Bump both together. The `Rust pins agree` step of the `Fast checks` job fails when they differ. `rust-version` in `Cargo.toml` trails stable by two minor releases. Raise it only with a recorded reason. Normal CI builds and tests use the pinned toolchain, and sanitizer fuzzing in `rust-fuzz.yml` uses a dated nightly. No CI job checks the `rust-version` floor. Source: [`Cargo.toml`](../Cargo.toml).
 - Pin a dependency only with a comment that gives the reason. Source: [`Cargo.toml`](../Cargo.toml) (`pcre2-sys`, `saphyr-parser`).
@@ -60,7 +60,7 @@ Each rule gives a source. A repository source is a link. A source written as ski
 
 - `lib.rs` is a thin facade. Declare modules private, mark items `pub(crate)` by default, and re-export a curated list with `pub use`. Why: every `pub` item is a promise. Target: after `slopvac-8l4.12.33` (CLI), `slopvac-8l4.3.50` (engine) and `slopvac-8l4.2.32` (contract and plugins), because `slopvac`, `slopvac-config`, `slopvac-agents`, `slopvac-plugins` and `slopvac-update` still expose many public modules. Source: skill `lang-rust-packaging`.
 - No glob re-exports (`pub use x::*`). Target: after `slopvac-8l4.3.50`, because `slopvac-rules` still re-exports `slopvac-model` with a glob. Source: skill `lang-rust-packaging`.
-- Public contract types are `#[non_exhaustive]` and have constructors. This covers the types in `slopvac-model` and the plugin protocol messages. Why: adding a field or variant must not break callers. Target: after `slopvac-8l4.3.50` (model) and `slopvac-8l4.2.32` (protocol).
+- Public contract types are `#[non_exhaustive]` and have constructors. The rule covers the types in `slopvac-model` and the plugin protocol messages. Why: adding a field or variant must not break callers. Target: after `slopvac-8l4.3.50` (model) and `slopvac-8l4.2.32` (protocol).
 - Every public item has docs, and every `lib.rs` opens with a one-sentence purpose. The workspace denies broken intra-doc links and warns on missing docs. Sources: [`Cargo.toml`](../Cargo.toml), [3.0 plan, generated reference files](design/slopvac-3.md#generated-documentation).
 
 ## Dependencies and crate layout
@@ -97,7 +97,7 @@ Each heading names the crate or edge that a rule covers.
 
 #### slopvac-engine to slopvac-report
 
-`slopvac-engine` depends on `slopvac-report` so the `cases` command prints its notice with the report's own text line, `notice[<code>]: <message>`, through `slopvac_report::render_notice`. That keeps one wording and one escaping path for a notice in text output. `slopvac-report` depends only on `slopvac-messages`, `slopvac-model` and `slopvac-sanitize`, and never on the engine, so the edge points downward. Source: [`render_notice`](../crates/slopvac-report/src/lib.rs), [`Cargo.toml`](../crates/slopvac-report/Cargo.toml).
+`slopvac-engine` depends on `slopvac-report` so the `cases` command prints its notice with the report's own text line, `notice[<code>]: <message>`, through `slopvac_report::render_notice`. The shared renderer keeps one wording and one escaping path for a notice in text output. `slopvac-report` depends only on `slopvac-messages`, `slopvac-model` and `slopvac-sanitize`, and never on the engine, so the edge points downward. Source: [`render_notice`](../crates/slopvac-report/src/lib.rs), [`Cargo.toml`](../crates/slopvac-report/Cargo.toml).
 
 #### slopvac-plugin-loader
 
@@ -489,7 +489,7 @@ Source: [`preflight.rs`](../crates/slopvac/src/preflight.rs), [`run.rs`](../crat
 - It checks the declared hooks before the start and uses the provider hook that the handshake offered.
 - A refused result is `review-provider-reply-invalid`.
 - Every other failure keeps its host code.
-- That includes a shutdown that the plugin did not acknowledge, which carries the failure that kept it from answering.
+- One of them is a shutdown that the plugin did not acknowledge, which carries the failure that kept it from answering.
 - An item that the provider failed keeps its code over a bad shutdown.
 - A failure whose text can carry what the plugin sent shows only its code, because the plugin's text can quote the document.
 - `PluginError::text_is_host_only` decides which failures those are, both in `Runner::start` and in the call.
@@ -975,7 +975,7 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - (2) Keep the kind only, as `TrustError::TreeUnresolved` does, rejected because these errors print their cause, and the OS code tells a full disk from a refused write.
   - Residual risk: a caller loses any detail beyond the kind and the OS code, and a temporary file that cannot be created loses its OS code as well.
   - Scope: `io_err`, the writes and the `persist` sites in `trust.rs` and `trust/key.rs`, and `PyEnvError::io` and `write_record` in `pyenv/mod.rs`, and every `SyncError::Source` built by `SyncError::source_io` in `sync/error.rs`.
-  - That covers each I/O failure on a path source.
+  - These sites cover each I/O failure on a path source.
   - One is the in-place metadata read in `sync/verified.rs`.
   - The others are in `sync/mod.rs`: the segment walk and root check in `confined_path`, the cache-hit hash in `acquire_path`, and the open and copy in `copy_path`.
   - The same helper applies, so one redaction policy covers all three stores.
@@ -1340,7 +1340,7 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - Alternative two: Linux `linkat` from a file handle.
   - It needs extra privileges or `/proc`, and macOS has no such call.
   - Alternative three: add the primitive to `slopvac-fs` now.
-  - That overlaps `slopvac-8l4.12.37`.
+  - Alternative three overlaps `slopvac-8l4.12.37`.
   - Residual risk, accepted for 3.0: a process that runs as the same user and writes to the checkout during the run.
   - It can swap an object between a check and the step after it, for example between an inode check and the removal by name in a holding directory.
   - It can also move the directory that holds a target, so the write lands at the new place.
@@ -1640,7 +1640,7 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Standard: Declare every feature set once under `[workspace.dependencies]`, in [Workspace and manifests](#workspace-and-manifests)
 - Reason:
   - One test, the TM-19 check in `review_provider.rs`, compares the JSON text of each request value as written.
-  - That needs `RawValue`.
+  - The comparison needs `RawValue`.
   - On the workspace entry, the feature would reach every crate that uses `serde_json`.
   - Alternatives considered: the feature on the workspace entry, rejected because no other crate uses it.
   - A whole-object check only, rejected because it cannot see how a value is written.
@@ -1914,7 +1914,7 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - The `markdown` entry is file-level because fuzzing found five sites in three round dispatches (lines 193, 1277, 160, 1819 and 1817). The vendored copy fixes those five, and others stay reachable (line 1252, an MDX JSX tag left open in ATX heading text, and line 160 after a link in setext heading text).
   - The file holds about 40 `unreachable!` and `debug_assert!` sites, and each one is contained and reported as `lint-failed` with exit 2.
   - Residual risk: new contained `to_mdast.rs` sites are no longer visible to fuzzing.
-  - This holds only while the panic is contained, where the library reports a parse error instead.
+  - The risk holds only while the panic is contained, where the library reports a parse error instead.
   - Panics outside `contain`, in other `markdown` files (such as `tokenizer.rs`, `construct/*.rs` and `util/character_reference.rs`) and in other versions still abort.
   - Line 160 is a `debug_assert_eq!`, active only with debug assertions, as in fuzz builds and tests.
   - A build of `markdown` from crates.io instead of `vendor/markdown` changes the directory name, so the entry stops matching and the panic aborts again.

@@ -154,13 +154,13 @@ expression: document
       "budget": null,
       "category": "prose-craft",
       "errors": 0,
-      "findings": 0,
-      "gating_per_100_words": -0.0,
+      "findings": 3,
+      "gating_per_100_words": 0.526,
       "over_budget": false,
-      "per_100_words": 0.0,
-      "score": 100.0,
+      "per_100_words": 1.053,
+      "score": 94.7,
       "suggestions": 0,
-      "warnings": 0
+      "warnings": 3
     },
     {
       "budget": 0.8,
@@ -416,6 +416,22 @@ expression: document
       }
     },
     {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 1,
+      "end_column": 10,
+      "end_line": 13,
+      "line": 13,
+      "matched_text": "This runs",
+      "message": "unclear antecedent: This runs -- the reader must guess what it points at. Add the noun after it.",
+      "rule_id": "core:prose-craft.unclear-antecedent",
+      "severity": "warning",
+      "span": {
+        "end": 279,
+        "start": 270
+      }
+    },
+    {
       "ai_signal": "weak",
       "category": "ai-tells-figurative",
       "column": 6,
@@ -429,6 +445,22 @@ expression: document
       "span": {
         "end": 290,
         "start": 275
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 1,
+      "end_column": 17,
+      "end_line": 15,
+      "line": 15,
+      "matched_text": "This contradicts",
+      "message": "unclear antecedent: This contradicts -- the reader must guess what it points at. Add the noun after it.",
+      "rule_id": "core:prose-craft.unclear-antecedent",
+      "severity": "warning",
+      "span": {
+        "end": 326,
+        "start": 310
       }
     },
     {
@@ -493,6 +525,22 @@ expression: document
       "span": {
         "end": 546,
         "start": 517
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 1,
+      "end_column": 11,
+      "end_line": 29,
+      "line": 29,
+      "matched_text": "This draws",
+      "message": "unclear antecedent: This draws -- the reader must guess what it points at. Add the noun after it.",
+      "rule_id": "core:prose-craft.unclear-antecedent",
+      "severity": "warning",
+      "span": {
+        "end": 616,
+        "start": 606
       }
     },
     {
@@ -708,25 +756,25 @@ expression: document
     "passed": false,
     "reasons": [
       "2 error(s), limit 0",
-      "4.04 severity-weighted findings per 100 words, budget 3.0",
-      "score 61.1, minimum 70.0"
+      "4.56 severity-weighted findings per 100 words, budget 3.0",
+      "score 57.0, minimum 70.0"
     ]
   },
   "paragraphs": 36,
   "path": "rule-examples-ai-tells-figurative.md",
-  "per_100_words": 7.719,
+  "per_100_words": 8.772,
   "profile": "normal",
   "prose": {
     "errors": 2,
-    "findings": 2,
-    "per_100_words": 0.702,
-    "warnings": 0
+    "findings": 5,
+    "per_100_words": 1.754,
+    "warnings": 3
   },
-  "score": 61.1,
+  "score": 57.0,
   "sentences": 36,
   "suggestions": 1,
-  "total_findings": 22,
+  "total_findings": 25,
   "unchecked": [],
-  "warnings": 19,
+  "warnings": 22,
   "words": 285
 }

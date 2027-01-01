@@ -173,7 +173,7 @@ checks both.
 makes two checks:
 
 1. **Artifact check.** The offline installer (`install_offline`) installs the staged copy and
-   verifies the lock and the wheel hashes. This proves the shipped artifact.
+   verifies the lock and the wheel hashes. The check proves the shipped artifact.
 2. **CLI check.** `plugins add`, `plugins sync` offline and `plugins trust`, then the steps of the
    first case of the pack's fixture through the managed runtime. The case's `slopvac`
    command runs the plugin in its managed environment, and each step checks the expectations that

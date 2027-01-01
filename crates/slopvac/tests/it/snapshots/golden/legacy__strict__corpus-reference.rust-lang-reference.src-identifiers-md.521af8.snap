@@ -321,12 +321,12 @@ expression: document
     {
       "budget": 0.4,
       "category": "ste-verbs",
-      "errors": 3,
-      "findings": 3,
-      "gating_per_100_words": 1.154,
+      "errors": 5,
+      "findings": 5,
+      "gating_per_100_words": 1.923,
       "over_budget": true,
-      "per_100_words": 1.154,
-      "score": 26.0,
+      "per_100_words": 1.923,
+      "score": 0.0,
       "suggestions": 0,
       "warnings": 0
     },
@@ -355,7 +355,7 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 5,
+  "errors": 7,
   "findings": [
     {
       "ai_signal": "none",
@@ -456,6 +456,22 @@ expression: document
     {
       "ai_signal": "none",
       "category": "ste-verbs",
+      "column": 83,
+      "end_column": 98,
+      "end_line": 36,
+      "line": 36,
+      "matched_text": "are not allowed",
+      "message": "passive voice \"are not allowed\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 1388,
+        "start": 1373
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
       "column": 13,
       "end_column": 27,
       "end_line": 38,
@@ -483,6 +499,22 @@ expression: document
       "span": {
         "end": 1784,
         "start": 1770
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 17,
+      "end_column": 32,
+      "end_line": 55,
+      "line": 55,
+      "matched_text": "is not included",
+      "message": "passive voice \"is not included\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 2159,
+        "start": 2144
       }
     },
     {
@@ -548,29 +580,29 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "5 error(s), limit 0",
-      "3.08 severity-weighted findings per 100 words, budget 1.5",
-      "score 45.5, minimum 85.0",
+      "7 error(s), limit 0",
+      "3.85 severity-weighted findings per 100 words, budget 1.5",
+      "score 33.5, minimum 85.0",
       "ai-tells-structure at 0.39 severity-weighted findings per 100 words, budget 0.3",
       "prose-craft at 0.96 severity-weighted findings per 100 words, budget 0.8",
       "prose-inflation at 0.39 severity-weighted findings per 100 words, budget 0.3",
-      "ste-verbs at 1.15 severity-weighted findings per 100 words, budget 0.4"
+      "ste-verbs at 1.92 severity-weighted findings per 100 words, budget 0.4"
     ]
   },
   "paragraphs": 9,
   "path": "corpus-reference.rust-lang-reference.src-identifiers-md.521af8.md",
-  "per_100_words": 4.231,
+  "per_100_words": 5.0,
   "profile": "strict",
   "prose": {
-    "errors": 4,
-    "findings": 10,
-    "per_100_words": 3.846,
+    "errors": 6,
+    "findings": 12,
+    "per_100_words": 4.615,
     "warnings": 6
   },
-  "score": 45.5,
+  "score": 33.5,
   "sentences": 28,
   "suggestions": 0,
-  "total_findings": 11,
+  "total_findings": 13,
   "unchecked": [],
   "warnings": 6,
   "words": 260

@@ -322,12 +322,12 @@ expression: document
       "budget": 1.0,
       "category": "ste-verbs",
       "errors": 0,
-      "findings": 3,
+      "findings": 4,
       "gating_per_100_words": -0.0,
       "over_budget": false,
-      "per_100_words": 1.587,
-      "score": 96.0,
-      "suggestions": 3,
+      "per_100_words": 2.116,
+      "score": 94.7,
+      "suggestions": 4,
       "warnings": 0
     },
     {
@@ -387,6 +387,22 @@ expression: document
       "span": {
         "end": 32,
         "start": 21
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 17,
+      "end_column": 39,
+      "end_line": 5,
+      "line": 5,
+      "matched_text": "is not yet implemented",
+      "message": "passive voice \"is not yet implemented\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 107,
+        "start": 85
       }
     },
     {
@@ -698,24 +714,24 @@ expression: document
     "passed": false,
     "reasons": [
       "4.23 severity-weighted findings per 100 words, budget 3.0",
-      "score 53.8, minimum 70.0",
+      "score 52.5, minimum 70.0",
       "docs-discipline at 3.97 severity-weighted findings per 100 words, budget 0.5"
     ]
   },
   "paragraphs": 28,
   "path": "rule-examples-docs-discipline.md",
-  "per_100_words": 11.111,
+  "per_100_words": 11.64,
   "profile": "normal",
   "prose": {
     "errors": 0,
-    "findings": 21,
-    "per_100_words": 11.111,
+    "findings": 22,
+    "per_100_words": 11.64,
     "warnings": 16
   },
-  "score": 53.8,
+  "score": 52.5,
   "sentences": 28,
-  "suggestions": 5,
-  "total_findings": 21,
+  "suggestions": 6,
+  "total_findings": 22,
   "unchecked": [],
   "warnings": 16,
   "words": 189

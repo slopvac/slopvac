@@ -109,7 +109,7 @@ Precision needs labels. The judge workflow in the evals README makes them:
 
 The spot check blocks only the final round. In rounds 1 to n-1, `label merge --spot-pending-ok` writes the labels while spot-check items wait for a verdict, and the round's gate runs on them. In the final round, `evals check --final` exits 2 while a spot-check item has no human verdict.
 
-This needs a labelling change. At `0dea27bf88`, `merge` sends all disputes to a human, draws a random 10% of the automatic labels for the spot check, and writes no labels while a spot-check item is open (`evals/labelling.py:428-504`). The change adds `--items` to `label judge`, and `--tiebreak`, `--spot-cap`, threshold-ordered spot sampling and `--spot-pending-ok` to `label merge`. Agreement between the primary families counts only their own verdicts.
+The spot-check flow needs a labelling change. At `0dea27bf88`, `merge` sends all disputes to a human, draws a random 10% of the automatic labels for the spot check, and writes no labels while a spot-check item is open (`evals/labelling.py:428-504`). The change adds `--items` to `label judge`, and `--tiebreak`, `--spot-cap`, threshold-ordered spot sampling and `--spot-pending-ok` to `label merge`. Agreement between the primary families counts only their own verdicts.
 
 Items keep their ids across rounds, so a later round labels only findings that the earlier rounds did not sample.
 

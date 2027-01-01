@@ -1,0 +1,14 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+6226	core:ste-verbs.passive-voice	543..548	"is in"
+6227	core:ste-verbs.complex-tense	157..172	"has not trusted"
+6227	core:ste-verbs.passive-voice	824..831	"is path"
+6228	core:ste-verbs.passive-voice	17..26	"is closed"
+6229	core:ste-verbs.complex-tense	424..430	"has no"
+6229	core:ste-verbs.passive-voice	147..153	"are uv"
+6229	core:ste-verbs.passive-voice	517..521	"is a"
+6229	core:ste-verbs.passive-voice	1276..1286	"is removed"
+6231	core:ste-verbs.passive-voice	149..155	"are uv"
+6232	core:ste-verbs.passive-voice	323..333	"is removed"

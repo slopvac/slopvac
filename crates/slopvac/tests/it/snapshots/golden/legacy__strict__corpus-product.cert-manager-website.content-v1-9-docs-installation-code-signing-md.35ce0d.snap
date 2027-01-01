@@ -321,11 +321,11 @@ expression: document
     {
       "budget": 0.4,
       "category": "ste-verbs",
-      "errors": 5,
-      "findings": 5,
-      "gating_per_100_words": 1.838,
+      "errors": 7,
+      "findings": 7,
+      "gating_per_100_words": 2.574,
       "over_budget": true,
-      "per_100_words": 1.838,
+      "per_100_words": 2.574,
       "score": 0.0,
       "suggestions": 0,
       "warnings": 0
@@ -355,7 +355,7 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 10,
+  "errors": 12,
   "findings": [
     {
       "ai_signal": "none",
@@ -498,6 +498,22 @@ expression: document
     },
     {
       "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 28,
+      "end_column": 43,
+      "end_line": 11,
+      "line": 11,
+      "matched_text": "hasn't tampered",
+      "message": "complex verb construction \"hasn't tampered\" -- stacked tenses are hard to parse and translate. Use the simple present, past or future",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "error",
+      "span": {
+        "end": 567,
+        "start": 552
+      }
+    },
+    {
+      "ai_signal": "none",
       "category": "ste-descriptive",
       "column": 1,
       "end_column": 57,
@@ -537,6 +553,22 @@ expression: document
       "span": {
         "end": 696,
         "start": 690
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 94,
+      "end_column": 101,
+      "end_line": 14,
+      "line": 14,
+      "matched_text": "is done",
+      "message": "passive voice \"is done\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 828,
+        "start": 821
       }
     },
     {
@@ -751,29 +783,29 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "10 error(s), limit 0",
-      "5.70 severity-weighted findings per 100 words, budget 1.5",
-      "score 2.9, minimum 85.0",
+      "12 error(s), limit 0",
+      "6.43 severity-weighted findings per 100 words, budget 1.5",
+      "score 0.0, minimum 85.0",
       "ste-descriptive at 1.47 severity-weighted findings per 100 words, budget 0.4",
       "ste-nouns at 0.37 severity-weighted findings per 100 words, budget 0.3",
       "ste-punctuation at 0.92 severity-weighted findings per 100 words, budget 0.5",
-      "ste-verbs at 1.84 severity-weighted findings per 100 words, budget 0.4"
+      "ste-verbs at 2.57 severity-weighted findings per 100 words, budget 0.4"
     ]
   },
   "paragraphs": 11,
   "path": "corpus-product.cert-manager-website.content-v1-9-docs-installation-code-signing-md.35ce0d.md",
-  "per_100_words": 8.456,
+  "per_100_words": 9.191,
   "profile": "strict",
   "prose": {
-    "errors": 10,
-    "findings": 21,
-    "per_100_words": 7.721,
+    "errors": 12,
+    "findings": 23,
+    "per_100_words": 8.456,
     "warnings": 11
   },
-  "score": 2.9,
+  "score": 0.0,
   "sentences": 17,
   "suggestions": 2,
-  "total_findings": 23,
+  "total_findings": 25,
   "unchecked": [],
   "warnings": 11,
   "words": 272

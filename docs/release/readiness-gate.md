@@ -221,7 +221,7 @@ The stable tree is the final candidate's tree with only the version changed, so 
 
 It looks for these matches, in any case:
 
-- An `X.Y.Z` prerelease version anywhere in the text. This covers the PEP 440 form (`3.0.0rc9`, `3.0.0c14`, `3.0.0.rc14`, `3.1.0b1`, `3.1.0alpha1`, `3.1.0.dev3`, and the same with `-` or `_`) and the SemVer form (`3.0.0-rc.14`, `3.1.0-beta.1`), also before a full stop or a comma.
+- An `X.Y.Z` prerelease version anywhere in the text. The check covers the PEP 440 form (`3.0.0rc9`, `3.0.0c14`, `3.0.0.rc14`, `3.1.0b1`, `3.1.0alpha1`, `3.1.0.dev3`, and the same with `-` or `_`) and the SemVer form (`3.0.0-rc.14`, `3.1.0-beta.1`), also before a full stop or a comma.
 - A Slopvac install pin whose version is a prerelease in that installer's grammar. The pip, pipx and uv specifiers (`slopvac==3.1rc1`, `slopvac[lsp]>=3.1b2`) use PEP 440. `cargo install slopvac --version 3.1.0-nightly.1` uses SemVer. A `slopvac@VERSION` pin counts under either grammar.
 - The words "release candidate".
 

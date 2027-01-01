@@ -154,13 +154,13 @@ expression: document
       "budget": null,
       "category": "prose-craft",
       "errors": 0,
-      "findings": 2,
+      "findings": 3,
       "gating_per_100_words": 0.0,
       "over_budget": false,
       "per_100_words": 0.0,
-      "score": 80.0,
+      "score": 70.0,
       "suggestions": 0,
-      "warnings": 2
+      "warnings": 3
     },
     {
       "budget": 0.8,
@@ -519,6 +519,22 @@ expression: document
     },
     {
       "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 41,
+      "end_column": 49,
+      "end_line": 9,
+      "line": 9,
+      "matched_text": "This can",
+      "message": "unclear antecedent: This can -- the reader must guess what it points at. Add the noun after it.",
+      "rule_id": "core:prose-craft.unclear-antecedent",
+      "severity": "warning",
+      "span": {
+        "end": 356,
+        "start": 348
+      }
+    },
+    {
+      "ai_signal": "none",
       "category": "prose-inflation",
       "column": 46,
       "end_column": 57,
@@ -547,15 +563,15 @@ expression: document
   "profile": "normal",
   "prose": {
     "errors": 8,
-    "findings": 11,
+    "findings": 12,
     "per_100_words": 0.0,
-    "warnings": 3
+    "warnings": 4
   },
   "score": 0.0,
   "sentences": 6,
   "suggestions": 0,
-  "total_findings": 11,
+  "total_findings": 12,
   "unchecked": [],
-  "warnings": 3,
+  "warnings": 4,
   "words": 38
 }

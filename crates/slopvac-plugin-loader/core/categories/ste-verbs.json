@@ -72,8 +72,76 @@
       "scope": "sentence",
       "match": {
         "kind": "pattern",
-        "pattern": "\\b(?:ha(?:ve|s|d)|having)\\s+(?:been\\s+)?\\w+(?:ed|en|ne|wn|un|de|lt|pt|ft)\\b|\\b(?:am|is|are|was|were|be|been|being)\\s+\\w+ing\\b|\\b(?:will|would|shall)\\s+have\\s+\\w+",
-        "ignore_case": true
+        "pattern": "\\b(?:(?<will>will|would|shall)|(?:will|would|shall)n['’]t)\\s+(?:(?:not|never|(?!\\w*(?:ply|fly)\\b|rely\\b)\\w+ly|also|always|still|then|now|already|often|just|even|ever|yet|again|sometimes|seldom|usually)\\s+){0,2}have\\s+(?:(?:not|never|(?!\\w*(?:ply|fly)\\b|rely\\b)\\w+ly|also|always|still|then|now|already|often|just|even|ever|yet|again|sometimes|seldom|usually)\\s+){0,2}(?!(?:often|open|even|seven|eleven|then|when|between|golden|green|keen|brown|wooden|sudden|kitchen|garden|token|oxygen|linen)\\b)(?<fvbn>[a-z]+)\\b|\\b(?:(?<have>have|has|had|having)|(?:have|has|had|having)n['’]t)\\s+(?:(?:not|never|(?!\\w*(?:ply|fly)\\b|rely\\b)\\w+ly|also|always|still|then|now|already|often|just|even|ever|yet|again|sometimes|seldom|usually)\\s+){0,2}(?!(?:often|open|even|seven|eleven|then|when|between|golden|green|keen|brown|wooden|sudden|kitchen|garden|token|oxygen|linen)\\b)(?<vbn>[a-z]+)\\b|\\b(?:(?<be>am|is|are|was|were|be|been|being)|(?:am|is|are|was|were|be|been|being)n['’]t)\\s+(?:(?:not|never|(?!\\w*(?:ply|fly)\\b|rely\\b)\\w+ly|also|always|still|then|now|already|often|just|even|ever|yet|again|sometimes|seldom|usually)\\s+){0,2}(?<vbg>[a-z]+ing)\\b",
+        "ignore_case": true,
+        "pos": [
+          {
+            "group": "fvbn",
+            "tags": [
+              "VBN"
+            ]
+          },
+          {
+            "group": "fvbn",
+            "token": "previous",
+            "skip": [
+              "RB",
+              "RBR",
+              "RBS"
+            ],
+            "tags": [
+              "VB"
+            ]
+          },
+          {
+            "group": "will",
+            "token": "next",
+            "skip": [
+              "RB",
+              "RBR",
+              "RBS"
+            ],
+            "tags": [
+              "VB"
+            ]
+          },
+          {
+            "group": "vbn",
+            "tags": [
+              "VBN"
+            ]
+          },
+          {
+            "group": "have",
+            "token": "next",
+            "skip": [
+              "RB",
+              "RBR",
+              "RBS"
+            ],
+            "tags": [
+              "VBN"
+            ]
+          },
+          {
+            "group": "vbg",
+            "tags": [
+              "VBG"
+            ]
+          },
+          {
+            "group": "be",
+            "token": "next",
+            "skip": [
+              "RB",
+              "RBR",
+              "RBS"
+            ],
+            "tags": [
+              "VBG"
+            ]
+          }
+        ]
       },
       "exceptions": [
         {
@@ -114,7 +182,7 @@
       "citation": {
         "source": "ASD-STE100",
         "ste_ref": "9:3.2",
-        "note": "Three alternates: perfect tenses via a \"have\" auxiliary plus a participle suffix, progressive tenses via a \"be\" auxiliary plus \"-ing\", and future perfect. Tested against all three bad examples above (each matches) and against the three good examples (none match). Also tested against the false-positive traps \"the release is running\" (matches, and correctly so, since it is progressive) and \"the config is required\" (does not match, because \"required\" is not in the suffix set — this is the deliberate limit that keeps the rule off passive-voice territory, which passive-voice owns). The changelog-entry exception exists because release notes conventionally use the present perfect for shipped changes. status-report covers completion and status statements that use the same tense legitimately."
+        "note": "Three alternates, each read by part-of-speech tags: a form of `have` before a word the tagger reads as `VBN` (a perfect tense), a form of `be` before a word in `-ing` that it reads as `VBG` (a progressive tense), and `will`, `would` or `shall` with `have` before a `VBN` (the future perfect). `not`, `n't` and up to two listed adverbs may stand between the helper and the verb (`has already read`, `was not running`). The tags replace a participle suffix list, which matched `has one`, `is missing` and `would have to` and missed irregular participles such as `read` and `run`. Words in `-en` that are no participle (`eleven`, `often`, `open`) stay excluded, because the tagger reads some of them as `VBN`. A match of `has been` ends at `been`. On the committed eval corpus the findings go from 2.09 to 2.29 per 1,000 words in 483 human documents and from 3.89 to 4.38 in 72 stated-LLM documents. Of the matches the suffix list found, 85 in those documents are no longer reported, and 2 of 26 sampled were complex tenses (`has undergone`, `are facing`). Of 38 sampled added matches, 36 were. The changelog-entry exception exists because release notes conventionally use the present perfect for shipped changes. status-report covers completion and status statements that use the same tense legitimately."
       }
     },
     {
@@ -242,8 +310,28 @@
       "scope": "sentence",
       "match": {
         "kind": "pattern",
-        "pattern": "\\b(?:am|is|are|was|were|be|been|being)\\s+(?:(?:\\w+ly|often|also|always|never|still|then|now|already)\\s+)?(?:(?:\\w{3,}(?:ed|en|wn)|set|put|cut|run|read|sent|built|rebuilt|made|remade|held|kept|left|lost|told|shut|split|spread|hit|let|found|bound|meant|dealt|felt)\\s+by\\b|(?!(?:unlimited|unbounded|unordered|unchanged|undefined|untracked|tired|dedicated|detailed|complicated|interested|involved|related|advanced|limited|fixed|mixed|varied|skilled|aged|red|used|decorrelated|deprecated|often|open|even|seven|eleven|then|when|between|golden|green|keen|brown|wooden|sudden|kitchen|garden|token|oxygen|linen)\\b)(\\w{3,}(?:ed|en|wn)|set|put|cut|run|read|sent|built|rebuilt|made|remade|held|kept|left|lost|told|shut|split|spread|hit|let|found|bound|meant|dealt|felt)\\b)",
-        "ignore_case": true
+        "pattern": "(?:\\b(?:am|is|are|was|were|be|been|being)\\s+(?:(?:\\w+ly|often|also|always|never|still|then|now|already)\\s+)?(?:(?:\\w{3,}(?:ed|en|wn)|set|put|cut|run|read|sent|built|rebuilt|made|remade|held|kept|left|lost|told|shut|split|spread|hit|let|found|bound|meant|dealt|felt)\\s+by\\b|(?!(?:unlimited|unbounded|unordered|unchanged|undefined|untracked|tired|dedicated|detailed|complicated|interested|involved|related|advanced|limited|fixed|mixed|varied|skilled|aged|red|used|decorrelated|deprecated|often|open|even|seven|eleven|then|when|between|golden|green|keen|brown|wooden|sudden|kitchen|garden|token|oxygen|linen)\\b)(\\w{3,}(?:ed|en|wn)|set|put|cut|run|read|sent|built|rebuilt|made|remade|held|kept|left|lost|told|shut|split|spread|hit|let|found|bound|meant|dealt|felt)\\b))|\\b(?:(?<be>am|is|are|was|were|be|been|being)|(?:am|is|are|was|were|be|been|being)n['’]t)\\s+(?:(?:not|never|(?!\\w*(?:ply|fly)\\b|rely\\b)\\w+ly|also|always|still|then|now|already|often|just|even|ever|yet|again|sometimes|seldom|usually)\\s+){0,2}(?!(?:unlimited|unbounded|unordered|unchanged|undefined|untracked|tired|dedicated|detailed|complicated|interested|involved|related|advanced|limited|fixed|mixed|varied|skilled|aged|red|used|decorrelated|deprecated|often|open|even|seven|eleven|then|when|between|golden|green|keen|brown|wooden|sudden|kitchen|garden|token|oxygen|linen|required|based|intended|supported|expected|am|is|are|was|were|be|been|being)\\b)(?<vbn>[a-z]+)\\b",
+        "ignore_case": true,
+        "pos": [
+          {
+            "group": "vbn",
+            "tags": [
+              "VBN"
+            ]
+          },
+          {
+            "group": "be",
+            "token": "next",
+            "skip": [
+              "RB",
+              "RBR",
+              "RBS"
+            ],
+            "tags": [
+              "VBN"
+            ]
+          }
+        ]
       },
       "exceptions": [
         {
@@ -293,7 +381,7 @@
       "citation": {
         "source": "ASD-STE100",
         "ste_ref": "9:3.6",
-        "note": "Issue 9 permits the passive in descriptive text only when the actor is genuinely unknown, which is the unknown-agent exception. Tested: the bad examples match and the good examples do not. The allowlist is the false-positive control and it matters: adjectival predicates share the surface shape of a passive (\"is deprecated\" is a state, not an action by a hidden actor), and without the allowlist this rule is the single noisiest in the set. Confidence is highest when the match ends in \"by\", so a runtime should raise severity on that branch and lower it otherwise. The 2026-09-12 audit added the `-en` non-participles (`often`, `open`, `even`, `seven`, ...) to the guard after \"is often useful\" was reported as a passive, and demoted the rule to advisory at normal: it was the largest single finding source on pre-2022 human prose (11.3 per 1,000 words against 4.9 in model prose), every sampled hit was a real passive, and the active-voice contract belongs to the strict profile that STE is for."
+        "note": "Issue 9 permits the passive in descriptive text only when the actor is genuinely unknown, which is the unknown-agent exception. Tested: the bad examples match and the good examples do not. The allowlist is the false-positive control and it matters: adjectival predicates share the surface shape of a passive (\"is deprecated\" is a state, not an action by a hidden actor), and without the allowlist this rule is the single noisiest in the set. Confidence is highest when the match ends in \"by\", so a runtime should raise severity on that branch and lower it otherwise. The 2026-09-12 audit added the `-en` non-participles (`often`, `open`, `even`, `seven`, ...) to the guard after \"is often useful\" was reported as a passive, and demoted the rule to advisory at normal: it was the largest single finding source on pre-2022 human prose (11.3 per 1,000 words against 4.9 in model prose), every sampled hit was a real passive, and the active-voice contract belongs to the strict profile that STE is for. A second branch reads part-of-speech tags: a form of `be`, then `not`, `n't` or up to two listed adverbs, then a word the tagger reads as `VBN`, outside the same guard and the participles of the allowlist. It finds the negated and irregular passives that the participle list misses (`is not checked`, `was not run`, `is done`, `is paid`). The list stays, because the tagger reads some passives as adjectives (`is emitted`, `is bound`). On the committed eval corpus the findings go from 8.53 to 9.21 per 1,000 words in 483 human documents and from 4.21 to 4.70 in 72 stated-LLM documents. Every match of the list is still reported, and 30 of 32 sampled added matches in those documents were passives."
       }
     }
   ]

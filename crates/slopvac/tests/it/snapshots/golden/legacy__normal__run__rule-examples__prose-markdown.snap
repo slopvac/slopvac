@@ -122,10 +122,10 @@ expression: "run_record(code, &summary)"
       {
         "category": "prose-craft",
         "errors": 0,
-        "findings": 69,
-        "per_100_words": 1.404,
-        "score": 93.4,
-        "suggestions": 35,
+        "findings": 77,
+        "per_100_words": 1.567,
+        "score": 93.1,
+        "suggestions": 43,
         "warnings": 34
       },
       {
@@ -248,10 +248,10 @@ expression: "run_record(code, &summary)"
       {
         "category": "ste-verbs",
         "errors": 0,
-        "findings": 65,
-        "per_100_words": 1.323,
+        "findings": 67,
+        "per_100_words": 1.363,
         "score": 97.5,
-        "suggestions": 65,
+        "suggestions": 67,
         "warnings": 0
       },
       {
@@ -275,17 +275,17 @@ expression: "run_record(code, &summary)"
     ],
     "documents": 26,
     "errors": 119,
-    "findings": 502,
+    "findings": 512,
     "passed": false,
-    "per_100_words": 10.216,
+    "per_100_words": 10.419,
     "prose": {
       "errors": 79,
-      "findings": 392,
-      "per_100_words": 7.977,
+      "findings": 402,
+      "per_100_words": 8.181,
       "warnings": 121
     },
-    "score": 53.8,
-    "suggestions": 216,
+    "score": 53.4,
+    "suggestions": 226,
     "warnings": 167,
     "words": 4914
   }

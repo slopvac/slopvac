@@ -81,7 +81,7 @@ Runs of `docs-deploy.yml` share one concurrency group with `queue: max`. They ru
 6. Build rustdoc with warnings denied and copy it to `dist/api`.
 7. Write `CNAME` and the `/slopvac/` copies and redirect pages (`scripts/docs/pages_artifact.py`).
 8. Check internal links with lychee at the root base, then build the site again at the `/slopvac/` subpath and check it there too.
-9. In a run of `docs-deploy.yml`, upload the root-base site as the Pages artifact. That includes a manual run on another ref. Only a run on `main` deploys the artifact, once the release tag exists, and a probe job then checks the live site.
+9. In a run of `docs-deploy.yml`, upload the root-base site as the Pages artifact. The upload includes a manual run on another ref. Only a run on `main` deploys the artifact, once the release tag exists, and a probe job then checks the live site.
 
 Guides link to other guides and docs with plain relative Markdown paths. The build refuses an angle-bracket destination such as `[text](<file.md>)` and names the guide. A root-relative link is kept as written, so it must include the site base, for example `/v3/cli/`.
 

@@ -273,8 +273,57 @@
       "scope": "sentence",
       "match": {
         "kind": "pattern",
-        "pattern": "(?:^|[.!?]\\s+|\\(\\s*)(?:This|These|That|Those)\\s+(?:can|could|will|would|may|might|is|are|was|were|causes?|means?|makes?|prevents?|breaks?|fails?|happens?|occurs?)\\b",
-        "ignore_case": true
+        "pattern": "(?:^|[.!?]\\s+|\\(\\s*)(?:(?:This|These|That|Those)\\s+(?:can|could|will|would|may|might|is|are|was|were|causes?|means?|makes?|prevents?|breaks?|fails?|happens?|occurs?)\\b|(?:(?<sg>This|That)|(?<pl>These|Those))\\s+(?:(?:not|never|(?!\\w*(?:ply|fly)\\b|rely\\b)\\w+ly|also|always|still|then|now|already|often|just|even|ever|yet|again|sometimes|seldom|usually)\\s+){0,2}(?<verb>[a-z]+)\\b)",
+        "ignore_case": true,
+        "pos": [
+          {
+            "group": "verb",
+            "tags": [
+              "MD",
+              "VBD",
+              "VBP",
+              "VBZ"
+            ]
+          },
+          {
+            "group": "sg",
+            "token": "next",
+            "skip": [
+              "RB",
+              "RBR",
+              "RBS"
+            ],
+            "tags": [
+              "MD",
+              "VBD",
+              "VBZ"
+            ]
+          },
+          {
+            "group": "pl",
+            "token": "next",
+            "skip": [
+              "RB",
+              "RBR",
+              "RBS"
+            ],
+            "tags": [
+              "MD",
+              "VBD",
+              "VBP"
+            ]
+          },
+          {
+            "group": "verb",
+            "token": "next",
+            "not_tags": [
+              "MD",
+              "VBD",
+              "VBP",
+              "VBZ"
+            ]
+          }
+        ]
       },
       "exceptions": [
         {
@@ -305,7 +354,7 @@
       "citation": {
         "source": "ASD-STE100",
         "ste_ref": "9:GR-4",
-        "note": "A bare demonstrative subject followed by a verb is a mechanizable proxy for \"the reader cannot tell what this refers to\", and it is the highest-value item among the eight recommendations for software prose, where it is endemic. Enforced at normal tier for that reason, unlike the other recommendations. Tested: both bad examples match, both good examples do not, and \"This document tells you how to deploy\" does not match, because \"document\" is a noun rather than a verb from the list. Case folding is required: the first draft ran case-sensitively and missed the lowercase demonstrative inside parentheses, which is where the construction appears most often. Also tested against \"Set this value in the config\" (no match) and \"Use the flag that is required\" (no match, because the demonstrative is not sentence- or parenthesis-initial)."
+        "note": "A bare demonstrative subject followed by a verb is a mechanizable proxy for \"the reader cannot tell what this refers to\", and it is the highest-value item among the eight recommendations for software prose, where it is endemic. Enforced at normal tier for that reason, unlike the other recommendations. Tested: both bad examples match, both good examples do not, and \"This document tells you how to deploy\" does not match, because \"document\" is a noun rather than a verb. Case folding is required: the first draft ran case-sensitively and missed the lowercase demonstrative inside parentheses, which is where the construction appears most often. Also tested against \"Set this value in the config\" (no match) and \"Use the flag that is required\" (no match, because the demonstrative is not sentence- or parenthesis-initial). A second branch reads part-of-speech tags: the demonstrative, up to two listed adverbs, then a word the tagger reads as a finite verb (`VBZ`, `VBP`, `VBD` or `MD`) that agrees with it (`This` and `That` take `VBZ`, `These` and `Those` take `VBP`), with no finite verb right after that word. It finds the bare demonstratives before verbs that the list does not name (`This increases`, `That keeps`). The agreement and the test of the next word keep out nouns that the tagger reads as verbs (`That run builds the tag`, `That step runs`). The tagger reads some plural verbs as base forms, so `These rarely change` is missed. On the committed eval corpus the findings go from 0.79 to 1.23 per 1,000 words in 483 human documents and from 0.89 to 1.34 in 72 stated-LLM documents. Every match of the list is still reported, and 31 of 31 sampled added matches in those documents were bare demonstratives."
       }
     },
     {

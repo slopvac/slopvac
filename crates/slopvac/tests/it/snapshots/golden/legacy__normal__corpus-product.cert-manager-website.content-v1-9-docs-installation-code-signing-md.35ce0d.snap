@@ -322,12 +322,12 @@ expression: document
       "budget": 1.0,
       "category": "ste-verbs",
       "errors": 0,
-      "findings": 5,
+      "findings": 7,
       "gating_per_100_words": -0.0,
       "over_budget": false,
-      "per_100_words": 1.838,
-      "score": 95.4,
-      "suggestions": 5,
+      "per_100_words": 2.574,
+      "score": 93.6,
+      "suggestions": 7,
       "warnings": 0
     },
     {
@@ -498,6 +498,22 @@ expression: document
     },
     {
       "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 28,
+      "end_column": 43,
+      "end_line": 11,
+      "line": 11,
+      "matched_text": "hasn't tampered",
+      "message": "complex verb construction \"hasn't tampered\" -- stacked tenses are hard to parse and translate. Use the simple present, past or future",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "suggestion",
+      "span": {
+        "end": 567,
+        "start": 552
+      }
+    },
+    {
+      "ai_signal": "none",
       "category": "ste-descriptive",
       "column": 1,
       "end_column": 57,
@@ -537,6 +553,22 @@ expression: document
       "span": {
         "end": 696,
         "start": 690
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 94,
+      "end_column": 101,
+      "end_line": 14,
+      "line": 14,
+      "matched_text": "is done",
+      "message": "passive voice \"is done\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 828,
+        "start": 821
       }
     },
     {
@@ -754,18 +786,18 @@ expression: document
   },
   "paragraphs": 11,
   "path": "corpus-product.cert-manager-website.content-v1-9-docs-installation-code-signing-md.35ce0d.md",
-  "per_100_words": 8.456,
+  "per_100_words": 9.191,
   "profile": "normal",
   "prose": {
     "errors": 0,
-    "findings": 21,
-    "per_100_words": 7.721,
+    "findings": 23,
+    "per_100_words": 8.456,
     "warnings": 7
   },
-  "score": 72.4,
+  "score": 72.1,
   "sentences": 17,
-  "suggestions": 16,
-  "total_findings": 23,
+  "suggestions": 18,
+  "total_findings": 25,
   "unchecked": [],
   "warnings": 7,
   "words": 272

@@ -32,7 +32,7 @@ Labels in the experiments below come from one annotator, and some samples are sm
 
 Rewrite slopvac in Rust as a Cargo workspace. The Python 2.x code stays the reference implementation until the golden suite passes.
 
-- Evidence: the regex spike (`slopvac-8l4.2.15`) ran PCRE2 with JIT at 1.7 to 1.8 seconds on one thread and 0.2 seconds on 14 threads, against 7.7 to 9.1 seconds for Python. This measures matcher throughput for 143 patterns over 8,496 texts. It does not measure whole-run time.
+- Evidence: the regex spike (`slopvac-8l4.2.15`) ran PCRE2 with JIT at 1.7 to 1.8 seconds on one thread and 0.2 seconds on 14 threads, against 7.7 to 9.1 seconds for Python. The spike measures matcher throughput for 143 patterns over 8,496 texts. It does not measure whole-run time.
 - Rejected: keep Python and Vale. It keeps all three limits above.
 
 ### 2. Remove Vale entirely
@@ -121,11 +121,11 @@ Distribute data and code plugins as OCI artifacts on GHCR or any registry. Ship 
 
 cargo-dist builds archives and installers and feeds a Homebrew tap (`slopvac/homebrew-tap`). maturin builds binary wheels, so `uvx slopvac` stays the default install. Each release also carries GitHub attestations, an SBOM, and an auditable binary. Release targets: macOS (arm64, x86_64) and Linux (arm64 and x86_64 glibc, x86_64 musl). Amended 2026-11-16: decision 26 supersedes the earlier Windows target and PowerShell installer.
 
-- Amended 2026-12-31: 3.0.0 ships no shell installer. This supersedes the shell installer in this decision and in decision 26. The channels are uv, pip, Homebrew, mise and the signed release archives, which `cargo binstall` reads.
+- Amended 2026-12-31: 3.0.0 ships no shell installer. The amendment supersedes the shell installer in this decision and in decision 26. The channels are uv, pip, Homebrew, mise and the signed release archives, which `cargo binstall` reads.
 
 ### 13. Dependabot only
 
-Remove Renovate and use Dependabot for cargo and workflow updates. Patch and security updates merge automatically through `dependabot/fetch-metadata`. This landed for 2.x in [#260](https://github.com/slopvac/slopvac/pull/260), together with a weekly check of the mise and Vale pins. The Vale pin check ends when Vale is removed.
+Remove Renovate and use Dependabot for cargo and workflow updates. Patch and security updates merge automatically through `dependabot/fetch-metadata`. The change landed for 2.x in [#260](https://github.com/slopvac/slopvac/pull/260), together with a weekly check of the mise and Vale pins. The Vale pin check ends when Vale is removed.
 
 Superseded 2026-11-18 by decision 28: the repository moves to Renovate.
 
@@ -188,7 +188,7 @@ Rust types generate versioned JSON Schemas, published per API major version.
   - per document, `genre` and config sources;
   - per finding, `pack`, `contexts`, and `end_line`.
 
-Evidence: none from a spike. This follows the 2.x Pydantic schema and the trial feedback. Detail: plan section "Data and API schema".
+Evidence: none from a spike. The decision follows the 2.x Pydantic schema and the trial feedback. Detail: plan section "Data and API schema".
 
 ### 20. Config precedence, nearest config, and front matter
 

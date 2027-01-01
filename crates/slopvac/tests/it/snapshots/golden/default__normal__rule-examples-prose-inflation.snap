@@ -154,13 +154,13 @@ expression: document
       "budget": null,
       "category": "prose-craft",
       "errors": 0,
-      "findings": 4,
-      "gating_per_100_words": 1.183,
+      "findings": 6,
+      "gating_per_100_words": 1.775,
       "over_budget": false,
-      "per_100_words": 2.367,
-      "score": 88.2,
+      "per_100_words": 3.55,
+      "score": 82.2,
       "suggestions": 0,
-      "warnings": 4
+      "warnings": 6
     },
     {
       "budget": 0.8,
@@ -577,6 +577,22 @@ expression: document
     },
     {
       "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 1,
+      "end_column": 9,
+      "end_line": 21,
+      "line": 21,
+      "matched_text": "This can",
+      "message": "unclear antecedent: This can -- the reader must guess what it points at. Add the noun after it.",
+      "rule_id": "core:prose-craft.unclear-antecedent",
+      "severity": "warning",
+      "span": {
+        "end": 443,
+        "start": 435
+      }
+    },
+    {
+      "ai_signal": "none",
       "category": "prose-inflation",
       "column": 6,
       "end_column": 17,
@@ -589,6 +605,22 @@ expression: document
       "span": {
         "end": 451,
         "start": 440
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 1,
+      "end_column": 11,
+      "end_line": 23,
+      "line": 23,
+      "matched_text": "This drops",
+      "message": "unclear antecedent: This drops -- the reader must guess what it points at. Add the noun after it.",
+      "rule_id": "core:prose-craft.unclear-antecedent",
+      "severity": "warning",
+      "span": {
+        "end": 489,
+        "start": 479
       }
     },
     {
@@ -772,26 +804,26 @@ expression: document
     "passed": false,
     "reasons": [
       "17 error(s), limit 0",
-      "12.43 severity-weighted findings per 100 words, budget 3.0",
+      "13.02 severity-weighted findings per 100 words, budget 3.0",
       "score 0.0, minimum 70.0",
       "prose-discipline at 0.89 severity-weighted findings per 100 words, budget 0.8"
     ]
   },
   "paragraphs": 28,
   "path": "rule-examples-prose-inflation.md",
-  "per_100_words": 15.385,
+  "per_100_words": 16.568,
   "profile": "normal",
   "prose": {
     "errors": 17,
-    "findings": 25,
-    "per_100_words": 14.793,
-    "warnings": 8
+    "findings": 27,
+    "per_100_words": 15.976,
+    "warnings": 10
   },
   "score": 0.0,
   "sentences": 28,
   "suggestions": 1,
-  "total_findings": 26,
+  "total_findings": 28,
   "unchecked": [],
-  "warnings": 8,
+  "warnings": 10,
   "words": 169
 }

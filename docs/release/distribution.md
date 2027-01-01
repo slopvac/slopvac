@@ -250,7 +250,7 @@ To test the token and the check without a release, a maintainer dispatches `rele
 The repository's own jobs keep the earlier rules:
 
 - `release-verified.yml`, `release-sign.yml` and `release-after.yml` read the tag from dist's plan through an environment variable, never as `${{ }}` inside a script.
-- dist calls them with `secrets: inherit`. That forwards repository and organisation secrets, and this repository keeps every secret in an environment: `release` for the signing key, `release-app` for the release App key. A called job reaches an environment secret only when it names the environment, and the environments deploy only from `main` and `v*` tags.
+- dist calls them with `secrets: inherit`. The setting forwards repository and organisation secrets, and this repository keeps every secret in an environment: `release` for the signing key, `release-app` for the release App key. A called job reaches an environment secret only when it names the environment, and the environments deploy only from `main` and `v*` tags.
 - The sign job installs and runs no dist and no downloaded file, and edits no built artifact.
 - The `tag` job mints the release App's token with Contents write and uses it for the one `POST` that creates the tag. It reads the run's jobs and the tag with the workflow token, which holds `contents: read` and `actions: read`.
 - The tap job mints a token for `slopvac/homebrew-tap` alone, with Contents and Pull requests write, through `publish-homebrew`.

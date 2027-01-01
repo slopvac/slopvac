@@ -321,12 +321,12 @@ expression: document
     {
       "budget": 0.4,
       "category": "ste-verbs",
-      "errors": 3,
-      "findings": 3,
-      "gating_per_100_words": 1.587,
+      "errors": 4,
+      "findings": 4,
+      "gating_per_100_words": 2.116,
       "over_budget": true,
-      "per_100_words": 1.587,
-      "score": 0.7,
+      "per_100_words": 2.116,
+      "score": 0.0,
       "suggestions": 0,
       "warnings": 0
     },
@@ -355,7 +355,7 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 19,
+  "errors": 20,
   "findings": [
     {
       "ai_signal": "none",
@@ -387,6 +387,22 @@ expression: document
       "span": {
         "end": 32,
         "start": 21
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 17,
+      "end_column": 39,
+      "end_line": 5,
+      "line": 5,
+      "matched_text": "is not yet implemented",
+      "message": "passive voice \"is not yet implemented\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 107,
+        "start": 85
       }
     },
     {
@@ -697,28 +713,28 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "19 error(s), limit 0",
-      "10.32 severity-weighted findings per 100 words, budget 1.5",
+      "20 error(s), limit 0",
+      "10.85 severity-weighted findings per 100 words, budget 1.5",
       "score 0.0, minimum 85.0",
       "docs-discipline at 7.94 severity-weighted findings per 100 words, budget 0.2",
       "prose-scope at 0.53 severity-weighted findings per 100 words, budget 0.3",
-      "ste-verbs at 1.59 severity-weighted findings per 100 words, budget 0.4"
+      "ste-verbs at 2.12 severity-weighted findings per 100 words, budget 0.4"
     ]
   },
   "paragraphs": 28,
   "path": "rule-examples-docs-discipline.md",
-  "per_100_words": 11.111,
+  "per_100_words": 11.64,
   "profile": "strict",
   "prose": {
-    "errors": 19,
-    "findings": 21,
-    "per_100_words": 11.111,
+    "errors": 20,
+    "findings": 22,
+    "per_100_words": 11.64,
     "warnings": 1
   },
   "score": 0.0,
   "sentences": 28,
   "suggestions": 1,
-  "total_findings": 21,
+  "total_findings": 22,
   "unchecked": [],
   "warnings": 1,
   "words": 189

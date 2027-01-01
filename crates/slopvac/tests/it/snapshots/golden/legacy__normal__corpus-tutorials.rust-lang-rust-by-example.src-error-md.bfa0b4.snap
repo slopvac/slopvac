@@ -440,6 +440,22 @@ expression: document
     {
       "ai_signal": "none",
       "category": "ste-verbs",
+      "column": 1,
+      "end_column": 13,
+      "end_line": 14,
+      "line": 14,
+      "matched_text": "haven't been",
+      "message": "complex verb construction \"haven't been\" -- stacked tenses are hard to parse and translate. Use the simple present, past or future",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "suggestion",
+      "span": {
+        "end": 669,
+        "start": 657
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
       "column": 9,
       "end_column": 25,
       "end_line": 14,
@@ -451,22 +467,6 @@ expression: document
       "span": {
         "end": 681,
         "start": 665
-      }
-    },
-    {
-      "ai_signal": "none",
-      "category": "ste-verbs",
-      "column": 1,
-      "end_column": 9,
-      "end_line": 19,
-      "line": 19,
-      "matched_text": "have one",
-      "message": "complex verb construction \"have one\" -- stacked tenses are hard to parse and translate. Use the simple present, past or future",
-      "rule_id": "core:ste-verbs.complex-tense",
-      "severity": "suggestion",
-      "span": {
-        "end": 984,
-        "start": 976
       }
     },
     {
