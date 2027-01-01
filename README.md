@@ -44,13 +44,13 @@ Release archives carry minisign signatures and GitHub attestations, so you can c
 download came from the slopvac release pipeline before you run it. Download the archive and its
 `.minisig` file from the release, and save
 [the release public key](https://github.com/slopvac/slopvac/blob/main/keys/slopvac-release.pub) as
-`slopvac-release.pub`. Then run both checks, with the archive name of your platform in place of
+`slopvac-release.pub`. Then run both checks, with the file name for your platform in place of
 `slopvac-x86_64-unknown-linux-gnu.tar.gz`:
 
 - `minisign -Vm slopvac-x86_64-unknown-linux-gnu.tar.gz -p slopvac-release.pub`
 - `gh attestation verify slopvac-x86_64-unknown-linux-gnu.tar.gz -R slopvac/slopvac`
 
-minisign reads the `.minisig` file next to the archive and exits non-zero for a changed file or a
+minisign reads the `.minisig` file next to the download and exits non-zero for a changed file or a
 signature from another key. [Signatures](https://github.com/slopvac/slopvac/blob/main/docs/release/distribution.md#signatures)
 describes the key and the trusted comment.
 

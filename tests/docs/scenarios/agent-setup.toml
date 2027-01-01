@@ -9,7 +9,7 @@ name = "Check before installing"
 argv = ["setup", "claude", "--root", ".", "--check"]
 exit = 1
 files_after = []
-note = "Exit 1 means the managed files are not current. The check writes nothing."
+note = "Exit 1 means the managed files are not current. The check leaves the files unchanged."
 
 [[steps]]
 name = "Install"
