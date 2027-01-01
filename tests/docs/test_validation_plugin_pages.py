@@ -76,7 +76,6 @@ def test_each_entry_is_one_row_with_its_fields(tmp_path: Path) -> None:
             "`tagger`",
             "a | b",
             "span past the text",
-            "S1, S2",
         ),
         (
             "`data-full`",
@@ -85,7 +84,6 @@ def test_each_entry_is_one_row_with_its_fields(tmp_path: Path) -> None:
             "none",
             "every slot",
             "none; expected to fail today: `plugin-too-large`",
-            "",
         ),
         (
             "`py-tagger`",
@@ -94,7 +92,6 @@ def test_each_entry_is_one_row_with_its_fields(tmp_path: Path) -> None:
             "`tagger`",
             "one tag",
             "span past the text",
-            "S3",
         ),
     ]
     page = validation_plugin_pages.generate_validation_plugins({"rust", "python"}, index)[

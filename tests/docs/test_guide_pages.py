@@ -224,8 +224,9 @@ def test_the_sidebar_is_the_navigation_tree_in_its_order(tmp_path: Path) -> None
     assert {"v3/guides/index.md", "v3/guides/a.md", "v3/guides/b.md"} <= routes
     sidebar = json.loads((tmp_path / "site/generated/sidebar.json").read_text())
     assert [g["label"] for g in sidebar] == ["Get started", "Guides", "Contributing"]
-    assert [(g["label"], [(i["label"], i["slug"]) for i in g["items"]]) for g in sidebar[:2]] == [
-        ("Get started", [("Bee", "v3/guides/b"), ("A", "v3/guides/a")]),
+    migrate = f"{build_site.REPO_URL}/blob/{build_site.RELEASE_TAG}/docs/migrate-2-to-3.md"
+    assert [(g["label"], [(i["label"], i.get("slug") or i["link"]) for i in g["items"]]) for g in sidebar[:2]] == [
+        ("Get started", [("Bee", "v3/guides/b"), ("A", "v3/guides/a"), ("Migrate from 2.x", migrate)]),
         ("Guides", [("All guides", "v3/guides"), ("C", "v3/guides/c")]),
     ]
     assert not (tmp_path / "site/public/nav.json").exists()

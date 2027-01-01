@@ -1027,7 +1027,7 @@ Keep prerelease pins out of user docs
 - **Scope.** prose
 - **Contexts.** skip `structural-change-note`
 - **What.** Flags a prerelease version pin, the pip flag that allows prereleases, or the name of a prerelease stage in doc prose. It does not read inline code or code blocks, so a pin inside backticks goes unflagged.
-- **Why.** User docs describe the released product. A pin such as `<version>-rc.<n>` or a note about a release candidate goes stale on release day, and the reader then installs a version other than the released one.
+- **Why.** User docs describe the released product. A pin to a prerelease, or a note about a prerelease stage, goes stale on release day, and the reader then installs a version other than the released one.
 - **Fix.** Describe the released product, and name no prerelease. A changelog or release note carries that history.
 - **Suppressible with.** `quotation`, `versioned-change-note`. Any other reason is reported, not honoured.
 - **Examples.** <https://slopvac.dev/v3/rules/docs-discipline/prerelease-reference/>

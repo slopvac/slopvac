@@ -44,6 +44,7 @@ def _build_site(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "plugin-manifest",
         "config",
         "common",
+        "version",
     ):
         shutil.copy(REAL_SCHEMAS / f"{name}.schema.json", schemas)
     packs = tmp_path / "packs" / "demo"

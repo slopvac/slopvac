@@ -649,7 +649,7 @@
       },
       "properties": {
         "allow": {
-          "description": "Words this project spells or uses its own way. The spelling check and identifier checks skip them.",
+          "description": "Words this project spells or uses its own way. The term-casing rules, sentence-case capitalization checks and the title-case heading rule skip them.",
           "items": {
             "minLength": 1,
             "type": "string"
@@ -736,7 +736,7 @@
         "**/CHANGELOG.md",
         "**/.git/**"
       ],
-      "description": "Files never linted. A list replaces the built-in list that the default shows.",
+      "description": "Files never linted, in gitignore syntax. A list extends the built-in list that the default shows. A `!` pattern, such as `!vendor/`, lints again what the built-in list covers.",
       "items": {
         "$ref": "#/$defs/Glob"
       },

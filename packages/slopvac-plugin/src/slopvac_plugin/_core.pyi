@@ -27,7 +27,8 @@ class Builder:
         """
         Serve on the process's standard streams and exit the process with the protocol's
         status. It never returns: it raises `OSError` when standard output cannot be taken,
-        and `RuntimeError` when the plugin already served or failed to register a hook.
+        and `RuntimeError` when this builder is already consumed, because it served or a hook
+        failed to register.
         """
     def serve(self, /, stdin: BinaryIO, stdout: BinaryIO) -> int:
         """

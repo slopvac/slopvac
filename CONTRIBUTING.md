@@ -10,7 +10,7 @@ mise install
 
 `mise.toml` pins the Rust toolchain, cargo-nextest, `task`, the supply-chain tools, and a 3.x `slopvac` CLI for `slopvac prime` and ad hoc runs. `rust-toolchain.toml` pins the same Rust version, so a global mise `rust` setting does not override it. Run `task --list` to see the tasks.
 
-Python remains for two parts. They are the eval harness under `evals/` and the repository scripts and their tests under `tests/`, and the plugin SDK in `packages/slopvac-plugin`. The 2.x package is gone from the tree, and [SECURITY.md](SECURITY.md#supported-versions) says which versions get fixes. Install the Python environment, including the plugin SDK and its native module, with `uv sync --locked --extra dev --all-packages` and run the Python tests from the repository root:
+Python remains in the development tree for two parts. They are the eval harness under `evals/` and the repository scripts and their tests under `tests/`, and the plugin SDK in `packages/slopvac-plugin`. The shipped binary also embeds one Python program: the reStructuredText driver `crates/slopvac-engine/src/rst/driver.py`, which it runs in a trusted Python interpreter with docutils 0.21 or later to read `.rst` files. The 2.x package is gone from the tree, and [SECURITY.md](SECURITY.md#supported-versions) says which versions get fixes. Install the Python environment, including the plugin SDK and its native module, with `uv sync --locked --extra dev --all-packages` and run the Python tests from the repository root:
 
 ```sh
 mise exec -- uv run pytest tests packages/slopvac-plugin/tests
@@ -58,7 +58,7 @@ Run Slopvac's repository prose gate on the files you changed:
 cargo run -p slopvac --target-dir target/prose -- lint <files>
 ```
 
-This builds the 3.x binary from your checkout and applies the root `slopvac.toml`, which lists the first-party `terms` plugin. A state directory that has not trusted the plugin makes lint exit 2 with `plugin-untrusted`. Trust it once on your machine with `cargo run -p slopvac --target-dir target/prose -- plugins trust terms`, which builds into the same separate target directory as the gate. The plugin lock is `.slopvac/plugins.lock`. CI names the trust hash in `SLOPVAC_TRUST` instead, read from `.slopvac/ci-trust.txt`. Do not export that value locally: record trust in your own state directory. After a change under `plugins/terms`, run `python3 scripts/generated.py --write --only terms-trust`. It locks the plugin again and rewrites both files, and `scripts/generated.py` fails on stale ones. Release-please also edits that tree, so the `trust-pin` jobs of `release-please.yml` do the same on its release pull requests:
+This builds the 3.x binary from your checkout and applies the root `slopvac.toml`, which lists the first-party `terms` plugin. A state directory that has not trusted the plugin makes lint exit 2 with `plugin-untrusted`. Trust it once on your machine with `cargo run -p slopvac --target-dir target/prose -- plugins trust terms`, which builds into the same separate target directory as the gate. The plugin lock is `.slopvac/plugins.lock`. CI names the trust hash in `SLOPVAC_TRUST` instead, read from `.slopvac/ci-trust.txt`. Do not export that value locally: record trust in your own state directory. After a change under `plugins/terms`, run `python3 scripts/generated.py --write --only terms-trust`. It locks the plugin again and writes the lock and the pin, and `scripts/generated.py` fails on stale ones. The pin is path-based: it hashes the source path `plugins/terms`, not the files under it, so a content change leaves it as it is. The lock changes only when an entry value such as the version changes. Commit only the files that the command changed. Release-please also edits that tree, so the `trust-pin` jobs of `release-please.yml` do the same on its release pull requests:
 
 - After each run of the workflow, they regenerate both files on every open release pull request that edits `plugins/terms`. They commit to its branch only the files that differ from the head or are missing from it.
 - A head that an earlier run on `main` already verified is skipped, so an unchanged release pull request is not rebuilt on every push.
@@ -92,9 +92,7 @@ The ruleset tests check that each lexical rule has an example, that each `bad` e
 
 ## Releases
 
-Merge the release PR. Then run `task -x release -- X.Y.Z` to start publishing from the matching `vX.Y.Z` tag. For 3.0.0 and later, the recipe starts `publish-pypi.yml`, which publishes the binary wheels after a test of the same tree has passed. The workflow waits for approval in the `pypi` environment before it publishes to PyPI.
-
-Before the stable release, the same tree goes through [the pre-release check](docs/release/candidates.md). `task release` refuses a version below 3.0.0.
+Merge the release PR. Then run `task -x release -- X.Y.Z` to start publishing from the matching `vX.Y.Z` tag, which must exist on `origin`. The recipe starts `publish-pypi.yml`, which publishes the binary wheels after a test of the same tree has passed. The workflow waits for approval in the `pypi` environment before it publishes to PyPI. `task release` refuses a version below 3.0.0.
 
 ## Contributor license agreement
 
@@ -149,7 +147,7 @@ Choose an issue form at [New issue](https://github.com/slopvac/slopvac/issues/ne
 
 The forms cover these categories:
 
-- Bug: covers crashes, tracebacks, wrong exit codes, wrong or unstable output, or config, setup, init, Vale, cache, or prime defects.
+- Bug: covers crashes, tracebacks, wrong exit codes, wrong or unstable output, or config, setup, init, cache, or prime defects.
 - False positive: covers text that a rule flags as slop incorrectly.
 - Missed slop: covers slop that no finding reports but an existing rule should catch. Use this form if unsure.
 - Mis-tagged: covers a finding on slop with the wrong rule, severity, or span/location.

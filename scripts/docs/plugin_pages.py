@@ -905,6 +905,16 @@ def _pack_page(
     return "\n".join(lines) + "\n"
 
 
+def _add_engine_categories(
+    contents: PackContents, categories: Sequence[dict], *, is_core: bool
+) -> None:
+    """Add to the core ``contents`` the listed categories that no category file holds."""
+    if not is_core:
+        return
+    in_files = {c.get("id") for c in contents.categories}
+    contents.categories += [c for c in categories if c["id"] not in in_files]
+
+
 def generate_packs(
     schemas: SchemaSet,
     packs_dir: Path | Sequence[Path],
@@ -915,6 +925,7 @@ def generate_packs(
     inventory: Callable[[dict[str, Path]], Inventory],
     indexed_dir: Path | None = None,
     source_url: str | None = None,
+    core_categories: Sequence[dict] = (),
 ) -> Pages:
     """One page per pack, listing the rules, styles, genres, taggers and terms it provides.
 
@@ -927,6 +938,9 @@ def generate_packs(
     an install line. ``inventory`` maps the id and directory of each pack to the files the loader finds for
     it (``pack_inventory.collect``). ``core_version`` is the binary's version, which the loader writes over the
     ``version`` of the core manifest (pack.rs:445-447, contract plugins.md section 9).
+    ``core_categories`` are the categories of the core plugin as the binary lists them, in the
+    shape of a category file. The engine builds some, such as ``terms`` and ``diagram``, with no
+    file in the core pack, and the core page lists those too.
     """
     if core and not core_version:
         raise SystemExit("the core pack needs the binary's version")
@@ -971,6 +985,7 @@ def generate_packs(
         is_core = core is not None and path == core_manifest
         files = PackFiles(path.parent, core[1] if is_core and core else None)
         contents = load_contents(data, files, inventoried["core" if is_core else pack_id])
+        _add_engine_categories(contents, core_categories, is_core=is_core)
         # A folder per plugin keeps the page clear of bundled/index.md, whatever the
         # id, and the public route stays /plugins/bundled/<id>/.
         pages[f"plugins/bundled/{pack_id}/index.md"] = _pack_page(

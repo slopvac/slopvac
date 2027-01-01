@@ -38,36 +38,54 @@ Pick a channel from the table. uv is the default.
 | mise | `mise use pipx:slopvac` |
 | Release archive | Downloads on the slopvac [GitHub releases](https://github.com/slopvac/slopvac/releases) page. `cargo binstall` reads these archives too |
 
-Release archives carry minisign signatures and GitHub attestations, so you can check that a
-download came from the slopvac release pipeline before you run it. See
-[verify a download](https://github.com/slopvac/slopvac/blob/main/docs/release/distribution.md#signatures)
-for the command, and [the release public key](https://github.com/slopvac/slopvac/blob/main/keys/slopvac-release.pub).
+slopvac ships no shell installer script. The Homebrew formula is its one installer.
 
-Release builds cover macOS (arm64) and Linux (arm64 and x86_64). Windows is supported through
-WSL: inside a WSL distribution, install the Linux build through one of these channels.
+Release archives carry minisign signatures and GitHub attestations, so you can check that a
+download came from the slopvac release pipeline before you run it. Download the archive and its
+`.minisig` file from the release, and save
+[the release public key](https://github.com/slopvac/slopvac/blob/main/keys/slopvac-release.pub) as
+`slopvac-release.pub`. Then run both checks, with the archive name of your platform in place of
+`slopvac-x86_64-unknown-linux-gnu.tar.gz`:
+
+- `minisign -Vm slopvac-x86_64-unknown-linux-gnu.tar.gz -p slopvac-release.pub`
+- `gh attestation verify slopvac-x86_64-unknown-linux-gnu.tar.gz -R slopvac/slopvac`
+
+minisign reads the `.minisig` file next to the archive and exits non-zero for a changed file or a
+signature from another key. [Signatures](https://github.com/slopvac/slopvac/blob/main/docs/release/distribution.md#signatures)
+describes the key and the trusted comment.
+
+Release builds cover macOS (arm64) and Linux (arm64 and x86_64). Windows needs WSL, because no
+native Windows build ships: inside a WSL distribution, install the Linux build through one of these
+channels.
 
 - uv, pip, mise, Homebrew on Linux and the Linux release archives work as on any Linux machine.
 - `uvx slopvac` works without an install.
 
-Native Windows, outside WSL, is a 3.x feature and is not supported yet.
-
-To update later, run `slopvac self update`. It prints the upgrade command of the channel that
-installed slopvac, such as uv, pip, Homebrew or mise, leaves the binary as it is and exits with
-status 2. Run that command to upgrade. For a release archive, or an install it cannot place, it
-points you to the releases page.
+To update later, run `slopvac self update`. For an install from a channel in the table, it prints
+the upgrade command of that channel, such as uv, pip, Homebrew or mise. It leaves the binary as it
+is and exits with status 2. Run that command to upgrade. For a release archive, or an install it
+cannot place, it points you to the releases page. The one exception is a binary that a cargo-dist
+install receipt lists, which no channel in the table writes. For that binary, `self update`
+downloads the newest stable archive, verifies its signature and replaces the binary.
 
 ## Quick start
 
 Run the commands below with `slopvac` on your `PATH`, from `uv tool install slopvac`. For
-a one-off run, replace `slopvac` with `uvx slopvac`.
+a one-off run, replace `slopvac` with `uvx slopvac`. Run them in your project, and replace
+`README.md` and `src/app.py` with a Markdown file and a source file of that project.
 
 ```sh
 slopvac init
 slopvac lint README.md
-slopvac lint src/lib.rs --mode code-comments
+slopvac lint src/app.py --mode code-comments
 ```
 
 The last command lints the comments of a source file.
+
+slopvac also reads the prose inside Word, PowerPoint and Excel files, OpenDocument files, and PNG
+diagram exports that embed their draw.io, Excalidraw or PlantUML source. Name the file as you would
+a Markdown file, for example `slopvac lint report.docx`. These inputs are read-only, and `--fix`
+leaves them as they are. [Lint binary inputs](docs/guides/binary-inputs.md) lists the formats and limits.
 
 `init` creates `slopvac.toml` when absent and keeps an existing file unless you pass `--force`. It also writes the steering block and skill for the `agents` harness; pass `--skip-agents` to write the config only. A
 passing run exits 0. Findings above a threshold exit 1. An incomplete check exits 2. Treat exit 2 as
@@ -78,8 +96,10 @@ slopvac lint README.md --format json --out slopvac-report.json
 slopvac lint README.md --fix
 ```
 
-`--fix` applies safe substitutions only and reports the other findings. Review the diff before you
-keep the edits.
+`--fix` applies the safe substitutions of the built-in rules, plus the edits that a trusted fixer
+plugin returns for the rules that `[[hooks.fixers]]` routes to it. It reports the other findings.
+Run `slopvac lint README.md --fix --dry-run` to see the edits before any file changes, and review
+the diff before you keep them.
 
 `lint --format` takes `text`, `pretty`, `full`, `json`, `github`, `sarif`, `rdjsonl`,
 `codeclimate`, `junit`, `checkstyle`, `markdown`, or `html`. A reporter plugin adds
@@ -116,13 +136,23 @@ Pass any id from the `slopvac rules` list to `explain`.
 ## Configure a project
 
 Settings live in `slopvac.toml`, which starts with `schema_version = 3`. The nearest config to each
-file applies its settings to that file, its `plugins`, `[hooks]` and `[formats]` included. A config
-that lists plugins takes them from the lockfile under its own directory, so run
-`slopvac plugins sync` there, or lint exits 2 with `plugin-not-locked`. One exception: a nested
-config that extends the `slopvac.toml` of a directory above it and inherits the list without
-redeclaring it uses the lock of that directory. `--config` gives every file
-one config. A run with a plugin reporter needs a single config: with several, it exits 2 with
-`reporter-config-ambiguous`. The file can set:
+file applies its settings to that file, its `plugins`, `[hooks]` and `[formats]` included. `--config`
+gives every file one config. A run with a plugin reporter needs a single config: with several, it
+exits 2 with `reporter-config-ambiguous`.
+
+A config that lists plugins takes them from the lockfile under its own directory. One exception: a
+nested config that extends the `slopvac.toml` of a directory above it and inherits the list without
+redeclaring it uses the lock of that directory. Add a plugin with `slopvac plugins add <id>` in the
+config's directory: it writes the `[[plugins]]` entry and the lock entry together.
+`slopvac plugins sync` installs what the lock pins and adds no entry. So a config entry with no lock
+entry makes lint exit 2 with `plugin-not-locked`. For an entry you wrote by hand, restore the
+reviewed `slopvac.toml` and `.slopvac/plugins.lock` pair, or remove the entry and run `plugins add`.
+
+Only the run's root config grants environment variables through `plugins[].env`. The root config is
+the `--config` file, or else the config nearest the working directory. A nested config's `env` lists
+are ignored with the notice `plugin-env-nested-ignored`, so put grants in the root config.
+
+The file can set:
 
 - `styles` and `extends`, which choose the rule presets and base configs
 - `plugins`, which adds data plugins and code plugins
@@ -245,11 +275,21 @@ slopvac prime write    # before drafting prose
 slopvac prime review   # at hand-off
 ```
 
-`prime write` prints the genre table and the documentation contract. `prime review` prints the review
+`prime write` prints the documentation contract and the writing rules. `prime configure --level full`
+prints the genre table. `prime review` prints the review
 workflow. The agent lints first, answers the judgment checklist for the genre, and checks factual
-claims against the source. The agent's own model runs the review. slopvac prints the workflow and
+claims against the source. The agent's own model runs that review. `prime` prints the workflow and
 does not call a model. Set `[guidance] level` in `slopvac.toml` to change the detail of each topic. A
 `.slopvac/PRIME.md` file adds project notes after a topic, labeled as data.
+
+`slopvac review` is a separate command. It sends a revision and its original to a second model, the
+reviewer, through the provider plugin that `[review] provider` names. `--type` picks the review
+type (`auto`, `mechanical`, `update` or `rewrite`), and `--reviewer-model` names a model that should
+differ from the author's. Preview the exact payload with `--dry-run`, which calls no provider:
+
+```sh
+slopvac review --original before.md after.md --dry-run
+```
 
 ## CI integration
 
@@ -275,9 +315,6 @@ The first entry is a prose hook: it checks staged Markdown, reStructuredText, pl
 files. The second checks the comments of staged source files. Drop it, or change `types_or` to your
 languages.
 
-The hook runs the `slopvac` on your `PATH`. `rev` neither installs nor pins the CLI, so install it
-first, for example with `uv tool install slopvac`. See [Git hooks](docs/hooks.md).
-
 ### GitHub Actions
 
 This snippet is a template. Replace `<release tag>` with what `gh release view -R slopvac/slopvac --json tagName -q .tagName`
@@ -291,7 +328,9 @@ prints, and `<commit SHA of the release tag>` with what `gh api repos/slopvac/sl
 ```
 
 The action refuses the `profile` input, which 3.0 removed. Choose styles and thresholds in `slopvac.toml`, and point
-the action at the file with the `config` input. By default it reports through reviewdog (`reporter: auto`). On a pull request from the same
+the action at the file with the `config` input. The lint exit code covers every finding in the
+linted files. reviewdog posts only the findings on lines that the pull request adds, so the job can
+fail on a finding that no review comment shows. The SARIF upload to code scanning lists every finding. By default it reports through reviewdog (`reporter: auto`). On a pull request from the same
 repository it posts a review, and retries with annotations when the review fails. A run whose actor
 is Dependabot or Renovate gets annotations only. Other pull requests get annotations, which need no write token. Outside pull requests it reports a check run,
 which needs `checks: write`. Separately, it attempts a SARIF upload to code scanning (`sarif: true`), which
@@ -382,17 +421,19 @@ record no trust, and an agent records none on your behalf. `plugins new`, `valid
 3.0 has no 2.x compatibility mode. It rejects a 2.x config with exit 2 and points to
 `slopvac migrate`. Removed flags, options, and hooks fail with an error.
 
-Work through the following steps. Run the `uvx` lines if slopvac is not installed.
+Work through the following steps. Run the `uvx` lines if slopvac is not installed. `slopvac@latest`
+makes uvx fetch the newest release instead of reusing a cached 2.x tool. Check that
+`uvx slopvac@latest --version` prints `slopvac 3.` and a version before you start.
 
 ```sh
 # 1. Read the guide
-uvx slopvac prime migrate
+uvx slopvac@latest prime migrate
 
 # 2. Preview. This writes nothing.
-uvx slopvac migrate
+uvx slopvac@latest migrate
 
 # 3. After you review the diff, apply it
-uvx slopvac migrate --write
+uvx slopvac@latest migrate --write
 ```
 
 `migrate --write` rewrites the config with comments kept. `migrate --restore` undoes the last write

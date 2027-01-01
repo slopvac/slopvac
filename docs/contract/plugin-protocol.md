@@ -500,7 +500,7 @@ The host raises these codes in its own diagnostics. They have no numeric code, b
 | `binary-input-changed` | A binary file grew between the preflight and the read (section 5.5.6). The 3.0 CLI reads the file before the preflight, so it never reports this code. |
 | `binary-format-ambiguous` | Two or more enabled hooks claim a format, and the config maps it to none of them (section 5.5.1). |
 | `input-unsupported` | The host's existing code for a named input that it does not lint. It also covers a file the user named whose format no enabled extractor reads, such as EPUB or PDF. The document goes in `unchecked`, `data.format` names the detected format (section 5.5.1), and the run exits 2. The binary extraction contract adds no code of its own for it. |
-| `extract-unsupported` | An `info` notice for content that an extractor skipped inside a document it read (section 5.5.4). A plugin lists the content in the result's `unsupported` field and sends no error number. The run exits 0. |
+| `extract-unsupported` | An `info` notice for content that an extractor skipped inside a document it read (section 5.5.4). A plugin lists the content in the result's `unsupported` field and sends no error number. The notice itself leaves the run complete; the exit code comes from the rest of the run. |
 | `extract-output-invalid` | The host validator rejects the output of a first-party (built-in) extractor (section 5.5). Output from a third-party plugin gets `plugin-output-invalid` instead. The cause is a slopvac bug, and the message points to the issue tracker. It is separate from `plugin-output-invalid`, which covers plugin output, and has the same severity and exit. |
 <!-- generated:host-codes end -->
 

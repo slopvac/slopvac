@@ -1468,6 +1468,19 @@ fn setup_check_exits_1_when_steering_is_missing() {
         .code(1);
 }
 
+/// `--diff` previews a plugin recipe's plan. A built-in harness refuses it, as it refuses
+/// `--apply`, so a reader who asked for a preview gets no steering file written.
+#[test]
+fn setup_diff_for_a_built_in_harness_is_refused_and_writes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    slopvac(dir.path())
+        .args(["setup", "agents", "--diff", "--no-skill"])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("error[setup-recipe-only]"));
+    assert!(!dir.path().join("AGENTS.md").exists());
+}
+
 #[test]
 fn setup_under_an_external_root_prints_no_absolute_path() {
     let work = tempfile::tempdir().unwrap();

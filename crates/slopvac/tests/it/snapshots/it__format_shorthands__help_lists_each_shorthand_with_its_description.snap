@@ -4,28 +4,28 @@ expression: "shown.join(\"\\n\")"
 ---
 lint:
 --json
-Alias for --format json.
+Alias for `--format json`.
 --github
-Alias for --format github.
+Alias for `--format github`.
 --sarif
-Alias for --format sarif.
+Alias for `--format sarif`.
 --rdjsonl
-Alias for --format rdjsonl.
+Alias for `--format rdjsonl`.
 --codeclimate
-Alias for --format codeclimate.
+Alias for `--format codeclimate`.
 --junit
-Alias for --format junit.
+Alias for `--format junit`.
 --checkstyle
-Alias for --format checkstyle.
+Alias for `--format checkstyle`.
 --markdown
-Alias for --format markdown.
+Alias for `--format markdown`.
 --html
-Alias for --format html.
+Alias for `--format html`.
 explain:
---json             Alias for --format json.
---md               Alias for --format md.
+--json             Alias for `--format json`.
+--md               Alias for `--format md`.
 rules:
---json                 Alias for --format json.
---md                   Alias for --format md.
+--json                 Alias for `--format json`.
+--md                   Alias for `--format md`.
 doctor:
---json             Alias for --format json.
+--json             Alias for `--format json`.

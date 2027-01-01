@@ -294,7 +294,7 @@ pub(crate) enum IoMessage {
     },
     /// Help for a format shorthand such as `--json`.
     #[code("cli-help-format-alias")]
-    #[text("Alias for --format {format}.")]
+    #[text("Alias for `--format {format}`.")]
     HelpFormatAlias {
         /// The `--format` value the shorthand stands for, one of a fixed list.
         format: String,
@@ -550,13 +550,17 @@ pub(crate) enum CliPhrase {
     #[code("cli-reference-required")]
     #[text("Required.")]
     ReferenceRequired,
+    /// Marks an option that takes one value per occurrence in the command reference.
+    #[code("cli-reference-repeatable")]
+    #[text("Repeatable.")]
+    ReferenceRepeatable,
     /// Command help for `cli-reference`.
     #[code("cli-help-cli-reference-about")]
     #[text("Print the Markdown CLI reference.")]
     HelpCliReferenceAbout,
     /// Help for `--color`.
     #[code("cli-help-color")]
-    #[text("Colour output. NO_COLOR is honoured.")]
+    #[text("Colour output. NO_COLOR turns colour off unless --color or --no-color is given.")]
     HelpColor,
     /// Command help for `completions`.
     #[code("cli-help-completions-about")]
@@ -615,13 +619,13 @@ pub(crate) enum CliPhrase {
     /// Help for `lint --diff-base`.
     #[code("cli-help-lint-diff-base")]
     #[text(
-        "Scope findings to lines added in REV...HEAD. Cannot be combined with --diff-working-tree or --stdin."
+        "Scope findings to lines added in REV...HEAD. A target with no changed line, or outside the git work tree, is left out without a notice. A changed target that cannot be read as git reported it (a symbolic link, a file that is no longer regular, or one over the size cap) is skipped and makes the run incomplete. A scope that git cannot resolve refuses the whole run with `diff-scope-failed`. Cannot be combined with --diff-working-tree or --stdin."
     )]
     HelpLintDiffBase,
     /// Help for `lint --diff-working-tree`.
     #[code("cli-help-lint-diff-working-tree")]
     #[text(
-        "Scope findings to staged, unstaged and untracked changes. Cannot be combined with --diff-base or --stdin."
+        "Scope findings to staged, unstaged and untracked changes. Targets are left out, skipped or refused as with --diff-base. Cannot be combined with --diff-base or --stdin."
     )]
     HelpLintDiffWorkingTree,
     /// Help for `lint --disable`.
@@ -632,28 +636,36 @@ pub(crate) enum CliPhrase {
     HelpLintDisable,
     /// Help for `lint --explain-config`.
     #[code("cli-help-lint-explain-config")]
-    #[text("Print each resolved setting with its source, then exit. Takes --format text or json.")]
+    #[text(
+        "Print each resolved setting with its source, then exit. It needs a path or --stdin, as in `slopvac lint --explain-config README.md`. Takes `--format text` or `--format json`."
+    )]
     HelpLintExplainConfig,
     /// Help for `lint --fix`.
     #[code("cli-help-lint-fix")]
-    #[text("Apply safe replacements.")]
+    #[text(
+        "Apply safe replacements: the fixes of the built-in rules and the edits of a trusted fixer plugin that `[[hooks.fixers]]` routes. A comment fix in source code is withheld, with the `fix-comment-unverified` notice, when slopvac cannot show that it leaves the code unchanged."
+    )]
     HelpLintFix,
     /// Help for `lint --dry-run`.
     #[code("cli-help-lint-dry-run")]
     #[text(
-        "With `--fix`, print the diff of each fix and leave the linted files unchanged. The update check can still write its per-user cache. It takes a text-shaped format and refuses `--out` and `--open`."
+        "With `--fix`, print the diff of each fix and leave the linted files unchanged. The update check can still write its per-user cache. It takes `--format` `text`, `pretty` or `full`, and refuses `--out` and `--open`."
     )]
     HelpLintDryRun,
     /// Help for `lint --format`.
     #[code("cli-help-lint-format")]
     #[text(
-        "Report format. Without --format or a shorthand such as --json, the output decides. --out and --open write `html`, a terminal gets `pretty`, and other output gets `text`. `full` is `pretty` with the source line quoted under a caret. `json`, `codeclimate` and `rdjsonl` spell C1 controls and bidirectional characters as `\\uXXXX` escapes (docs/contract/lint-report.md). `plugin:<PLUGIN>:<HOOK>` renders with a reporter hook that `[hooks] reporters` lists."
+        "Report format. Without --format or a shorthand such as `--json`, the output decides. --out and --open write `html`, a terminal gets `pretty`, and other output gets `text`. `full` is `pretty` with the source line quoted under a caret. `json`, `codeclimate` and `rdjsonl` spell C1 controls and bidirectional characters as `\\uXXXX` escapes (`docs/contract/lint-report.md`). `plugin:<PLUGIN>:<HOOK>` renders with a reporter hook that `[hooks] reporters` lists. On standard output a reporter's output is escaped for the terminal; `--out FILE` writes it unchanged."
     )]
     HelpLintFormat,
     /// Help for `lint --language`.
     #[code("cli-help-lint-language")]
     #[text("Name the parser for standard input.")]
     HelpLintLanguage,
+    /// Introduces the `lint --language` values of `code-comments` mode, after the prose ones.
+    #[code("cli-help-lint-language-comments")]
+    #[text("with --mode code-comments:")]
+    HelpLintLanguageComments,
     /// Help for `lint --locale`.
     #[code("cli-help-lint-locale")]
     #[text("Deprecated, no effect: slopvac 3.0 has no spelling rule.")]
@@ -674,11 +686,15 @@ pub(crate) enum CliPhrase {
     HelpLintMode,
     /// Help for `lint --open`.
     #[code("cli-help-lint-open")]
-    #[text("Open the HTML report in a browser.")]
+    #[text(
+        "Open the report with the platform opener, `open` on macOS or `xdg-open` on Linux. It needs the `html` format, which is then the default. Without --out the page goes to a temporary `slopvac-report-*.html` file that stays after the run. When `CI` is set, or the opener fails, it prints a warning and the exit code stays as it is."
+    )]
     HelpLintOpen,
     /// Help for `lint --out`.
     #[code("cli-help-lint-out")]
-    #[text("Write the report here instead of standard output.")]
+    #[text(
+        "Write the report to this file instead of standard output, which then gets one `report: <path>` line."
+    )]
     HelpLintOut,
     /// Help for `lint --stdin`.
     #[code("cli-help-lint-stdin")]
@@ -727,7 +743,7 @@ pub(crate) enum CliPhrase {
     /// Help for `--format` of `explain`, `rules` and `doctor`.
     #[code("cli-help-output-format")]
     #[text(
-        "Output format. JSON spells C1 controls and bidirectional characters as \\uXXXX escapes (docs/contract/lint-report.md)."
+        "Output format. JSON spells C1 controls and bidirectional characters as `\\uXXXX` escapes (`docs/contract/lint-report.md`)."
     )]
     HelpOutputFormat,
     /// Command help for `reference`.

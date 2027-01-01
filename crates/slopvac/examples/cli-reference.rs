@@ -92,6 +92,12 @@ fn index(root: &Command) -> String {
         "## Root options\n\nThese options apply to `slopvac` itself, not to a subcommand.\n\n",
     );
     options_table(&mut out, root, false);
+    out.push_str(
+        "`slopvac --version`, or `-V`, prints the version. `slopvac --version --json` prints it \
+         as JSON that follows [version.schema.json](../schemas/v3/version.schema.json). Every \
+         command takes `-h` for a short help and `--help` for the full one, and \
+         `slopvac help <COMMAND>` prints the help of a command.\n\n",
+    );
     out.push_str("## Exit codes\n\n| Code | Meaning |\n| --- | --- |\n");
     for (status, meaning) in EXIT_CODES {
         let _ = writeln!(out, "| `{status}` | {meaning} |");

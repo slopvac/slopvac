@@ -137,7 +137,7 @@ def sources(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
         )
     )
     (schemas / "b.schema.json").write_text(_schema("b.schema.json"))
-    for name in ("plugin-protocol", "plugin-manifest", "common", "plugin-protocol-codes"):
+    for name in ("plugin-protocol", "plugin-manifest", "common", "plugin-protocol-codes", "version"):
         shutil.copy(REAL_SCHEMAS / f"{name}.schema.json", schemas)
     (schemas / "config.schema.json").write_text(
         _schema("config.schema.json", **FIXTURE_CONFIG)
@@ -188,7 +188,7 @@ def test_build_writes_rule_page_with_required_fields(sources: dict[str, Path]) -
     assert _run(sources) == 0
     page = _read(sources, "rules/demo/no-foo.md")
     assert page.startswith("# Avoid foo\n")
-    assert "| Severity | error |" in page
+    assert "| Ships as | error |" in page
     assert "| Text type | any |" in page
     assert "Delete foo." in page
     assert "<https://example.test/foo>" in page
@@ -267,7 +267,7 @@ def test_the_category_page_lists_the_genres_it_suits(sources: dict[str, Path]) -
 
 def test_category_and_root_indexes_link_each_page(sources: dict[str, Path]) -> None:
     _run(sources)
-    assert "[Avoid foo](no-foo.md): `demo.no-foo`" in _read(
+    assert "[Avoid foo](no-foo.md): `core:demo.no-foo`" in _read(
         sources, "rules/demo/index.md"
     )
     assert "(demo/index.md): 1 rules" in _read(sources, "rules/index.md")
@@ -1152,9 +1152,9 @@ def test_config_reference_shows_type_default_requirement_and_description(
 ) -> None:
     _run(sources)
     page = _read(sources, "config/index.md")
-    assert "| `schema_version` (required) | `3` | none | Version. |" in page
+    assert "| `schema_version` (required) | `3` | not set | Version. |" in page
     assert "| `mode` | one of `a`, `b` | `a` | A \\| mode. |" in page
-    assert "| `packs[].id` (required) | string | none | Use &lt;id&gt;. |" in page
+    assert "| `packs[].id` (required) | string | not set | Use &lt;id&gt;. |" in page
     assert "(config/index.md)" in _read(sources, "index.md")
 
 
@@ -1178,7 +1178,7 @@ def test_map_keys_get_a_row_with_the_property_names_metadata(
     _run(sources)
     page = _read(sources, "config/index.md")
     assert (
-        "| `levels.<name>` | one of `on`, `off` | none "
+        "| `levels.<name>` | one of `on`, `off` | not set "
         "| A data name; the \\`x-\\` rule does not apply. "
         "Names match the pattern ^\\[a-z\\]+$ |"
     ) in page
@@ -1225,11 +1225,11 @@ def test_rule_pages_and_indexes_skip_the_rules_3_0_removed() -> None:
         category, rule = key.split(".", 1)
         path = build_site.rule_page_path(category, rule)
         assert path not in pages, key
-        # An index entry is the link to the page and the backticked local id. The rule's
+        # An index entry is the link to the page and the backticked rule id. The rule's
         # name can be an ordinary word of the category description, so match neither.
         index = pages.get(f"rules/{category}/index.md", "")
         assert f"]({rule}.md)" not in index, key
-        assert f"`{key}`" not in index, key
+        assert f"`core:{key}`" not in index, key
         exact_id = re.compile(rf"(?<![\w.-]){re.escape(key)}(?![\w-])")
         link = f"{category}/{rule}.md"
         assert not [p for p, t in pages.items() if exact_id.search(t) or link in t], key
@@ -1240,7 +1240,7 @@ def test_rule_pages_and_indexes_skip_the_rules_3_0_removed() -> None:
     # A rule next to the removed ones is still listed.
     assert "rules/ste-words/approved-word-substitution.md" in pages
     assert (
-        "](approved-word-substitution.md): `ste-words.approved-word-substitution`"
+        "](approved-word-substitution.md): `core:ste-words.approved-word-substitution`"
         in pages["rules/ste-words/index.md"]
     )
 
@@ -1591,8 +1591,9 @@ def test_overlapping_entries_list_a_file_once_and_the_first_entry_wins(
     assert page.index("Beta Service") < page.index("Alpha Service")
 
 
-def test_the_core_pack_shows_the_workspace_version_in_page_and_index() -> None:
-    version = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
+def test_the_core_pack_shows_the_release_version_in_page_and_index() -> None:
+    workspace = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
+    version = build_site.release_version(workspace)
     assert version != "0.0.0"
     pages = build_site.build(build_site.load_site())
     assert f"| Version | {version} |" in pages["plugins/bundled/core/index.md"]

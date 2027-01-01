@@ -74,13 +74,13 @@ HOUSE_RULES = ("core:ste-words.word-outside-controlled-vocabulary", "core:terms.
 
 # Link targets the copy may use that are not pages of the neutral tree.
 API_ROUTES = frozenset({"api/slopvac_plugin/", "api/python/", "llms.txt", "llms-full.txt"})
-EXTERNAL = frozenset({
-    "https://github.com/slopvac/slopvac",
-    "https://github.com/slopvac/slopvac/tree/main/packages/slopvac-plugin-ts",
-})
+EXTERNAL = frozenset({"https://github.com/slopvac/slopvac"})
 # Repository files the copy links at the release the site describes, as
 # ``https://github.com/slopvac/slopvac/blob/{{release}}/<path>``.
 RELEASE_FILES = ("docs/hooks.md", "docs/ci/megalinter-trunk.md")
+# Repository directories the copy links at that release, as
+# ``https://github.com/slopvac/slopvac/tree/{{release}}/<path>``.
+RELEASE_TREES = ("packages/slopvac-plugin-ts",)
 
 # The header links of the landing page: label and neutral link target.
 NAV = (
@@ -94,7 +94,7 @@ NAV = (
 DOCUMENTS = (
     ("Markdown and MDX", "", (".md", ".markdown", ".mdx")),
     ("HTML", "", (".html",)),
-    ("reStructuredText", "needs Python with docutils", (".rst",)),
+    ("reStructuredText", "needs a trusted Python with docutils 0.21+", (".rst",)),
     ("Plain text and standard input", "", (".txt",)),
 )
 # Formats a plugin adds: shown when the registry has the hook kind.
@@ -105,7 +105,8 @@ OFFICE = (
         "pptx", "pptm", "ppsx", "ppsm", "potx", "potm", "xlsx", "xlsm", "xltx", "xltm",
     )),
     ("OpenDocument text, slides and sheets", ("odt", "odp", "ods")),
-    ("draw.io, Excalidraw and PlantUML diagrams", ("drawio-png", "excalidraw-png", "plantuml-png")),
+    ("PNG exports with embedded draw.io, Excalidraw or PlantUML source",
+     ("drawio-png", "excalidraw-png", "plantuml-png")),
 )
 # The languages the page names, by discovery name; the rest are counted, not named.
 NAMED_LANGUAGES = {
@@ -568,12 +569,14 @@ def _prose(text: str) -> str:
 
 
 def _external(release: str | None) -> frozenset[str]:
-    """The external addresses the copy may link; ``release`` is the ref of ``RELEASE_FILES``."""
+    """The external addresses the copy may link; ``release`` is the ref of ``RELEASE_FILES`` and ``RELEASE_TREES``."""
     if release is None:
         return EXTERNAL
-    return EXTERNAL | {
-        f"https://github.com/slopvac/slopvac/blob/{release}/{path}" for path in RELEASE_FILES
-    }
+    return (
+        EXTERNAL
+        | {f"https://github.com/slopvac/slopvac/blob/{release}/{path}" for path in RELEASE_FILES}
+        | {f"https://github.com/slopvac/slopvac/tree/{release}/{path}" for path in RELEASE_TREES}
+    )
 
 
 def _check_inert(text: str, external: frozenset[str]) -> None:

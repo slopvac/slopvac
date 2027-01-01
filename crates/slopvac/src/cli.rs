@@ -212,6 +212,26 @@ fn config_arg() -> Arg {
         .help(CliPhrase::HelpConfig.as_static())
 }
 
+/// The help of `lint --language`: the parser names of each mode, from the lists that the
+/// option check accepts, so the help cannot name a language that `--stdin` refuses.
+fn language_help() -> String {
+    let list = |names: &[&str]| {
+        names
+            .iter()
+            .map(|n| format!("`{n}`"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    format!(
+        "{} {} {}; {} {}.",
+        CliPhrase::HelpLintLanguage.as_static(),
+        CliPhrase::ReferenceValues.as_static(),
+        list(&crate::stdin::PROSE_LANGUAGES),
+        CliPhrase::HelpLintLanguageComments.as_static(),
+        list(&crate::stdin::COMMENT_LANGUAGES),
+    )
+}
+
 fn lint(removed: Removed) -> Command {
     let cmd = Command::new("lint")
         .about(CliPhrase::HelpLintAbout.as_static())
@@ -241,7 +261,7 @@ fn lint(removed: Removed) -> Command {
                 .long("language")
                 .value_name("LANG")
                 .requires("stdin")
-                .help(CliPhrase::HelpLintLanguage.as_static()),
+                .help(language_help()),
         )
         .arg(
             Arg::new("mode")

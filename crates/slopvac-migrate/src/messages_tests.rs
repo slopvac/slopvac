@@ -653,7 +653,7 @@ fn every_phrase_keeps_its_published_text_and_is_registered() {
         ),
         (
             P::HelpFormat,
-            "The report format: text for a person, json for a program",
+            "The report format: `text` for a person, `json` for a program",
         ),
         (P::OutNothing, "Nothing to migrate."),
         (

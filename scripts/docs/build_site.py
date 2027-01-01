@@ -77,8 +77,18 @@ DEFAULT_OUT = ROOT / "build" / "site-src"
 # The plugins that the default plugin index lists (docs/contract/plugin-index.md, section 2).
 INDEXED_DIR = ROOT / "plugins"
 PACKS_DIRS = [ROOT / "packages" / "slopvac-plugin" / "examples", ROOT / "plugins"]
-# The loader gives the core pack the version of the binary, the workspace version.
-CORE_VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
+
+
+def release_version(version: str) -> str:
+    """The release that ``version`` leads to: ``1.2.3`` for ``1.2.3`` and for its candidates."""
+    return version.split("-", 1)[0]
+
+
+# The loader gives the core pack the version of the binary, the workspace version. The site
+# describes the release, so a candidate build publishes the release's version and tag.
+CORE_VERSION = release_version(
+    tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
+)
 CORE_DIR = ROOT / "crates" / "slopvac-plugin-loader" / "core"
 CORE_ROOTS = {
     "styles": ROOT / "crates" / "slopvac-styles" / "presets",
@@ -112,12 +122,7 @@ FILE_EMBEDS = {
     "file/fixer-config": ("examples/fixer.slopvac.toml", "toml"),
     "file/try-plugin": ("examples/try-plugin.sh", "sh"),
 }
-def release_ref(version: str) -> str:
-    """The Git ref that holds a release: candidates are tagged ``rc/v<version>``, finals ``v<version>``."""
-    return f"rc/v{version}" if "-rc." in version else f"v{version}"
-
-
-RELEASE_TAG = release_ref(CORE_VERSION)
+RELEASE_TAG = f"v{CORE_VERSION}"
 REPO_URL = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["repository"]
 SITE_CONFIG = ROOT / "docs" / "site.toml"
 CARGO = "cargo"
@@ -242,11 +247,30 @@ def _specimen(text: str) -> list[str]:
     return [_SpecimenMark(len(fence)), *fence]
 
 
-def _example(number: int, example: dict) -> list[str]:
+def _example_label(rule: dict, *, keep: bool) -> str:
+    """The heading word of an example: kept, flagged, or, for a judgement rule, the reviewer's."""
+    if keep:
+        return "kept as written"
+    # Lint never reports a judgement rule: a reviewer decides.
+    return "a reviewer flags this" if rule["kind"] == "judgement" else "flagged"
+
+
+def _rule_specimen(rule: dict, text: str) -> list[str]:
+    """``text`` as a specimen. A heading rule reads headings only, so its example is one."""
+    if rule["scope"] == "heading" and not text.startswith("#"):
+        text = f"# {text}"
+    return _specimen(text)
+
+
+def _example(number: int, example: dict, rule: dict) -> list[str]:
     note = _one_line(example["note"]) if example.get("note") else ""
     keep = note.startswith("preserve:")
-    label = "kept as written" if keep else "flagged"
-    lines = ["", f"### Example {number}: {label}", "", *_specimen(example["bad"])]
+    label = _example_label(rule, keep=keep)
+
+    def specimen(text: str) -> list[str]:
+        return _rule_specimen(rule, text)
+
+    lines = ["", f"### Example {number}: {label}", "", *specimen(example["bad"])]
     good = example.get("good")
     if keep:
         pass
@@ -255,7 +279,7 @@ def _example(number: int, example: dict) -> list[str]:
     elif not good.strip():
         lines += ["", "Rewrite: delete the text."]
     else:
-        lines += ["", "Rewrite:", "", *_specimen(good)]
+        lines += ["", "Rewrite:", "", *specimen(good)]
     if note:
         text = note.removeprefix("preserve:").strip() if keep else note
         lines += [
@@ -288,10 +312,20 @@ def _guidance(rule: dict[str, Any]) -> list[str]:
     if rule.get("examples"):
         examples = ["", "## Examples"]
         for number, example in enumerate(rule["examples"], start=1):
-            examples += _example(number, example)
+            examples += _example(number, example, rule)
     if reasons:
         return reasons + examples + fix
     return fix + examples
+
+
+def _contexts(rule: dict) -> str:
+    """The sentence contexts the rule is limited to or skips, or nothing."""
+    gate = rule.get("contexts") or {}
+    return "; ".join(
+        f"{key} {', '.join(code(name, in_table=True) for name in gate[key])}"
+        for key in ("only", "skip")
+        if gate.get(key)
+    )
 
 
 def _rule_page(category: dict, rule: dict) -> str:
@@ -329,18 +363,25 @@ def write_specimens(specimens: Mapping[str, list[list[int]]], path: Path | None)
 
 
 def _rule_page_lines(category: dict, rule: dict) -> list[str]:
-    local = rule["id"].split(":", 1)[1]
+    level = _cell(rule["severity"])
+    if rule.get("effective_severity") == "off":
+        level = f"off ({level} when enabled)"
     lines = [
         f"# {_text(rule['name'])}",
         "",
-        f"Rule `{local}` in the [{_text(category['title'])}](index.md) category.",
+        f"Rule {code(rule['id'])} in the [{_text(category['title'])}](index.md) category.",
         "",
         "| Field | Value |",
         "| --- | --- |",
         f"| Kind | {_cell(rule['kind'])} |",
-        f"| Severity | {_cell(rule['severity'])} |",
+        f"| Ships as | {level} |",
         f"| Scope | {_cell(rule['scope'])} |",
         f"| Text type | {_cell(rule['text_type'])} |",
+    ]
+    contexts = _contexts(rule)
+    if contexts:
+        lines.append(f"| Contexts | {contexts} |")
+    lines += [
         "",
         "## Message",
         "",
@@ -534,6 +575,26 @@ def _check_rule_url(rule: dict, page: str, site: Site) -> None:
         raise RulesListingError(f"the `url` of rule {rule['id']} does not end with {want}")
 
 
+def core_categories(listing: dict) -> list[dict]:
+    """The ``core`` categories of ``listing`` with their rules, in the shape of a category file."""
+    rules: dict[str, list[dict]] = {}
+    for rule in page_rules(listing):
+        local = rule["id"].split(":", 1)[1]
+        rules.setdefault(rule["category"], []).append(
+            {"id": rule_name(rule["category"], local), "name": rule["name"], "severity": rule["severity"]}
+        )
+    return [
+        {
+            "id": category["id"],
+            "title": category["title"],
+            "description": category["description"],
+            "rules": sorted(rules[category["id"]], key=lambda r: r["id"]),
+        }
+        for category in listing["categories"]
+        if category["plugin"] == "core" and category["id"] in rules
+    ]
+
+
 def generate_rules(
     listing: dict, site: Site | None = None, specimens: dict[str, list[list[int]]] | None = None
 ) -> Pages:
@@ -576,7 +637,7 @@ def generate_rules(
             _check_rule_url(rule, path, site)
             pages[path] = _record_rule_page(category, rule, path, specimens)
             cat_lines.append(
-                f"- [{_text(rule['name'])}]({rule_name(category_id, local)}.md): `{local}`"
+                f"- [{_text(rule['name'])}]({rule_name(category_id, local)}.md): {code(rule['id'])}"
             )
         pages[f"rules/{category_id}/index.md"] = "\n".join(cat_lines) + "\n"
         index.append(
@@ -616,8 +677,14 @@ def generate_schemas(site: Site, schemas_dir: Path = SCHEMAS_DIR) -> Pages:
     index += [
         (
             "A `$ref` in a schema is relative to the `$id` of that file, such as "
-            "`common.schema.json#/$defs/...`. A validator that works offline needs every file of "
-            "this list, registered under its `$id`."
+            "`common.schema.json#/$defs/...`. A validator that works offline needs the files that "
+            "its schema refers to, directly or through another file, each registered under its "
+            "`$id`."
+        ),
+        "",
+        (
+            "A document that passes its schema can still be refused: slopvac also checks rules "
+            "that a schema does not express."
         ),
         "",
     ]
@@ -722,12 +789,31 @@ class _ConfigSchema:
             return f"{self.kind(node['else'])} or table"
         kind = node.get("type")
         if kind == "array":
-            return f"array of {self.kind(node.get('items', {}))}"
+            return f"array of {self.kind(node.get('items', {}))}{self.bounds(node)}"
         if kind == "object" and isinstance(node.get("additionalProperties"), dict):
             return f"table of {self.kind(node['additionalProperties'])}"
         if kind in (None, "object"):
             return "table"
-        return kind if isinstance(kind, str) else " or ".join(kind)
+        return (kind if isinstance(kind, str) else " or ".join(kind)) + self.bounds(node)
+
+    @staticmethod
+    def bounds(node: dict) -> str:
+        """The numeric range or item count that the schema sets on ``node``, or nothing."""
+        low, high = node.get("minimum"), node.get("maximum")
+        if low is not None and high is not None:
+            return f", {low} to {high}"
+        parts = []
+        for key, words in (
+            ("minimum", "at least {}"),
+            ("exclusiveMinimum", "above {}"),
+            ("maximum", "at most {}"),
+            ("exclusiveMaximum", "below {}"),
+            ("minItems", "at least {} item(s)"),
+            ("maxItems", "at most {} items"),
+        ):
+            if key in node:
+                parts.append(words.format(node[key]))
+        return "".join(f", {part}" for part in parts)
 
     def rows(self, node: dict, prefix: str = "") -> list[tuple[str, str, str, str]]:
         found = []
@@ -740,7 +826,7 @@ class _ConfigSchema:
                 (
                     path + (" (required)" if key in required else ""),
                     self.kind(child),
-                    "none" if default is None else self.literal(default),
+                    "not set" if default is None else self.literal(default),
                     resolved.get("description", ""),
                 )
             )
@@ -760,7 +846,7 @@ class _ConfigSchema:
         description = names.get("description", "A name chosen by the user.")
         if pattern:
             description += f" Names match the pattern {pattern}"
-        key_row = (f"{path}.<name>", self.kind(values), "none", description)
+        key_row = (f"{path}.<name>", self.kind(values), "not set", description)
         return [key_row, *self.rows(values, path + ".<name>.")]
 
     def children(self, node: dict, path: str) -> list[tuple[str, str, str, str]]:
@@ -783,7 +869,14 @@ def generate_config(schemas_dir: Path = SCHEMAS_DIR) -> Pages:
         "This page writes a key inside an array of tables as `name[].key`.",
         "It writes a key inside a table of user-chosen names as `table.<name>.key`.",
         "",
-        "| Key | Type | Default | Description |",
+        (
+            "The schema default column holds the default that the schema declares. A key that "
+            "shows `not set` can still have a value in a run, from the core defaults, a genre or "
+            "a style. `slopvac lint <file> --explain-config` prints each value in effect and its "
+            "source."
+        ),
+        "",
+        "| Key | Type | Schema default | Description |",
         "| --- | --- | --- | --- |",
     ]
     for path, kind, default, description in _ConfigSchema(config, common).rows(config):
@@ -822,9 +915,8 @@ def build(
     each rule page (``generate_rules``)."""
     pages: Pages = {}
     schemas = plugin_pages.SchemaSet(schemas_dir)
-    rule_pages = generate_rules(
-        rules if rules is not None else rules_listing(), site, specimens
-    )
+    listing = rules if rules is not None else rules_listing()
+    rule_pages = generate_rules(listing, site, specimens)
 
     def rule_link(category: str, rule: str) -> str | None:
         path = rule_page_path(category, f"{category}.{rule_name(category, rule)}")
@@ -849,6 +941,7 @@ def build(
             inventory=lambda packs: pack_inventory.collect(slopvac_binary(), packs),
             indexed_dir=INDEXED_DIR,
             source_url=f"{REPO_URL}/tree/{RELEASE_TAG}",
+            core_categories=core_categories(listing),
         ),
         generate_cli(),
         generate_error_codes(),
@@ -987,6 +1080,19 @@ def schema_id_problems(pages: Pages, site: Site) -> list[str]:
     return problems
 
 
+# A candidate version (``1.2.3-rc.4``) or a candidate tag (``rc/v1...``).
+_CANDIDATE_PIN = re.compile(r"\brc/v\d|\b\d+\.\d+\.\d+-rc\.\d+")
+
+
+def candidate_pin_problems(pages: Pages) -> list[str]:
+    """Published files that name a release candidate: the site describes releases only."""
+    return [
+        f"{path}: names the release candidate {found[0]!r}"
+        for path, text in pages.items()
+        if (found := _CANDIDATE_PIN.search(text))
+    ]
+
+
 def stale_problems(pages: Pages, out: Path) -> list[str]:
     """Differences between a fresh build and the files under ``out``. Reads only."""
     if not out.is_dir():
@@ -1063,7 +1169,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             site, None, args.schemas_dir, PACKS_DIRS, args.reference_dir, guides_dir=args.guides_dir,
             host_tests_junit=args.host_tests_junit, specimens=specimens,
         )
-    problems = broken_links(pages) + schema_id_problems(pages, site)
+    problems = broken_links(pages) + schema_id_problems(pages, site) + candidate_pin_problems(pages)
     if args.check:
         problems += stale_problems(pages, args.out)
     elif not problems:

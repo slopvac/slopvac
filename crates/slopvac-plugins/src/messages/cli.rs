@@ -182,7 +182,7 @@ pub(crate) enum CliText {
     ArgFingerprint,
     /// Help for the `--registry` option.
     #[code("plugins-help-arg-registry")]
-    #[text("The registry host. Default: ghcr.io.")]
+    #[text("The registry host.")]
     ArgRegistry,
     /// Help for the `--key` option of `pin`.
     #[code("plugins-help-arg-key")]
@@ -226,7 +226,7 @@ pub(crate) enum CliText {
     ArgName,
     /// Help for the `--kind` option of `new`.
     #[code("plugins-help-arg-kind")]
-    #[text("The kind of the new plugin. Default: data, the one kind this command creates.")]
+    #[text("The kind of the new plugin. This command creates data plugins only.")]
     ArgKind,
     /// Help for the `--dir` option of `new`.
     #[code("plugins-help-arg-dir")]
