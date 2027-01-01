@@ -153,6 +153,44 @@ def test_a_binary_wheel_whose_notices_are_a_link_is_refused(dist):
     assert "THIRD-PARTY-NOTICES is not a regular file" in refused(dist, "3.0.0", wheels=1)
 
 
+#: The notices that the release checkout commits, which every SDK wheel must ship as is.
+SDK_NOTICES = (ROOT / "packages/slopvac-plugin/THIRD-PARTY-NOTICES").read_bytes()
+
+
+def write_sdk_wheel(directory: Path, notices: bytes | None, library: str = "libgcc_s") -> None:
+    """An SDK wheel that bundles ``library``, as the musllinux build does with libgcc_s."""
+    info = "slopvac_plugin-1.0.0.dist-info"
+    path = directory / "slopvac_plugin-1.0.0-cp311-abi3-musllinux_1_2_x86_64.whl"
+    with zipfile.ZipFile(path, "w") as wheel:
+        wheel.writestr(f"{info}/METADATA", metadata("slopvac-plugin", "1.0.0"))
+        wheel.writestr(f"slopvac_plugin.libs/{library}-0a1b2c3d.so.1", b"")
+        if notices is not None:
+            wheel.writestr(f"{info}/licenses/THIRD-PARTY-NOTICES", notices)
+
+
+def test_an_sdk_wheel_with_the_committed_notices_passes(dist):
+    write_sdk_wheel(dist, SDK_NOTICES)
+    prov.check_dist(dist, "1.0.0", project="slopvac_plugin", wheels=1)
+
+
+@pytest.mark.parametrize(
+    ("notices", "library", "problem"),
+    [
+        (None, "libgcc_s", "no dist-info/licenses/THIRD-PARTY-NOTICES"),
+        (
+            b"Bundled library libgcc_s: GPL\n",
+            "libgcc_s",
+            "differs from packages/slopvac-plugin/THIRD-PARTY-NOTICES",
+        ),
+        (SDK_NOTICES, "libfoo", "THIRD-PARTY-NOTICES does not name the bundled library libfoo"),
+    ],
+    ids=["absent", "not-the-committed-file", "bundled-library-unnamed"],
+)
+def test_an_sdk_wheel_without_its_third_party_notices_is_refused(dist, notices, library, problem):
+    write_sdk_wheel(dist, notices, library)
+    assert problem in refused(dist, "1.0.0", project="slopvac_plugin", wheels=1)
+
+
 @pytest.mark.parametrize("name", ["Slopvac", "slopvac", "SLOPVAC"])
 def test_the_project_name_is_compared_after_pep_503_normalisation(dist, name):
     write_wheel(dist, "3.0.0", "any", name=name)

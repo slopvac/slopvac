@@ -328,23 +328,39 @@ def test_a_bundled_licence_without_its_spdx_ids_is_refused(tmp_path):
         notices.render(report, toolchain(tmp_path / "sysroot", "1.2.5"), "1")
 
 
+def generator_outputs() -> set[str]:
+    return {path for dist in notices.DISTRIBUTIONS for path in (dist.output, *dist.licensed)}
+
+
 def committed_outputs(root: Path) -> None:
-    """A copy of the three committed files that the generator writes, under ``root``."""
-    for path in (notices.OUTPUT_PATH, *notices.MANIFESTS):
+    """A copy of the committed files that the generator writes, under ``root``."""
+    for path in generator_outputs():
         (root / path).parent.mkdir(parents=True, exist_ok=True)
         (root / path).write_bytes((ROOT / path).read_bytes())
 
 
-def committed_render() -> tuple[str, str]:
-    """What the generator renders for the committed tree: its notices and expression."""
-    wheel = tomllib.loads((ROOT / "crates/slopvac/pyproject.toml").read_text())
-    return (ROOT / notices.OUTPUT_PATH).read_text(), wheel["project"]["license"]
+def committed_render() -> dict:
+    """What the generator renders for the committed tree: notices and expression of each."""
+    rendered = {}
+    for dist in notices.DISTRIBUTIONS:
+        wheel = tomllib.loads((ROOT / dist.licensed[-1]).read_text())
+        rendered[dist] = (ROOT / dist.output).read_text(), wheel["project"]["license"]
+    return rendered
+
+
+def test_the_sdk_declares_a_valid_expression_that_names_libgcc():
+    from packaging.licenses import canonicalize_license_expression
+
+    _, expression = committed_render()[notices.SDK]
+
+    assert notices.LIBGCC_SPDX in expression
+    assert canonicalize_license_expression(expression) == expression
 
 
 def test_the_wheel_and_the_crate_declare_one_valid_expression():
     from packaging.licenses import canonicalize_license_expression
 
-    _, expression = committed_render()
+    _, expression = committed_render()[notices.CLI]
     crate = tomllib.loads((ROOT / "crates/slopvac/Cargo.toml").read_text())
 
     assert crate["package"]["license"] == expression
@@ -353,17 +369,18 @@ def test_the_wheel_and_the_crate_declare_one_valid_expression():
 
 def test_the_check_fails_on_stale_manifests_and_writes_nothing(tmp_path, capsys):
     committed_outputs(tmp_path)
-    for manifest in notices.MANIFESTS:
+    manifests = [path for dist in notices.DISTRIBUTIONS for path in dist.licensed]
+    for manifest in manifests:
         path = tmp_path / manifest
-        path.write_text(path.read_text().replace(" AND ICU", ""))
+        path.write_text(path.read_text().replace("Apache-2.0 AND ", ""))
     before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
 
     code = notices.generate(committed_render(), check=True, root=tmp_path)
 
     assert code == 1
     err = capsys.readouterr().err
-    assert all(manifest in err for manifest in notices.MANIFESTS)
-    assert notices.OUTPUT_PATH not in err
+    assert all(manifest in err for manifest in manifests)
+    assert not [dist.output for dist in notices.DISTRIBUTIONS if dist.output in err]
     assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == before
 
 
@@ -381,7 +398,7 @@ def test_the_generated_entry_checks_every_file_that_the_generator_writes():
     spec.loader.exec_module(generated)
     (entry,) = [e for e in generated.ENTRIES if e.name == "third-party-notices"]
 
-    assert set(entry.outputs) == {notices.OUTPUT_PATH, *notices.MANIFESTS}
+    assert set(entry.outputs) == generator_outputs()
     assert entry.check_flag == "--check"
     # The generator reads the Unicode version from the headers these two entries write.
     assert {"text-unicode-tables", "sanitize-tables"} <= set(entry.needs)
@@ -394,7 +411,7 @@ def test_an_invalid_manifest_leaves_every_output_unchanged(tmp_path, monkeypatch
     before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
 
     with pytest.raises(SystemExit, match="no single licence line"):
-        notices.generate(("new notices\n", "MIT"), check=False, root=tmp_path)
+        notices.generate({notices.CLI: ("new notices\n", "MIT")}, check=False, root=tmp_path)
 
     assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == before
 
@@ -405,20 +422,23 @@ def test_a_file_changed_while_the_notices_render_is_not_overwritten(tmp_path):
     (tmp_path / notices.MANIFESTS[0]).write_text("edited meanwhile\n")
 
     with pytest.raises(SystemExit, match="changed while"):
-        notices.generate(("new notices\n", "MIT"), check=False, root=tmp_path, inputs=inputs)
+        notices.generate({notices.CLI: ("new notices\n", "MIT")}, check=False, root=tmp_path, inputs=inputs)
 
     assert (tmp_path / notices.MANIFESTS[0]).read_text() == "edited meanwhile\n"
     assert (tmp_path / notices.OUTPUT_PATH).read_bytes() == (ROOT / notices.OUTPUT_PATH).read_bytes()
 
 
-def test_the_write_replaces_all_three_files(tmp_path):
+def test_the_write_replaces_every_file(tmp_path):
     committed_outputs(tmp_path)
 
-    assert notices.generate(("new notices\n", "Apache-2.0 AND MIT"), check=False, root=tmp_path) == 0
+    rendered = {dist: ("new notices\n", "Apache-2.0 AND MIT") for dist in notices.DISTRIBUTIONS}
 
-    assert (tmp_path / notices.OUTPUT_PATH).read_text() == "new notices\n"
-    for manifest in notices.MANIFESTS:
-        assert 'license = "Apache-2.0 AND MIT"' in (tmp_path / manifest).read_text()
+    assert notices.generate(rendered, check=False, root=tmp_path) == 0
+
+    for dist in notices.DISTRIBUTIONS:
+        assert (tmp_path / dist.output).read_text() == "new notices\n"
+        for manifest in dist.licensed:
+            assert 'license = "Apache-2.0 AND MIT"' in (tmp_path / manifest).read_text()
     assert not [p for p in tmp_path.rglob("*") if p.name.endswith(".tmp")]
 
 
@@ -428,7 +448,7 @@ def test_the_write_leaves_another_writer_s_temporary_file_alone(tmp_path):
     other = target.with_name(f".{target.name}.tmp")
     other.write_text("another writer's half-written file\n")
 
-    assert notices.generate(("new notices\n", "MIT"), check=False, root=tmp_path) == 0
+    assert notices.generate({notices.CLI: ("new notices\n", "MIT")}, check=False, root=tmp_path) == 0
 
     assert target.read_text() == "new notices\n"
     assert other.read_text() == "another writer's half-written file\n"
@@ -447,7 +467,7 @@ def test_a_file_edited_after_the_first_replacement_is_not_overwritten(tmp_path, 
     monkeypatch.setattr(notices.os, "replace", replace_then_edit)
 
     with pytest.raises(SystemExit, match=notices.MANIFESTS[1]):
-        notices.generate(("new notices\n", "MIT"), check=False, root=tmp_path)
+        notices.generate({notices.CLI: ("new notices\n", "MIT")}, check=False, root=tmp_path)
 
     assert edited.read_text() == "edited meanwhile\n"
     assert not [p for p in tmp_path.rglob("*") if p.name.endswith(".tmp")]
@@ -463,7 +483,7 @@ def test_a_write_waits_for_the_writer_that_holds_the_lock(tmp_path):
         fcntl.flock(held, fcntl.LOCK_EX)
         writer = threading.Thread(
             target=lambda: result.append(
-                notices.generate(("new notices\n", "MIT"), check=False, root=tmp_path)
+                notices.generate({notices.CLI: ("new notices\n", "MIT")}, check=False, root=tmp_path)
             )
         )
         writer.start()
@@ -518,3 +538,20 @@ def test_a_licence_template_for_a_crate_without_its_upstream_file_is_refused():
 
 def test_a_crate_that_publishes_no_licence_file_gets_its_upstream_one():
     assert "Ayman Nadeem" in notices.own_text(TEMPLATE, {"name": "tree-sitter-java"})
+
+
+def test_the_sdk_notices_leave_out_what_only_the_binary_embeds(tmp_path):
+    sysroot = toolchain(tmp_path, "1.2.5")
+    (sysroot / "share/doc/rust/licenses/GPL-3.0-or-later.txt").write_text("GPL\n")
+    (sysroot / "share/doc/rust/licenses/GCC-exception-3.1.txt").write_text("GCC\n")
+
+    text, expression = notices.render(
+        {"crates": [], "licenses": []}, sysroot, "1.0.0", notices.SDK
+    )
+
+    assert "Bundled library libgcc_s: " in text
+    assert "CC BY-SA" not in text
+    assert "PCRE2" not in text
+    assert "musl libc 1.2.5" not in text
+    assert notices.LIBGCC_SPDX in expression
+    assert "CC-BY-SA-4.0" not in expression

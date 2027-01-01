@@ -24,6 +24,19 @@ smoke="$(mktemp -d)"
 trap 'rm -rf "$smoke"' EXIT
 uv venv --quiet "$smoke/venv"
 VIRTUAL_ENV="$smoke/venv" uv pip install --quiet "${wheel}[conformance]"
+# The wheel carries the third-party notices, and they name every library that it bundles.
+"$smoke/venv/bin/python" - "$wheel" "$repo/scripts" <<'PY'
+import sys
+import zipfile
+
+sys.path.insert(0, sys.argv[2])
+import release_provenance
+
+with zipfile.ZipFile(sys.argv[1]) as wheel:
+    problems = release_provenance.sdk_notices_problems(wheel, sys.argv[1])
+if problems:
+    sys.exit("\n".join(problems))
+PY
 for example in fence-tagger binary-extractor; do
   cp -R "$repo/packages/slopvac-plugin/examples/$example" "$smoke/$example"
   # The suite exits non-zero on a failed case; the report is checked either way, so a run

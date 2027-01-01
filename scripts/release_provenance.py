@@ -225,6 +225,9 @@ MAX_METADATA_BYTES = 1 << 20
 #: scripts/third_party_notices.py generates and the release checkout commits.
 NOTICES_FILE = "THIRD-PARTY-NOTICES"
 COMMITTED_NOTICES = "crates/slopvac/THIRD-PARTY-NOTICES"
+#: The plugin SDK's project on PyPI, as its wheel's file name spells it, and its notices.
+SDK_PROJECT = "slopvac_plugin"
+SDK_COMMITTED_NOTICES = "packages/slopvac-plugin/THIRD-PARTY-NOTICES"
 MAX_NOTICES_BYTES = 16 << 20
 _DIST_INFO_METADATA = re.compile(r"[^/]+\.dist-info/METADATA")
 _WHEEL_TAGS = r"[A-Za-z0-9_.]+-[A-Za-z0-9_.]+-[A-Za-z0-9_.]+"
@@ -264,18 +267,20 @@ def read_notices(stream) -> bytes:
     return data
 
 
-def notices_problem(text: bytes, what: str) -> str | None:
+def notices_problem(text: bytes, what: str, source: str = COMMITTED_NOTICES) -> str | None:
     """Why ``text`` is not the notices file of the release checkout, or None."""
-    committed = Path(__file__).resolve().parents[1] / COMMITTED_NOTICES
+    committed = Path(__file__).resolve().parents[1] / source
     with committed.open("rb") as stream:
         expected = read_notices(stream)
     if text != expected:
-        return f"{what}: {NOTICES_FILE} differs from {COMMITTED_NOTICES} of the release checkout"
+        return f"{what}: {NOTICES_FILE} differs from {source} of the release checkout"
     return None
 
 
-def _wheel_notices_problems(wheel: zipfile.ZipFile, metadata: str, name: str) -> list[str]:
-    """The notices of a wheel that carries the slopvac binary, beside its ``metadata``."""
+def _wheel_notices_problems(
+    wheel: zipfile.ZipFile, metadata: str, name: str, source: str = COMMITTED_NOTICES
+) -> list[str]:
+    """The notices of a wheel with compiled code, beside its ``metadata``: ``source``."""
     member = f"{metadata.removesuffix('METADATA')}licenses/{NOTICES_FILE}"
     found = [info for info in wheel.infolist() if info.filename == member]
     if not found:
@@ -287,8 +292,34 @@ def _wheel_notices_problems(wheel: zipfile.ZipFile, metadata: str, name: str) ->
     if found[0].is_dir() or file_type not in (0, stat.S_IFREG):
         return [f"{name}: dist-info/licenses/{NOTICES_FILE} is not a regular file"]
     with wheel.open(found[0]) as stream:
-        problem = notices_problem(read_notices(stream), name)
+        problem = notices_problem(read_notices(stream), name, source)
     return [problem] if problem else []
+
+
+def sdk_notices_problems(wheel: zipfile.ZipFile, name: str) -> list[str]:
+    """The notices of an SDK wheel: the committed file, naming each library the wheel bundles.
+
+    The wheel repair copies a system library into ``slopvac_plugin.libs/`` as
+    ``<library>-<hash>.so.<n>``, so its licence must already be in the notices.
+    """
+    members = wheel.namelist()
+    metadata = [m for m in members if _DIST_INFO_METADATA.fullmatch(m)]
+    if len(metadata) != 1:
+        return [f"{name}: no single dist-info/METADATA"]
+    problems = _wheel_notices_problems(wheel, metadata[0], name, SDK_COMMITTED_NOTICES)
+    if problems:
+        return problems
+    notices = f"{metadata[0].removesuffix('METADATA')}licenses/{NOTICES_FILE}"
+    with wheel.open(notices) as stream:
+        text = read_notices(stream).decode("utf-8")
+    bundled = sorted(
+        m.split("/")[1].split("-")[0] for m in members if m.startswith(f"{SDK_PROJECT}.libs/")
+    )
+    return [
+        f"{name}: {NOTICES_FILE} does not name the bundled library {library}"
+        for library in bundled
+        if f"Bundled library {library}: " not in text
+    ]
 
 
 def _wheel_problems(path: Path, project: str, version: str) -> list[str]:
@@ -304,6 +335,8 @@ def _wheel_problems(path: Path, project: str, version: str) -> list[str]:
             notices = []
             if project == PROJECT and not path.stem.endswith("-any"):
                 notices = _wheel_notices_problems(wheel, found[0], path.name)
+            elif project == SDK_PROJECT:
+                notices = sdk_notices_problems(wheel, path.name)
     except (zipfile.BadZipFile, ValueError, OSError) as err:
         return [f"{path.name}: unreadable wheel: {err}"]
     return _metadata_problems(data, path.name, project, version) + notices

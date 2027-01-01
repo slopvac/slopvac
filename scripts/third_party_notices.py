@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write the third-party notices that every slopvac release file ships.
+"""Write the third-party notices that every slopvac release file and SDK wheel ships.
 
 The binary embeds the CC BY-SA 4.0 tagger model, code ported from prose, PCRE2 and every
 Rust dependency, and a redistributed binary must carry their notices. cargo-about reads the
@@ -16,15 +16,20 @@ file's licences, joined by AND, as the `license` of the wheel and of the slopvac
 a licence choice (OR) it takes the alternative that comes first in the `accepted` list of
 about.toml, and the notices record each such election.
 
-    python3 scripts/third_party_notices.py          # write the notices and both manifests
-    python3 scripts/third_party_notices.py --check  # exit 1 when any of the three differs
+The Python plugin SDK's wheel (packages/slopvac-plugin) has its own file, for the crates of
+its extension module: the Rust standard library's, the libgcc_s that the musllinux wheel
+bundles and the Unicode data of the conformance suite's table. The script writes the SDK's
+`license` in its pyproject.toml in the same way.
 
-The file is committed, since maturin and `dist build` cannot generate it; the
+    python3 scripts/third_party_notices.py          # write the notices and the manifests
+    python3 scripts/third_party_notices.py --check  # exit 1 when any of those files differs
+
+Each file is committed, since maturin and `dist build` cannot generate it; the
 `third-party-notices` entry of scripts/generated.py runs the check. A write prepares all
-three files first and replaces none when one cannot be written. It holds
+the files first and replaces none when one cannot be written. It holds
 target/third-party-notices.lock, so concurrent writes replace the files one run at a time,
 and it refuses a file that changed while the notices were rendered or written. Each file is
-replaced atomically from a temporary file of its own, but the three replacements are not one
+replaced atomically from a temporary file of its own, but the replacements are not one
 transaction.
 A missing cargo-about is installed under target/tools/ by scripts/install_cargo_about.sh, and
 a missing musl target is added with rustup.
@@ -45,7 +50,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import NamedTuple
@@ -116,6 +121,9 @@ NOTICE_NAMES = ("license", "licence", "copying", "copyright", "notice")
 #: ICU file of tree-sitter holds the ICU 58 notice (Unicode-DFS-2016) and, for its IBM
 #: headers, the ICU 1.8.1 to 57.1 licence (ICU); deny.toml clarifies tree-sitter to match.
 BUNDLED_LICENCES: dict[tuple[str, str], tuple[str, ...]] = {
+    ("pyo3", "pyo3-runtime/LICENSE-APACHE"): ("Apache-2.0",),
+    # The other half of pyo3's "MIT OR Apache-2.0"; slopvac elects Apache-2.0.
+    ("pyo3", "pyo3-runtime/LICENSE-MIT"): ("Apache-2.0",),
     ("regex-syntax", "src/unicode_tables/LICENSE-UNICODE"): ("Unicode-DFS-2016",),
     ("ring", "src/polyfill/once_cell/LICENSE-MIT"): ("MIT",),
     ("ring", "third_party/fiat/LICENSE"): ("Apache-2.0",),
@@ -131,7 +139,55 @@ third-party software and data named below, under their own licences.
 scripts/third_party_notices.py writes this file; do not edit it.
 """
 
+SDK_HEADER = """\
+Third-party notices for slopvac-plugin
+
+slopvac-plugin, the Python plugin SDK, is licensed under Apache-2.0 (see LICENSE). Its wheels
+also contain the third-party software and data named below, under their own licences.
+scripts/third_party_notices.py writes this file; do not edit it.
+"""
+
+#: GCC's runtime library, which maturin's wheel repair copies into the musllinux SDK wheel.
+LIBGCC_SPDX = "GPL-3.0-or-later WITH GCC-exception-3.1"
+
 RULE = "=" * 80
+
+
+class Distribution(NamedTuple):
+    """A release file with compiled code, and what its notices hold beside the crates'."""
+
+    manifest: str  # the crate whose dependencies cargo-about reads
+    output: str
+    licensed: tuple[str, ...]  # the manifests whose `license` is the expression
+    header: str
+    sections: tuple[tuple[str, str, str], ...]
+    tables: tuple[str, ...]  # own generated tables of Unicode data
+    musl: bool  # the musl release links musl statically
+    libgcc: bool  # the musllinux wheel bundles libgcc_s
+
+
+CLI = Distribution(
+    manifest="crates/slopvac/Cargo.toml",
+    output=OUTPUT_PATH,
+    licensed=MANIFESTS,
+    header=HEADER,
+    sections=SECTIONS,
+    tables=UNICODE_TABLES,
+    musl=True,
+    libgcc=False,
+)
+# An extension module links musl dynamically, and the SDK embeds no model and no C library.
+SDK = Distribution(
+    manifest="crates/slopvac-plugin-py/Cargo.toml",
+    output="packages/slopvac-plugin/THIRD-PARTY-NOTICES",
+    licensed=("packages/slopvac-plugin/pyproject.toml",),
+    header=SDK_HEADER,
+    sections=(),
+    tables=("packages/slopvac-plugin/src/slopvac_plugin/conformance/_unsafe_ranges.py",),
+    musl=False,
+    libgcc=True,
+)
+DISTRIBUTIONS = (CLI, SDK)
 
 
 def cargo_about() -> str:
@@ -163,8 +219,8 @@ def cargo_about() -> str:
     return str(tools / "bin/cargo-about")
 
 
-def licence_report() -> dict:
-    """cargo-about's JSON for the crates of the slopvac binary."""
+def licence_report(manifest: str) -> dict:
+    """cargo-about's JSON for the crates that the crate of ``manifest`` builds from."""
     tool = cargo_about()
     # Fetch first, so that cargo-about itself runs offline and reads only the locked sources.
     subprocess.run(["cargo", "fetch", "--quiet", "--locked"], cwd=ROOT, check=True)
@@ -179,7 +235,7 @@ def licence_report() -> dict:
                 "--frozen",
                 "--fail",
                 "--manifest-path",
-                "crates/slopvac/Cargo.toml",
+                manifest,
                 "--output-file",
                 str(report),
             ],
@@ -690,10 +746,24 @@ def unicode_version(table: Path) -> str:
     return found[1]
 
 
-def unicode_section() -> str:
-    tables = "\n".join(
-        f"{table}: Unicode {unicode_version(ROOT / table)}" for table in UNICODE_TABLES
+def libgcc_section(sysroot: Path, release: str) -> str:
+    """The licences of the libgcc_s in the musllinux wheel, as the toolchain ships them."""
+    licences = sysroot / "share/doc/rust/licenses"
+    return "\n\n".join(
+        [
+            heading(f"Bundled library libgcc_s: {LIBGCC_SPDX}"),
+            "The musllinux wheels carry a renamed copy of GCC's runtime library libgcc_s, in\n"
+            "slopvac_plugin.libs/. Copyright (C) Free Software Foundation, Inc. Its source is\n"
+            "part of GCC: https://gcc.gnu.org/releases.html. The exception and the licence\n"
+            f"follow, as the Rust {release} toolchain ships them.",
+            plain((licences / "GCC-exception-3.1.txt").read_text(encoding="utf-8")),
+            plain((licences / "GPL-3.0-or-later.txt").read_text(encoding="utf-8")),
+        ]
     )
+
+
+def unicode_section(paths: tuple[str, ...]) -> str:
+    tables = "\n".join(f"{table}: Unicode {unicode_version(ROOT / table)}" for table in paths)
     return "\n\n".join(
         [
             heading("Unicode data in slopvac's own tables: Unicode License V3"),
@@ -705,21 +775,29 @@ def unicode_section() -> str:
     )
 
 
-def render(report: dict, sysroot: Path, release: str) -> tuple[str, str]:
+def render(
+    report: dict, sysroot: Path, release: str, dist: Distribution = CLI
+) -> tuple[str, str]:
     """The notices, and the SPDX expression of their licences: slopvac's own first, then
     the rest in order, joined by AND."""
-    parts = [HEADER.rstrip("\n")]
-    # The standard library's MIT text (printed beside the elected licence), musl's MIT and
-    # the Unicode tables' licence.
-    ids = {spdx for _, _, spdx in SECTIONS} | {"MIT", "Unicode-3.0"}
-    for title, path, _ in SECTIONS:
+    parts = [dist.header.rstrip("\n")]
+    # The standard library's MIT text (printed beside the elected licence, and the licence of
+    # musl) and the Unicode tables' licence.
+    ids = {spdx for _, _, spdx in dist.sections} | {"MIT", "Unicode-3.0"}
+    for title, path, _ in dist.sections:
         parts += [heading(title), plain((ROOT / path).read_text(encoding="utf-8"))]
     parts += [heading("Rust crates"), crate_list(report)]
     parts += [heading("Licence texts of the Rust crates"), licence_texts(report)]
     bundled, bundled_ids = bundled_notices(report, "\n\n".join(parts))
     parts += [heading("Licences of code that the Rust crates bundle"), bundled]
     std, std_ids = std_section(sysroot, release)
-    parts += [std, musl_section(sysroot), unicode_section()]
+    parts.append(std)
+    if dist.musl:
+        parts.append(musl_section(sysroot))
+    if dist.libgcc:
+        parts.append(libgcc_section(sysroot, release))
+        ids.add(LIBGCC_SPDX)
+    parts.append(unicode_section(dist.tables))
     others = sorted((ids | bundled_ids | std_ids | crate_licences(report)) - {OWN_LICENCE})
     return "\n\n".join(parts) + "\n", " AND ".join([OWN_LICENCE, *others])
 
@@ -736,7 +814,8 @@ def read_outputs(root: Path) -> dict[str, str]:
     """The files that the generator writes, by path under ``root``."""
     return {
         path: (root / path).read_text(encoding="utf-8")
-        for path in (OUTPUT_PATH, *MANIFESTS)
+        for dist in DISTRIBUTIONS
+        for path in (dist.output, *dist.licensed)
     }
 
 
@@ -751,27 +830,28 @@ def writer_lock(root: Path) -> Iterator[None]:
 
 
 def generate(
-    rendered: tuple[str, str],
+    rendered: Mapping[Distribution, tuple[str, str]],
     *,
     check: bool,
     root: Path = ROOT,
     inputs: dict[str, str] | None = None,
 ) -> int:
-    """Compare (``check``) or replace the notices and both manifests under ``root``.
+    """Compare (``check``) or replace the notices and manifests of ``rendered`` under ``root``.
 
     Every file is prepared before any is replaced, so an invalid manifest changes none.
     ``inputs`` are the files as read before the notices were rendered; a file that differs
     from them changed meanwhile and is not overwritten. A write holds LOCK_PATH, writes
     each file to a temporary file of its own beside it, and compares the file with ``inputs``
-    again just before it replaces it. Each replacement is atomic, but the three are not one
+    again just before it replaces it. Each replacement is atomic, but together they are not one
     transaction: a file that changes after an earlier one was replaced stops the run with
     the earlier ones replaced.
     """
-    text, expression = rendered
     before = read_outputs(root) if inputs is None else inputs
-    planned = {OUTPUT_PATH: text} | {
-        path: with_licence(root / path, before[path], expression) for path in MANIFESTS
-    }
+    planned: dict[str, str] = {}
+    for dist, (text, expression) in rendered.items():
+        planned[dist.output] = text
+        for path in dist.licensed:
+            planned[path] = with_licence(root / path, before[path], expression)
     stale = [path for path, content in planned.items() if before[path] != content]
     if check:
         if stale:
@@ -816,7 +896,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check", action="store_true", help="compare, do not write")
     args = parser.parse_args(argv)
     inputs = read_outputs(ROOT)
-    rendered = render(licence_report(), *toolchain())
+    sysroot, release = toolchain()
+    rendered = {
+        dist: render(licence_report(dist.manifest), sysroot, release, dist)
+        for dist in DISTRIBUTIONS
+    }
     return generate(rendered, check=args.check, inputs=inputs)
 
 

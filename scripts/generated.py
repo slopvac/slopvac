@@ -196,9 +196,10 @@ ENTRIES: tuple[Entry, ...] = (
     ),
     # The third-party notices that the wheel and the archives ship: every crate's licence from
     # cargo-about, and the notices of the model, prose, PCRE2, sljit, the Rust standard
-    # library, musl and the Unicode data in the generated tables. The generator also writes
-    # the licence expression of both manifests. The check run passes `--check`, which compares
-    # all three files and writes none, so a stale manifest fails instead of being repaired.
+    # library, musl and the Unicode data in the generated tables. The same for the Python SDK's
+    # wheel. The generator also writes the licence expression of their manifests. The check run
+    # passes `--check`, which compares every output and writes none, so a stale manifest fails
+    # instead of being repaired.
     Entry(
         "third-party-notices",
         (*UV_PY, "scripts/third_party_notices.py"),
@@ -212,11 +213,15 @@ ENTRIES: tuple[Entry, ...] = (
             "rust-toolchain.toml",
             "crates",
             "vendor",
+            "packages/slopvac-plugin/pyproject.toml",
+            "packages/slopvac-plugin/src/slopvac_plugin/conformance/_unsafe_ranges.py",
         ),
         outputs=(
             "crates/slopvac/THIRD-PARTY-NOTICES",
             "crates/slopvac/Cargo.toml",
             "crates/slopvac/pyproject.toml",
+            "packages/slopvac-plugin/THIRD-PARTY-NOTICES",
+            "packages/slopvac-plugin/pyproject.toml",
         ),
         check_flag="--check",
         # The notices name the Unicode version from the headers of the two tables these write.
