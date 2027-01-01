@@ -7,7 +7,6 @@
 
 use std::fs;
 
-use rstest::rstest;
 use slopvac_model::ApiVersion;
 use slopvac_plugin_loader::{
     DirSource, LoadedPlugin, MANIFEST_FILE, PluginLoadError, RuleFault, Source,
@@ -74,15 +73,21 @@ fn a_plugin_at_an_earlier_api_whose_rule_sets_pos_is_refused_at_that_rule() {
     );
 }
 
-#[rstest]
-#[case::the_api_that_added_pos(ApiVersion::POS)]
-#[case::the_highest_this_host_implements(ApiVersion::highest_supported().get())]
-fn a_plugin_that_declares_the_pos_api_loads_its_pos_rule(#[case] api: u32) {
-    let dir = plugin(api, &[PLAIN_RULE, POS_RULE]);
+/// Every API this host implements from the one that added `pos` on loads a `pos` rule.
+#[test]
+fn a_plugin_that_declares_the_pos_api_loads_its_pos_rule() {
+    let apis: Vec<u32> = ApiVersion::SUPPORTED
+        .into_iter()
+        .filter(|&api| api >= ApiVersion::POS)
+        .collect();
+    assert_ne!(apis, Vec::<u32>::new());
+    for api in apis {
+        let dir = plugin(api, &[PLAIN_RULE, POS_RULE]);
 
-    let loaded = load(&dir).unwrap();
+        let loaded = load(&dir).unwrap();
 
-    assert_eq!(loaded.rules().len(), 2);
+        assert_eq!(loaded.rules().len(), 2, "at API {api}");
+    }
 }
 
 #[test]

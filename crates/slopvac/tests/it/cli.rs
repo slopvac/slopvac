@@ -705,12 +705,13 @@ fn expected_version_bytes(method: &str, notices: &str) -> String {
     format!(
         concat!(
             r#"{{"install_method":"{method}","name":"slopvac","notices":{notices},{versions},"#,
-            r#""slopvac_api":[1,2],"version":"{version}"}}"#,
+            r#""slopvac_api":{apis},"version":"{version}"}}"#,
             "\n"
         ),
         method = method,
         notices = notices,
         versions = SCHEMA_VERSIONS,
+        apis = serde_json::to_string(&slopvac_model::ApiVersion::SUPPORTED).unwrap(),
         version = env!("CARGO_PKG_VERSION"),
     )
 }
@@ -782,6 +783,8 @@ fn version_json_snapshot() {
     let mut doc = offline_version_document();
     doc["version"] = "[version]".into();
     doc["install_method"] = "[method]".into();
+    // `heavy_version_json_lists_supported_versions_from_the_owning_crates` checks the list.
+    doc["slopvac_api"] = serde_json::json!(["[supported]"]);
     insta::assert_json_snapshot!(doc);
 }
 
