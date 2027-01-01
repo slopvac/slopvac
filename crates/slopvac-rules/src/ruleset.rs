@@ -124,7 +124,7 @@ impl LoadedRule {
             allowed_words: allowed_words.to_vec(),
             ..CompileOptions::default()
         };
-        plan(&self.rule.match_, &options)
+        plan(&self.rule.match_, &options)?
             .map(|p| p.compile(false))
             .transpose()
     }
@@ -685,16 +685,23 @@ fn load_rules(
             errors.push(e);
             continue;
         }
+        // A pattern that its placeholders would make too long is refused as one that does not
+        // compile, before anything is reserved.
         let planned = plan(&rule.match_, options);
-        if let (Some(p), Some(b)) = (&planned, budget.as_deref_mut())
+        if let (Ok(Some(p)), Some(b)) = (&planned, budget.as_deref_mut())
             && let Err(hit) = b.reserve(p.source_len())
         {
             return (loaded, Some(hit));
         }
-        let source_len = planned.as_ref().map_or(0, Planned::source_len);
+        let source_len = planned
+            .as_ref()
+            .ok()
+            .and_then(Option::as_ref)
+            .map_or(0, Planned::source_len);
         let compiled = match &planned {
-            Some(p) => compile_within(p, jit, budget.as_deref_mut()).map(Some),
-            None => Ok(None),
+            Ok(Some(p)) => compile_within(p, jit, budget.as_deref_mut()).map(Some),
+            Ok(None) => Ok(None),
+            Err(e) => Err(e.clone()),
         };
         let matcher = match compiled {
             Ok(m) => m,

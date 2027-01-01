@@ -180,3 +180,80 @@ fn a_tokens_rule_whose_built_pattern_is_over_the_cap_loads() {
         .len();
     assert!(built > 8192, "built pattern is {built} bytes");
 }
+
+/// `count` distinct four-letter words of ASCII letters, which the allow list keeps.
+fn four_letter_words(count: u32) -> Vec<String> {
+    (0..count)
+        .map(|i| {
+            [i / 17576, i / 676 % 26, i / 26 % 26, i % 26]
+                .map(|d| char::from(b'a' + u8::try_from(d).unwrap()))
+                .iter()
+                .collect()
+        })
+        .collect()
+}
+
+/// A placeholder expansion over the 64 KiB PCRE2 cap is refused as a rule pattern over the cap,
+/// before the expanded text is built or PCRE2 sees it.
+#[test]
+fn a_placeholder_expansion_over_the_pcre2_cap_is_refused_as_too_long() {
+    let options = CompileOptions {
+        allowed_words: four_letter_words(14_000),
+        ..CompileOptions::default()
+    };
+    let rule = rule(
+        &json!({
+            "kind": "pattern",
+            "pattern": r"\b(?!(?:ALLOWED)\b)[A-Z][a-z]+",
+            "placeholders": {"ALLOWED": "allowed-words"},
+            "ignore_case": false
+        }),
+        "Gizmo",
+    );
+
+    let (_, result) = load(&rule, &options);
+
+    let errors = result.expect_err("the expanded pattern is over the cap");
+    let [e] = errors.errors() else {
+        panic!("expected one error: {errors}")
+    };
+    let LoadErrorKind::Compile(text) = &e.kind else {
+        panic!("expected a compile error: {e}")
+    };
+    assert!(
+        text.starts_with("a pattern is 70026 bytes, over the 65536-byte limit"),
+        "{text}"
+    );
+}
+
+/// The expansion reads the pattern once: a word that spells another placeholder's name is not
+/// replaced again.
+#[test]
+fn a_word_that_spells_a_placeholder_name_stays_a_word() {
+    let options = CompileOptions {
+        allowed_words: vec!["B".to_owned()],
+        ..CompileOptions::default()
+    };
+    let rule = rule(
+        &json!({
+            "kind": "pattern",
+            "pattern": r"A B",
+            "placeholders": {"A": "allowed-words", "B": "allowed-words"},
+            "ignore_case": false
+        }),
+        "B B",
+    );
+
+    let (_, result) = load(&rule, &options);
+
+    let set = result.unwrap();
+    let source = set
+        .rules()
+        .next()
+        .unwrap()
+        .matcher()
+        .unwrap()
+        .source()
+        .to_owned();
+    assert_eq!(source, "(?:B) (?:B)");
+}

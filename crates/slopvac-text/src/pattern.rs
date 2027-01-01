@@ -1,7 +1,7 @@
 #[cfg(feature = "test-support")]
 use slopvac_pcre2::Limits;
 use slopvac_pcre2::{CompileError, MatchError, MeteredRegex, Options, Regex};
-pub use slopvac_pcre2::{SlowShape, WorkMeter};
+pub use slopvac_pcre2::{MAX_PATTERN_BYTES, SlowShape, WorkMeter};
 
 use crate::messages::TextMessage;
 use crate::rewrite::compat_shared;
