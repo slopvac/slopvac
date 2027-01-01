@@ -426,6 +426,17 @@ cargo nextest run -p slopvac-engine --test it -E 'test(/^accuracy::/)'   # check
 task accuracy-baseline                                # record it again, from a clean checkout
 ```
 
+## Rule baseline
+
+`scripts/evals/rule_baseline.py` records how often each rule of one installed `slopvac` fires. It lints the committed `human` and `stated-llm` documents, and the repo docs at one revision under that revision's `slopvac.toml`. It also turns on the Simplified Technical English rules in its `OPT_IN_RULES`, which are off by default. For each rule and side it writes the findings, the findings per 1,000 words, the documents hit and a fixed-seed sample of up to 20 findings to label. Set `SLOPVAC_RST_CONVERTER` as in the Rust ratchet.
+
+```sh
+python3 scripts/evals/rule_baseline.py record --slopvac <venv>/bin/slopvac --docs-ref <commit> --out before
+python3 scripts/evals/rule_baseline.py compare before/baseline.json after/baseline.json --out delta
+```
+
+Give both `record` runs the same checkout and the same `--docs-ref`. `compare` warns when the documents of a side differ.
+
 ## Release-validation check
 
 `evals check` applies the thresholds of the release-validation design (`docs/design/0003-release-validation.md`, part 1) to one run. The numbers live in `evals/thresholds.json`, with a `schema_version`. A test pins each number to the design table.
