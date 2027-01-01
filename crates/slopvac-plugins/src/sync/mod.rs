@@ -1153,9 +1153,9 @@ impl<'a> Syncer<'a> {
         let Some(build) = self.python else {
             return Ok(None);
         };
-        let fail = |source| SyncError::PythonEnv {
+        let fail = |source: PyEnvError| SyncError::PythonEnv {
             id: plugin.id.clone(),
-            source,
+            source: source.within(self.project_root),
         };
         // The hash and the manifest come from the pass that accepted the tree: the runtime is
         // selected from the bytes that were accepted, and no second pass reads the tree.
@@ -2117,7 +2117,7 @@ pub fn status_with_python(
 fn python_state(
     envs: &EnvStore,
     manifests: &dyn ManifestReader,
-    tree: &Path,
+    (tree, project): (&Path, &Path),
     accepted: &Accepted,
 ) -> PythonState {
     let Accepted { hash, manifest } = accepted;
@@ -2127,7 +2127,7 @@ fn python_state(
     let runtime = match PythonRuntime::select(manifests, tree, manifest) {
         Ok(None) => return PythonState::NotChecked,
         Ok(Some(r)) => r,
-        Err(e) => return PythonState::Failed(e.to_string()),
+        Err(e) => return PythonState::Failed(e.within(project).to_string()),
     };
     match envs.load(hash, &runtime.python) {
         Ok(None) => PythonState::Missing,
@@ -2219,7 +2219,7 @@ pub fn status_each<'a>(
                 PluginState::Recorded(dir) | PluginState::InPlace(dir),
                 Some((envs, manifests)),
                 Some(seen),
-            ) => python_state(envs, manifests, dir, seen),
+            ) => python_state(envs, manifests, (dir, project_root), seen),
             _ => PythonState::NotChecked,
         };
         let status = PluginStatus {

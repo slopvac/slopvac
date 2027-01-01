@@ -747,7 +747,12 @@ mod conformance {
         assert_eq!(exit, Some(2), "{error}");
         assert_eq!(error["code"], "sync-failed", "{error}");
         let message = error["message"].as_str().unwrap();
-        assert!(message.contains("slopvac-plugin.toml"), "{message}");
+        // The manifest is inside the project, and a data plugin has no Python environment.
+        assert!(
+            message.contains(" plugins/style/slopvac-plugin.toml "),
+            "{message}"
+        );
+        assert!(!message.contains("Python"), "{message}");
         assert!(!message.contains(&root), "{message}");
 
         fs::write(

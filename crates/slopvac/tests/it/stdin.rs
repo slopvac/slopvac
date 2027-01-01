@@ -143,6 +143,39 @@ fn error_output_never_shows_a_temporary_directory() {
     );
 }
 
+/// The `..` refusal names the path as typed when it cannot leave the working directory
+/// (policies.md, 1.7). A path that climbs out, or goes through a link, keeps `<external>/`.
+/// `{cwd}` stands for the working directory.
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::inside("nope/../x.md", "nope/../x.md")]
+#[case::below_a_directory("docs/nope/../x.md", "docs/nope/../x.md")]
+#[case::absolute_inside("{cwd}/nope/../x.md", "nope/../x.md")]
+#[case::climbs_out("../nope/../x.md", "<external>/x.md")]
+#[case::climbs_out_later("nope/../../x.md", "<external>/x.md")]
+#[case::through_a_link("link/nope/../x.md", "<external>/x.md")]
+#[case::link_after_a_missing_directory("nope/../link/gone/../x.md", "<external>/x.md")]
+fn the_stdin_filename_refusal_names_a_path_inside_the_working_directory(
+    #[case] given: &str,
+    #[case] shown: &str,
+) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let outside = tempfile::tempdir().expect("outside");
+    let cwd = dir.path().canonicalize().expect("canonical");
+    std::fs::create_dir(cwd.join("docs")).expect("docs");
+    std::os::unix::fs::symlink(outside.path(), cwd.join("link")).expect("link");
+    let given = given.replace("{cwd}", &cwd.display().to_string());
+    stdin_lint(&["--stdin-filename", &given])
+        .current_dir(&cwd)
+        .write_stdin("words\n")
+        .assert()
+        .code(2)
+        // A usage error has no structured form.
+        .stderr(predicate::str::contains(format!(
+            "--stdin-filename {shown} keeps"
+        )));
+}
+
 #[test]
 fn trace_logging_never_copies_stdin_text() {
     let sentinel = "ZX9-STDIN-SENTINEL-3302";

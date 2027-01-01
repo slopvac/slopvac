@@ -147,6 +147,36 @@ mod conformance {
         );
     }
 
+    /// A dangling link inside the working directory is named by its own path (policies.md,
+    /// 1.7), by `review` and by `lint`. One whose target lies outside keeps `<external>/`.
+    #[cfg(unix)]
+    #[rstest::rstest]
+    #[case::inside("nowhere.md", "dangling.md")]
+    #[case::outside("../nowhere-for-review.md", "<external>/dangling.md")]
+    fn a_dangling_link_is_named_by_where_it_sits(#[case] target: &str, #[case] shown: &str) {
+        let dir = project();
+        std::os::unix::fs::symlink(target, dir.path().join("dangling.md")).expect("link");
+        let out = slopvac(dir.path())
+            .args(["review", "--original", "old.md", "dangling.md", "--dry-run"])
+            .output()
+            .expect("run");
+        assert_eq!(out.status.code(), Some(2));
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        // `review --dry-run` has no structured error form.
+        assert!(
+            stderr.starts_with(&format!("error[setup-io]: {shown}: ")),
+            "{stderr}"
+        );
+
+        let out = slopvac(dir.path())
+            .args(["lint", "dangling.md", "--format", "json"])
+            .output()
+            .expect("run");
+        assert_eq!(out.status.code(), Some(2));
+        let report: Value = serde_json::from_slice(&out.stdout).expect("a JSON report");
+        assert_eq!(report["notices"][0]["path"], shown, "{report}");
+    }
+
     #[test]
     fn a_missing_original_option_is_a_usage_error() {
         let dir = project();

@@ -37,9 +37,9 @@ pub(crate) enum PyenvText {
         package: String,
         source_kind: String,
     },
-    /// The `[plugin]` table of the plugin manifest cannot select an environment.
+    /// Sync cannot use the plugin manifest.
     #[code("plugins-pyenv-manifest-unusable")]
-    #[text("the manifest {path} cannot select a Python environment: {reason}")]
+    #[text("the manifest {path} cannot be used: {reason}")]
     ManifestUnusable {
         #[display_path]
         path: String,
