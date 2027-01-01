@@ -5,7 +5,8 @@ description = "Command-line prose linter for AI-generated text patterns."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+# Every licence of THIRD-PARTY-NOTICES, written by scripts/third_party_notices.py.
+license = "Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND CC-BY-SA-4.0 AND CDLA-Permissive-2.0 AND ICU AND ISC AND MIT AND Unicode-3.0 AND Unicode-DFS-2016 AND Zlib"
 repository.workspace = true
 homepage = "https://slopvac.dev"
 publish.workspace = true

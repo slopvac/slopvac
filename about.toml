@@ -66,3 +66,9 @@ license = "MIT"
 path = "LICENSE"
 license = "MIT"
 checksum = "42c8695fbc468866d9756be99af0ba4e37d733f8daa3c8827c8d80b8bec1b2f9"
+
+# The slopvac crate's licence is every licence of its THIRD-PARTY-NOTICES, which
+# scripts/third_party_notices.py writes, so it names licences that no dependency may have.
+# The notices leave out first-party crates, so this adds no text to them.
+[slopvac]
+accepted = ["CC-BY-SA-4.0", "ICU", "Unicode-DFS-2016"]

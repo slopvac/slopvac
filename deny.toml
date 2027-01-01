@@ -44,16 +44,40 @@ allow = [
 # the crate. Never add CC-BY-SA-4.0 to `allow`: it would admit it for every
 # dependency. The crate name is the working name; rename it with the crate.
 #
+# The slopvac crate's licence is every licence of its THIRD-PARTY-NOTICES
+# (scripts/third_party_notices.py writes it), so it names the model's CC BY-SA 4.0 and the
+# ICU licences of tree-sitter's bundled headers.
+#
+# tree-sitter declares only MIT, but it bundles ICU headers (src/unicode/): the ICU 58 notice
+# (Unicode-DFS-2016) and, for the IBM-copyright headers, the ICU 1.8.1 to 57.1 licence
+# (ICU). The clarification below names both and is scoped to tree-sitter.
+#
 # libfuzzer-sys (fuzz/ only, never shipped) bundles LLVM's libFuzzer under the permissive
 # NCSA licence; rust-fuzz.yml checks fuzz/Cargo.lock against this file.
 exceptions = [
   { crate = "slopvac-pos-model", allow = [
     "CC-BY-SA-4.0",
   ] },
+  { crate = "slopvac", allow = [
+    "CC-BY-SA-4.0",
+    "ICU",
+    "Unicode-DFS-2016",
+  ] },
+  { crate = "tree-sitter", allow = [
+    "ICU",
+    "Unicode-DFS-2016",
+  ] },
   { crate = "libfuzzer-sys", allow = [
     "NCSA",
   ] },
 ]
+
+# A changed src/unicode/LICENSE after a tree-sitter bump no longer matches the hash, and
+# cargo-deny then falls back to the crate's own MIT: re-read the file and update both.
+[[licenses.clarify]]
+crate = "tree-sitter"
+expression = "MIT AND Unicode-DFS-2016 AND ICU"
+license-files = [{ path = "src/unicode/LICENSE", hash = 0xc130a648 }]
 
 [advisories]
 version = 2

@@ -9,12 +9,15 @@ the model's and the ported code's, the Rust standard library's (from the toolcha
 rust-toolchain.toml), musl's (the version that toolchain links) and the Unicode licence for
 slopvac's own tables. The wheel
 (`license-files` in crates/slopvac/pyproject.toml) and each cargo-dist archive (`include`
-in dist-workspace.toml) ship that file.
+in dist-workspace.toml) ship that file. The script also writes the SPDX expression of every
+licence that the file prints, joined by AND, as the `license` of the wheel and of the
+slopvac crate.
 
     python3 scripts/third_party_notices.py
 
 The file is committed, since maturin and `dist build` cannot generate it; the
-`third-party-notices` entry of scripts/generated.py regenerates it and fails on a difference.
+`third-party-notices` entry of scripts/generated.py regenerates it and the two manifests and
+fails on a difference.
 A missing cargo-about is installed under target/tools/ by scripts/install_cargo_about.sh, and
 a missing musl target is added with rustup.
 """
@@ -35,15 +38,40 @@ OUTPUT = ROOT / "crates/slopvac/THIRD-PARTY-NOTICES"
 VERSION = "0.9.3"  # keep in step with scripts/install_cargo_about.sh
 REPOSITORY = "https://github.com/slopvac/slopvac"
 
-#: The notices of what no crate's licence field declares, each from its own file.
-SECTIONS: tuple[tuple[str, str], ...] = (
+#: The manifests whose `license` is the expression of what the binary ships.
+MANIFESTS = ("crates/slopvac/Cargo.toml", "crates/slopvac/pyproject.toml")
+#: slopvac's own licence (LICENSE), first in the expression.
+OWN_LICENCE = "Apache-2.0"
+
+#: The notices of what no crate's licence field declares, each from its own file, with the
+#: SPDX id of each.
+SECTIONS: tuple[tuple[str, str, str], ...] = (
     (
         "Part-of-speech model en.bin: CC BY-SA 4.0",
         "crates/slopvac-pos/model/LICENSE-MODEL.md",
+        "CC-BY-SA-4.0",
     ),
-    ("Tagger and tokenizer ported from prose: MIT", "crates/slopvac-pos/LICENSE-prose"),
-    ("PCRE2 (vendored C library)", "crates/slopvac-pcre2/licenses/PCRE2.txt"),
-    ("sljit (PCRE2's JIT compiler)", "crates/slopvac-pcre2/licenses/SLJIT.txt"),
+    (
+        "The legal code of CC BY-SA 4.0, from "
+        "https://creativecommons.org/licenses/by-sa/4.0/legalcode.txt",
+        "crates/slopvac/licenses/CC-BY-SA-4.0-legalcode.txt",
+        "CC-BY-SA-4.0",
+    ),
+    (
+        "Tagger and tokenizer ported from prose: MIT",
+        "crates/slopvac-pos/LICENSE-prose",
+        "MIT",
+    ),
+    (
+        "PCRE2 (vendored C library)",
+        "crates/slopvac-pcre2/licenses/PCRE2.txt",
+        "BSD-3-Clause",
+    ),
+    (
+        "sljit (PCRE2's JIT compiler)",
+        "crates/slopvac-pcre2/licenses/SLJIT.txt",
+        "BSD-2-Clause",
+    ),
 )
 
 #: Crates that publish no licence file, with the upstream file at the commit the published
@@ -65,6 +93,16 @@ UNICODE_TABLES = (
 
 #: Names of licence and notice files that a crate carries beside code it bundles.
 NOTICE_NAMES = ("license", "licence", "copying", "copyright", "notice")
+#: The SPDX ids of each bundled licence file that the notices print, by crate and path. The
+#: ICU file of tree-sitter holds the ICU 58 notice (Unicode-DFS-2016) and, for its IBM
+#: headers, the ICU 1.8.1 to 57.1 licence (ICU); deny.toml clarifies tree-sitter to match.
+BUNDLED_LICENCES: dict[tuple[str, str], tuple[str, ...]] = {
+    ("regex-syntax", "src/unicode_tables/LICENSE-UNICODE"): ("Unicode-DFS-2016",),
+    ("ring", "src/polyfill/once_cell/LICENSE-MIT"): ("MIT",),
+    ("ring", "third_party/fiat/LICENSE"): ("Apache-2.0",),
+    ("tree-sitter", "src/unicode/LICENSE"): ("Unicode-DFS-2016", "ICU"),
+    ("tree-sitter", "src/wasm-stdlib/libc/LICENSE"): ("MIT",),
+}
 
 HEADER = """\
 Third-party notices for slopvac
@@ -169,6 +207,15 @@ def crate_list(report: dict) -> str:
     )
 
 
+def crate_licences(report: dict) -> set[str]:
+    """The SPDX ids of the licence texts that the third-party crates get."""
+    return {
+        licence["id"]
+        for licence in report["licenses"]
+        if any(not first_party(u["crate"]) for u in licence["used_by"])
+    }
+
+
 def licence_texts(report: dict) -> str:
     """Each distinct licence text once, with the crates that it covers."""
     users: dict[tuple[str, str, str], set[str]] = {}
@@ -205,11 +252,13 @@ def own_text(licence: dict, package: dict) -> str:
     return plain((ROOT / path).read_text(encoding="utf-8"))
 
 
-def bundled_notices(report: dict, printed: str) -> str:
+def bundled_notices(report: dict, printed: str) -> tuple[str, set[str]]:
     """The licence and notice files that cargo-about does not read: those below a crate's
-    root, beside bundled code, and NOTICE files. A text already in ``printed`` is left out."""
+    root, beside bundled code, and NOTICE files, with the SPDX ids of the ones printed. A
+    text already in ``printed`` is left out."""
     seen = [" ".join(printed.split())]
     found = []
+    ids: set[str] = set()
     for entry in sorted(
         report["crates"], key=lambda e: (e["package"]["name"], e["package"]["version"])
     ):
@@ -225,9 +274,17 @@ def bundled_notices(report: dict, printed: str) -> str:
             if any(words in earlier for earlier in seen):
                 continue
             seen.append(words)
-            where = f"{package['name']} {package['version']}: {path.relative_to(root).as_posix()}"
+            relative = path.relative_to(root).as_posix()
+            spdx = BUNDLED_LICENCES.get((package["name"], relative))
+            if spdx is None:
+                raise SystemExit(
+                    f"{package['name']}: {relative} is a bundled licence without SPDX ids: "
+                    "add them to BUNDLED_LICENCES"
+                )
+            ids.update(spdx)
+            where = f"{package['name']} {package['version']}: {relative}"
             found.append(f"{'-' * 80}\n{where}\n{'-' * 80}\n\n{text}")
-    return "\n\n".join(found)
+    return "\n\n".join(found), ids
 
 
 def is_bundled_notice(path: Path) -> bool:
@@ -338,20 +395,39 @@ def unicode_section() -> str:
     )
 
 
-def render(report: dict, sysroot: Path, release: str) -> str:
+def render(report: dict, sysroot: Path, release: str) -> tuple[str, str]:
+    """The notices, and the SPDX expression of every licence that they print: slopvac's
+    own first, then the rest in order, joined by AND."""
     parts = [HEADER.rstrip("\n")]
-    for title, path in SECTIONS:
+    # The standard library's MIT and Apache-2.0, musl's MIT and the Unicode tables' licence.
+    ids = {spdx for _, _, spdx in SECTIONS} | {"MIT", "Apache-2.0", "Unicode-3.0"}
+    for title, path, _ in SECTIONS:
         parts += [heading(title), plain((ROOT / path).read_text(encoding="utf-8"))]
     parts += [heading("Rust crates"), crate_list(report)]
     parts += [heading("Licence texts of the Rust crates"), licence_texts(report)]
-    bundled = bundled_notices(report, "\n\n".join(parts))
+    bundled, bundled_ids = bundled_notices(report, "\n\n".join(parts))
     parts += [heading("Licences of code that the Rust crates bundle"), bundled]
     parts += [std_section(sysroot, release), musl_section(sysroot), unicode_section()]
-    return "\n\n".join(parts) + "\n"
+    others = sorted((ids | bundled_ids | crate_licences(report)) - {OWN_LICENCE})
+    return "\n\n".join(parts) + "\n", " AND ".join([OWN_LICENCE, *others])
+
+
+def write_licence(manifest: Path, expression: str) -> None:
+    """Set the `license` line of a Cargo.toml or pyproject.toml to ``expression``."""
+    text = manifest.read_text(encoding="utf-8")
+    line = re.compile(r'^license(?:\.workspace = true| = "[^"\n]*")$', re.MULTILINE)
+    if len(line.findall(text)) != 1:
+        raise SystemExit(f"{manifest} has no single licence line to write the expression to")
+    updated = line.sub(lambda _: f'license = "{expression}"', text)
+    if updated != text:
+        manifest.write_text(updated, encoding="utf-8")
 
 
 def main() -> int:
-    OUTPUT.write_text(render(licence_report(), *toolchain()), encoding="utf-8")
+    text, expression = render(licence_report(), *toolchain())
+    OUTPUT.write_text(text, encoding="utf-8")
+    for manifest in MANIFESTS:
+        write_licence(ROOT / manifest, expression)
     return 0
 
 
