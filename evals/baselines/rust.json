@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "commit": "a49a81291c12b000535a19f4a69086b662d7cb02",
+  "commit": "9e80dd4fcf6a403a589a91fae489270f6865f99e",
   "manifest_sha256": "0546711beca9aa4386c2dfedd841064d22ca535ce90f8871cf7aa4f3379dbd07",
   "human_words": 395045,
   "rules": {
@@ -618,7 +618,7 @@
         "hits": 0,
         "n": 2
       },
-      "human_findings": 142
+      "human_findings": 155
     },
     "core:prose-craft.directional-ref": {
       "human_findings": 123
@@ -822,7 +822,7 @@
       "human_findings": 2
     },
     "core:prose-inclusive.device-assumption": {
-      "human_findings": 50
+      "human_findings": 55
     },
     "core:prose-inclusive.exclusive": {
       "recall": {
@@ -917,7 +917,7 @@
         "hits": 0,
         "n": 2
       },
-      "human_findings": 89
+      "human_findings": 91
     },
     "core:prose-inflation.slop-lexicon": {
       "recall": {
@@ -1075,7 +1075,7 @@
         "hits": 0,
         "n": 5
       },
-      "human_findings": 112
+      "human_findings": 113
     },
     "core:ste-practices.phrasal-verb": {
       "recall": {
@@ -1117,7 +1117,7 @@
       "human_findings": 72
     },
     "core:ste-procedural.instruction-not-imperative": {
-      "human_findings": 512
+      "human_findings": 518
     },
     "core:ste-procedural.multiple-instructions-per-sentence": {
       "human_findings": 63
