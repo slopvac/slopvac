@@ -118,8 +118,82 @@
       "scope": "sentence",
       "match": {
         "kind": "pattern",
-        "pattern": "^\\s*(?:(?:The|This|That|A|An)\\s+\\w+(?:\\s+\\w+)?\\s+(?:must|should|shall|needs?\\s+to|has\\s+to|is\\s+required\\s+to|will\\s+need\\s+to)\\b|(?:You|The\\s+user|The\\s+operator|The\\s+reader)\\s+(?:must|should|shall|will|can|may)\\s+\\w+|It\\s+is\\s+(?:necessary|recommended|required|advisable)\\s+to\\b)",
-        "ignore_case": false
+        "pattern": "^\\s*(?:(?:The|This|That|A|An)\\s+\\w+(?:\\s+\\w+)?\\s+(?:must|should|shall|needs?\\s+to|has\\s+to|is\\s+required\\s+to|will\\s+need\\s+to)\\b|(?:You|The\\s+user|The\\s+operator|The\\s+reader)\\s+(?:must|should|shall|will|can|may)\\s+\\w+|It\\s+is\\s+(?:necessary|recommended|required|advisable)\\s+to\\b|(?:The|This|That|A|An)\\s+(?:\\x00|(?<w1>(?:\\w+(?:[-.]\\w+)*)))(?:['’]s)?(?:\\s+(?:\\x00|(?<w2>(?:\\w+(?:[-.]\\w+)*)))(?:['’]s)?)??(?:\\s+(?:\\x00|(?<w3>(?:\\w+(?:[-.]\\w+)*)))(?:['’]s)?)??(?:\\s+(?:\\x00|(?<w4>(?:\\w+(?:[-.]\\w+)*)))(?:['’]s)?)??(?:\\s+(?:\\x00|(?<w5>(?:\\w+(?:[-.]\\w+)*)))(?:['’]s)?)??(?:\\s+(?:\\x00|(?<w6>(?:\\w+(?:[-.]\\w+)*)))(?:['’]s)?)??\\s+(?:must|should|shall|needs?\\s+to|has\\s+to|is\\s+required\\s+to|will\\s+need\\s+to)\\b)",
+        "ignore_case": false,
+        "pos": [
+          {
+            "group": "w1",
+            "tags": [
+              "JJ",
+              "JJR",
+              "JJS",
+              "NN",
+              "NNS",
+              "NNP",
+              "NNPS"
+            ]
+          },
+          {
+            "group": "w2",
+            "tags": [
+              "JJ",
+              "JJR",
+              "JJS",
+              "NN",
+              "NNS",
+              "NNP",
+              "NNPS"
+            ]
+          },
+          {
+            "group": "w3",
+            "tags": [
+              "JJ",
+              "JJR",
+              "JJS",
+              "NN",
+              "NNS",
+              "NNP",
+              "NNPS"
+            ]
+          },
+          {
+            "group": "w4",
+            "tags": [
+              "JJ",
+              "JJR",
+              "JJS",
+              "NN",
+              "NNS",
+              "NNP",
+              "NNPS"
+            ]
+          },
+          {
+            "group": "w5",
+            "tags": [
+              "JJ",
+              "JJR",
+              "JJS",
+              "NN",
+              "NNS",
+              "NNP",
+              "NNPS"
+            ]
+          },
+          {
+            "group": "w6",
+            "tags": [
+              "JJ",
+              "JJR",
+              "JJS",
+              "NN",
+              "NNS",
+              "NNP",
+              "NNPS"
+            ]
+          }
+        ]
       },
       "exceptions": [
         {
@@ -153,7 +227,7 @@
       "citation": {
         "source": "ASD-STE100",
         "ste_ref": "9:5.3",
-        "note": "Three alternates covering the three ways a step loses its imperative: a subject plus an obligation modal, a reader-as-subject construction, and an impersonal \"it is necessary to\" opener. Deliberately not a general \"does the sentence start with a verb\" test, which needs a tagger and misfires on every legitimate descriptive sentence inside a procedure. note-block is excepted because notes are descriptive by rule and must not be imperative. Tested: all three bad examples match, all three good examples do not, and the descriptive \"The worker drains the queue\" does not match."
+        "note": "Three alternates covering the three ways a step loses its imperative: a subject plus an obligation modal, a reader-as-subject construction, and an impersonal \"it is necessary to\" opener. Deliberately not a general \"does the sentence start with a verb\" test, which needs a tagger and misfires on every legitimate descriptive sentence inside a procedure. note-block is excepted because notes are descriptive by rule and must not be imperative. Tested: all three bad examples match, all three good examples do not, and the descriptive \"The worker drains the queue\" does not match. A longer subject, of up to six words between the determiner and the modal, needs the tagger (slopvac-2jwf.5): each word must be tagged as an adjective or a noun, and an inline code span fills a place untested. A subject with a relative clause or a prepositional phrase stays silent. In the accuracy corpus the longer subject adds 15 matches in the human documents and none in the stated-LLM ones, and loses none."
       }
     },
     {

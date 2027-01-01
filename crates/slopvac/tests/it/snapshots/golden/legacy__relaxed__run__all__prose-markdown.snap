@@ -14,8 +14,8 @@ expression: "run_record(code, &summary)"
       },
       "weak": {
         "errors": 0,
-        "findings": 65,
-        "per_100_words": 0.419,
+        "findings": 66,
+        "per_100_words": 0.426,
         "warnings": 9
       }
     },
@@ -77,10 +77,10 @@ expression: "run_record(code, &summary)"
       {
         "category": "ai-tells-structure",
         "errors": 0,
-        "findings": 53,
-        "per_100_words": 0.342,
+        "findings": 54,
+        "per_100_words": 0.348,
         "score": 99.6,
-        "suggestions": 52,
+        "suggestions": 53,
         "warnings": 1
       },
       {
@@ -158,10 +158,10 @@ expression: "run_record(code, &summary)"
       {
         "category": "prose-inflation",
         "errors": 0,
-        "findings": 38,
-        "per_100_words": 0.245,
+        "findings": 37,
+        "per_100_words": 0.239,
         "score": 97.2,
-        "suggestions": 20,
+        "suggestions": 19,
         "warnings": 18
       },
       {
@@ -280,8 +280,8 @@ expression: "run_record(code, &summary)"
     "per_100_words": 1.342,
     "prose": {
       "errors": 3,
-      "findings": 134,
-      "per_100_words": 0.865,
+      "findings": 133,
+      "per_100_words": 0.858,
       "warnings": 26
     },
     "score": 96.9,

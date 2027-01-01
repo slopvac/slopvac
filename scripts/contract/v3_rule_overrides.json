@@ -2974,7 +2974,7 @@
     }
   },
   "ste-sentences.omitted-subject": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 37) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 37) sets the rule text, which the frozen 2.x YAML does not carry. 3.x also matches any past participle, which a `pos` entry tests (slopvac-2jwf.5).",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -3005,7 +3005,24 @@
           }
         ]
       }
-    }
+    },
+    "source_pattern_sha256": "7ee98e4d57b2b7c1bb4c8b0be14132edaf1851a97069984991f726ecd6b9d0b2",
+    "pattern": "^\\s*(?:If|When|Once)\\s+(?:installed|configured|enabled|disabled|set|present|missing|deleted|done|complete|completed|ready|needed|required|applicable)\\s*,|^\\s*(?:If|When|Once)\\s+(?<participle>[a-z]+(?:-[a-z]+)*)\\s*,",
+    "match_fields": {
+      "pos": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": [
+          {
+            "group": "participle",
+            "tags": [
+              "VBN"
+            ]
+          }
+        ]
+      }
+    },
+    "source_note_sha256": "e30b8a453a5f2eec02e12a10b292ba3866034d4fb81eb8f707cc06064e29076d",
+    "note": "STE 9:4.2 also forbids contractions. That branch was removed after human labelling judged every contraction finding a false positive (\"I'll cover\", \"I don't mention\"): contractions are ordinary prose outside a controlled language, and the defect that recurs in runbooks is the subject-elided conditional opener. The branch anchors on the line start rather than on capitalization, so case folding is safe. A past participle outside the list (`If provided,`) fires when the tagger reads it as one (`VBN`), and the list stays for the words the tagger reads otherwise (slopvac-2jwf.5). In the human documents of the accuracy corpus the tag adds 4 matches, all omitted subjects, and loses none."
   },
   "ste-sentences.sentence-not-short-or-clear": {
     "why": "3.x only: the owner's rule review (2026-12-24, rule 38) sets the rule text, which the frozen 2.x YAML does not carry.",
@@ -3605,7 +3622,7 @@
     }
   },
   "ste-procedural.instruction-not-imperative": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 55) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 55) sets the rule text, which the frozen 2.x YAML does not carry. 3.x also matches a longer subject, which its `pos` entries test (slopvac-2jwf.5).",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -3619,7 +3636,90 @@
         "source_sha256": "51c292338054586c3666f26f9980010d3e4f96499dfa16161b60c33e114d6dc4",
         "value": "step isn't in the imperative: {match} -- the reader can't tell whether to act now. Write it as a command"
       }
-    }
+    },
+    "source_pattern_sha256": "93fffa60c4e9388796e6b43b93235f6610c3d62cd7716f1b30df53aa4eff6fd0",
+    "pattern": "^\\s*(?:(?:The|This|That|A|An)\\s+\\w+(?:\\s+\\w+)?\\s+(?:must|should|shall|needs?\\s+to|has\\s+to|is\\s+required\\s+to|will\\s+need\\s+to)\\b|(?:You|The\\s+user|The\\s+operator|The\\s+reader)\\s+(?:must|should|shall|will|can|may)\\s+\\w+|It\\s+is\\s+(?:necessary|recommended|required|advisable)\\s+to\\b|(?:The|This|That|A|An)\\s+(?:\\x00|(?<w1>(?:\\w+(?:[-.]\\w+)*)))(?:['’]s)?(?:\\s+(?:\\x00|(?<w2>(?:\\w+(?:[-.]\\w+)*)))(?:['’]s)?)??(?:\\s+(?:\\x00|(?<w3>(?:\\w+(?:[-.]\\w+)*)))(?:['’]s)?)??(?:\\s+(?:\\x00|(?<w4>(?:\\w+(?:[-.]\\w+)*)))(?:['’]s)?)??(?:\\s+(?:\\x00|(?<w5>(?:\\w+(?:[-.]\\w+)*)))(?:['’]s)?)??(?:\\s+(?:\\x00|(?<w6>(?:\\w+(?:[-.]\\w+)*)))(?:['’]s)?)??\\s+(?:must|should|shall|needs?\\s+to|has\\s+to|is\\s+required\\s+to|will\\s+need\\s+to)\\b)",
+    "match_fields": {
+      "pos": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": [
+          {
+            "group": "w1",
+            "tags": [
+              "JJ",
+              "JJR",
+              "JJS",
+              "NN",
+              "NNS",
+              "NNP",
+              "NNPS"
+            ]
+          },
+          {
+            "group": "w2",
+            "tags": [
+              "JJ",
+              "JJR",
+              "JJS",
+              "NN",
+              "NNS",
+              "NNP",
+              "NNPS"
+            ]
+          },
+          {
+            "group": "w3",
+            "tags": [
+              "JJ",
+              "JJR",
+              "JJS",
+              "NN",
+              "NNS",
+              "NNP",
+              "NNPS"
+            ]
+          },
+          {
+            "group": "w4",
+            "tags": [
+              "JJ",
+              "JJR",
+              "JJS",
+              "NN",
+              "NNS",
+              "NNP",
+              "NNPS"
+            ]
+          },
+          {
+            "group": "w5",
+            "tags": [
+              "JJ",
+              "JJR",
+              "JJS",
+              "NN",
+              "NNS",
+              "NNP",
+              "NNPS"
+            ]
+          },
+          {
+            "group": "w6",
+            "tags": [
+              "JJ",
+              "JJR",
+              "JJS",
+              "NN",
+              "NNS",
+              "NNP",
+              "NNPS"
+            ]
+          }
+        ]
+      }
+    },
+    "source_note_sha256": "0a631c8db84d1b3ac55b4bfe94c4a9e7281f548eeb49c94a0ac975925efab14d",
+    "note": "Three alternates covering the three ways a step loses its imperative: a subject plus an obligation modal, a reader-as-subject construction, and an impersonal \"it is necessary to\" opener. Deliberately not a general \"does the sentence start with a verb\" test, which needs a tagger and misfires on every legitimate descriptive sentence inside a procedure. note-block is excepted because notes are descriptive by rule and must not be imperative. Tested: all three bad examples match, all three good examples do not, and the descriptive \"The worker drains the queue\" does not match. A longer subject, of up to six words between the determiner and the modal, needs the tagger (slopvac-2jwf.5): each word must be tagged as an adjective or a noun, and an inline code span fills a place untested. A subject with a relative clause or a prepositional phrase stays silent. In the accuracy corpus the longer subject adds 15 matches in the human documents and none in the stated-LLM ones, and loses none."
   },
   "ste-procedural.condition-after-command": {
     "why": "3.x only: the owner's rule review (2026-12-24, rule 56) sets the rule text, which the frozen 2.x YAML does not carry.",
@@ -4308,7 +4408,7 @@
     }
   },
   "prose-inflation.nominalized-verb": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 78) sets the rule text, which the frozen 2.x YAML does not carry. The owner's rule review (2026-12-25, slopvac-sc49.19) folds ste-verbs.nominalized-action (rule 31) and its light verbs into this rule. Rule 31's own pattern is kept whole as an alternative, so its al and ing endings and carry\\s+out still match (review r1). The ing branch takes action uses only: after make, provide, give or take, the noun needs a or an, or a following of, so 'railing' stays clean (review r6). A closed list of concrete ment nouns (document, comment and the like) names a thing, not an action, so both light-verb branches skip it. \"Take precedence\" is a fixed idiom (slopvac-8l4.24.167), so both light-verb branches skip precedence after take and takes. Two further branches report an unlisted ing action noun after perform, conduct or carry out (with or without an article) and after do with an article, when a clause end or a closing word follows (slopvac-sc49.60); a closed list of non-action ing words (nothing, finding, setting and the like) stays silent, and do without an article stays silent because it reads a gerund subject.",
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 78) sets the rule text, which the frozen 2.x YAML does not carry. The owner's rule review (2026-12-25, slopvac-sc49.19) folds ste-verbs.nominalized-action (rule 31) and its light verbs into this rule. Rule 31's own pattern is kept whole as an alternative, so its al and ing endings and carry\\s+out still match (review r1). The ing branch takes action uses only: after make, provide, give or take, the noun needs a or an, or a following of, so 'railing' stays clean (review r6). A closed list of concrete ment nouns (document, comment and the like) names a thing, not an action, so both light-verb branches skip it. \"Take precedence\" is a fixed idiom (slopvac-8l4.24.167), so both light-verb branches skip precedence after take and takes. Two further branches report an unlisted ing action noun after perform, conduct or carry out (with or without an article) and after do with an article, when a clause end or a closing word follows (slopvac-sc49.60); a closed list of non-action ing words (nothing, finding, setting and the like) stays silent, and do without an article stays silent because it reads a gerund subject. The suffix word must be a noun that no noun follows, which `pos` entries test (slopvac-2jwf.5).",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -4345,12 +4445,57 @@
       }
     },
     "source_pattern_sha256": "9b7498eace8df80bc47e2946df31cdff9e24b22e6f52df6f796e1aeba7d6d847",
-    "pattern": "\\b(?:perform|performs|performed|conduct|conducts|conducted|carry out|carries out|carried out|undertake|undertakes|undertook|effect|effects|effected|achieve|achieves|achieved|do|does|did|make|makes|provide|provides|give|gives|(?:take|takes)(?!\\s+precedence\\b))(?!\\s+(?:(?:a|an|the|any|some)\\s+)?(?:document|comment|element|segment|environment|argument|fragment|instrument|moment|department|apartment|attachment)s?\\b)\\s+(?:a|an|the|any|some)?\\s*\\w*(?:tion|tions|ment|ments|ance|ence|sion|sions|ysis|yses)\\b|\\b(?:make|makes|made) (?:a|the) (?:decision|choice|selection|determination|comparison|attempt|request|change)\\b|\\b(?:take|takes|took) (?:a|the) (?:look|decision|measurement)\\b|\\b(?:provide|provides|provided) support for\\b|\\b(?:is|are|was|were) (?:responsible for|in charge of) \\w+ing\\b|\\b(?:do|does|did|perform[s]?|make[s]?|carry\\s+out|conduct[s]?|provide[s]?|give[s]?|take[s]?(?!\\s+precedence\\b))(?!\\s+(?:(?:a|an|the|any|some)\\s+)?(?:document|comment|element|segment|environment|argument|fragment|instrument|moment|department|apartment|attachment)s?\\b)\\s+(?:a|an|the)?\\s*\\w+(?:tion|sion|ment|ance|ence|al)\\b|\\b(?:do|does|did|perform[s]?|carry\\s+out|conduct[s]?)\\s+(?:(?:a|an|the)\\s+)?(?:following\\b|(?:warning|reading|accounting|testing|checking|logging|tracking|handling|processing|indexing|rebalancing|sampling|monitoring|reporting|scanning|polling|parsing|sorting|filtering|cleaning)\\b(?=\\s*(?:[.,;:!?)]|$)|\\s+(?:of|when|if|before|after|on|to|for|at)\\b))|\\b(?:make[s]?|provide[s]?|give[s]?|take[s]?)\\s+(?:(?:a|an)\\s+(?:warning|reading|accounting|testing|checking|logging|tracking|handling|processing|indexing|rebalancing|sampling|monitoring|reporting|scanning|polling|parsing|sorting|filtering|cleaning)\\b(?=\\s*(?:[.,;:!?)]|$)|\\s+(?:of|when|if|before|after|on|to|for|at)\\b)|(?:the\\s+)?(?:warning|reading|accounting|testing|checking|logging|tracking|handling|processing|indexing|rebalancing|sampling|monitoring|reporting|scanning|polling|parsing|sorting|filtering|cleaning)\\b(?=\\s+of\\b))|\\b(?:perform|performs|performed|conduct|conducts|conducted|carry\\s+out|carries\\s+out|carried\\s+out)\\s+(?:(?:a|an|the)\\s+)?(?!(?:nothing|something|anything|everything|morning|evening|ceiling|building|railing|drawing|finding|findings|setting|settings|heading|padding|during|string|spring|swing|bring|sibling|following)\\b)\\w{3,}ing\\b(?=\\s*(?:[.,;:!?)]|$)|\\s+(?:of|and|or|across|in|with|during|between|per|from|by|against|over|within|through|via|as|while|until|into|under|when|if|before|after|on|to|for|at)\\b)|\\b(?:do|does|did)\\s+(?:a|an|the)\\s+(?!(?:nothing|something|anything|everything|morning|evening|ceiling|building|railing|drawing|finding|findings|setting|settings|heading|padding|during|string|spring|swing|bring|sibling|following)\\b)\\w{3,}ing\\b(?=\\s*(?:[.,;:!?)]|$)|\\s+(?:of|and|or|across|in|with|during|between|per|from|by|against|over|within|through|via|as|while|until|into|under|when|if|before|after|on|to|for|at)\\b)",
+    "pattern": "\\b(?:perform|performs|performed|conduct|conducts|conducted|carry out|carries out|carried out|undertake|undertakes|undertook|effect|effects|effected|achieve|achieves|achieved|do|does|did|make|makes|provide|provides|give|gives|(?:take|takes)(?!\\s+precedence\\b))(?!\\s+(?:(?:a|an|the|any|some)\\s+)?(?:document|comment|element|segment|environment|argument|fragment|instrument|moment|department|apartment|attachment)s?\\b)\\s+(?:(?:a|an|the|any|some)\\b)?\\s*(?=(?<noun1>[\\w-]+))\\w*(?:tion|tions|ment|ments|ance|ence|sion|sions|ysis|yses)\\b|\\b(?:make|makes|made) (?:a|the) (?:decision|choice|selection|determination|comparison|attempt|request|change)\\b|\\b(?:take|takes|took) (?:a|the) (?:look|decision|measurement)\\b|\\b(?:provide|provides|provided) support for\\b|\\b(?:is|are|was|were) (?:responsible for|in charge of) \\w+ing\\b|\\b(?:do|does|did|perform[s]?|make[s]?|carry\\s+out|conduct[s]?|provide[s]?|give[s]?|take[s]?(?!\\s+precedence\\b))(?!\\s+(?:(?:a|an|the|any|some)\\s+)?(?:document|comment|element|segment|environment|argument|fragment|instrument|moment|department|apartment|attachment)s?\\b)\\s+(?:(?:a|an|the)\\b)?\\s*(?=(?<noun2>[\\w-]+))\\w+(?:tion|sion|ment|ance|ence|al)\\b|\\b(?:do|does|did|perform[s]?|carry\\s+out|conduct[s]?)\\s+(?:(?:a|an|the)\\s+)?(?:following\\b|(?:warning|reading|accounting|testing|checking|logging|tracking|handling|processing|indexing|rebalancing|sampling|monitoring|reporting|scanning|polling|parsing|sorting|filtering|cleaning)\\b(?=\\s*(?:[.,;:!?)]|$)|\\s+(?:of|when|if|before|after|on|to|for|at)\\b))|\\b(?:make[s]?|provide[s]?|give[s]?|take[s]?)\\s+(?:(?:a|an)\\s+(?:warning|reading|accounting|testing|checking|logging|tracking|handling|processing|indexing|rebalancing|sampling|monitoring|reporting|scanning|polling|parsing|sorting|filtering|cleaning)\\b(?=\\s*(?:[.,;:!?)]|$)|\\s+(?:of|when|if|before|after|on|to|for|at)\\b)|(?:the\\s+)?(?:warning|reading|accounting|testing|checking|logging|tracking|handling|processing|indexing|rebalancing|sampling|monitoring|reporting|scanning|polling|parsing|sorting|filtering|cleaning)\\b(?=\\s+of\\b))|\\b(?:perform|performs|performed|conduct|conducts|conducted|carry\\s+out|carries\\s+out|carried\\s+out)\\s+(?:(?:a|an|the)\\s+)?(?!(?:nothing|something|anything|everything|morning|evening|ceiling|building|railing|drawing|finding|findings|setting|settings|heading|padding|during|string|spring|swing|bring|sibling|following)\\b)\\w{3,}ing\\b(?=\\s*(?:[.,;:!?)]|$)|\\s+(?:of|and|or|across|in|with|during|between|per|from|by|against|over|within|through|via|as|while|until|into|under|when|if|before|after|on|to|for|at)\\b)|\\b(?:do|does|did)\\s+(?:a|an|the)\\s+(?!(?:nothing|something|anything|everything|morning|evening|ceiling|building|railing|drawing|finding|findings|setting|settings|heading|padding|during|string|spring|swing|bring|sibling|following)\\b)\\w{3,}ing\\b(?=\\s*(?:[.,;:!?)]|$)|\\s+(?:of|and|or|across|in|with|during|between|per|from|by|against|over|within|through|via|as|while|until|into|under|when|if|before|after|on|to|for|at)\\b)",
     "source_note_sha256": "446acff09829ba3f5754a153248d98a4439b3810699c5dd4144bd6c24972152a",
-    "note": "SLOP AXIS on a measured base rate: 0.9 hits per 10k words across 147,473 words of human-written technical documentation, against a slop-axis median of 0.8. From Openly's VerbingNouns, widened past its perform/do/run trio to the full light-verb set and anchored so a real noun phrase (\"the validation step\") stays clean. `do`, `make`, `provide`, `give` and `take` count as light verbs only before a noun with a nominalising suffix, which came with the ste-verbs rule that the owner's rule review (2026-12-25) folded into this rule: \"do a verification\" fires, and \"make a backup\" names a real action on a real object and stays clean. `run` is not a light verb: \"run the migration\" names a real action. This is the register prose-density.passive-density measures in aggregate, caught one phrase at a time. Advisory at relaxed: formal-report register is a genre."
+    "note": "SLOP AXIS on a measured base rate: 0.9 hits per 10k words across 147,473 words of human-written technical documentation, against a slop-axis median of 0.8. From Openly's VerbingNouns, widened past its perform/do/run trio to the full light-verb set and anchored so a real noun phrase (\"the validation step\") stays clean. `do`, `make`, `provide`, `give` and `take` count as light verbs only before a noun with a nominalising suffix, which came with the ste-verbs rule that the owner's rule review (2026-12-25) folded into this rule: \"do a verification\" fires, and \"make a backup\" names a real action on a real object and stays clean. `run` is not a light verb: \"run the migration\" names a real action. This is the register prose-density.passive-density measures in aggregate, caught one phrase at a time. Advisory at relaxed: formal-report register is a genre. After a light verb, a word with a nominalising suffix must be tagged as a noun that no noun follows (slopvac-2jwf.5), so `make traditional` and `make a configuration change` stay silent. In the accuracy corpus this drops 26 human and 5 stated-LLM matches, which by one reader's judgement are adjectives, noun modifiers or names.",
+    "match_fields": {
+      "pos": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": [
+          {
+            "group": "noun1",
+            "tags": [
+              "NN",
+              "NNS",
+              "NNP",
+              "NNPS"
+            ]
+          },
+          {
+            "group": "noun1",
+            "token": "next",
+            "not_tags": [
+              "NN",
+              "NNS",
+              "NNP",
+              "NNPS"
+            ]
+          },
+          {
+            "group": "noun2",
+            "tags": [
+              "NN",
+              "NNS",
+              "NNP",
+              "NNPS"
+            ]
+          },
+          {
+            "group": "noun2",
+            "token": "next",
+            "not_tags": [
+              "NN",
+              "NNS",
+              "NNP",
+              "NNPS"
+            ]
+          }
+        ]
+      }
+    }
   },
   "prose-inflation.document-preamble": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 79) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 79) sets the rule text, which the frozen 2.x YAML does not carry. 3.x also matches the tutorial forms (slopvac-2jwf.5).",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -4381,7 +4526,11 @@
           }
         ]
       }
-    }
+    },
+    "source_pattern_sha256": "31bd77769a59101ae21b23319a4bb993cc340ba7987d7202a54f8a880e1166de",
+    "pattern": "\\bthe (?:purpose|aim|goal|intent|objective) of this\\s+(?:document|page|guide|topic|article|section|README|readme)\\b|\\bthis (?:document|page|guide|topic|article|README|readme|tutorial)\\s+(?:describes|explains|shows|covers|outlines|details|introduces|walks you through|will (?:describe|explain|show|cover))\\b|\\bin this (?:document|page|guide|topic|article|post)\\b|\\bby the end of this\\s+(?:document|page|guide|topic|article|tutorial)\\b|(?:^|(?<=[.!?]\\s)|(?<=[.!?]\\s\\s))in this tutorial\\b",
+    "source_note_sha256": "dd0cc4b44a3c18fd6a697badd51c3bb781c24fe9b2b1839d7855ad8fad2f8bbc",
+    "note": "SLOP AXIS on a measured base rate, and the strongest ratio in the set: 0.7 hits per 10k words across 147,473 words of human-written technical documentation (slop-axis median 0.8), against 177 per 10k on a synthetic generated-slop fixture -- roughly 250x. Announcing the document's own subject before stating any of it is the canonical opening move of generated prose, which is why it is enforced at every tier. From Splunk's UserFocus; the `allows you to` half of that rule lives in prose-agency.false-agency. prose-craft.self-reference covers \"this section\" mid-document. Mechanised half of the structure catalog's \"Meta-narration\" tell. `This tutorial explains` and a sentence that opens on `In this tutorial` match too (slopvac-2jwf.5). In the human documents of the accuracy corpus they add 24 matches, 21 of them announcements by one reader's judgement."
   },
   "prose-inflation.apologizing": {
     "why": "3.x only: the owner's rule review (2026-12-24, rule 80) sets the rule text, which the frozen 2.x YAML does not carry.",
@@ -4933,7 +5082,7 @@
     }
   },
   "ai-tells-structure.meta-narration-frames": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 98) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 98) sets the rule text, which the frozen 2.x YAML does not carry. 3.x also matches `we will` before a navigation verb (slopvac-2jwf.5).",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -4976,7 +5125,44 @@
           }
         ]
       }
-    }
+    },
+    "match_fields": {
+      "tokens": {
+        "source_sha256": "8d73276b1d75cde4fd08304b5146541c80a251e907d38c4e8381137fd2d084c8",
+        "value": [
+          "let's dive in",
+          "let's dive into",
+          "let's unpack",
+          "let's explore",
+          "let's take a look at",
+          "let's break this down",
+          "we'll explore",
+          "we'll walk through",
+          "in this guide",
+          "buckle up",
+          "we will cover",
+          "we'll cover",
+          "we will discuss",
+          "we'll discuss",
+          "we will explain",
+          "we'll explain",
+          "we will introduce",
+          "we'll introduce",
+          "we will go through",
+          "we'll go through",
+          "we will go over",
+          "we'll go over",
+          "we will look at",
+          "we'll look at",
+          "we will dive into",
+          "we'll dive into",
+          "we will explore",
+          "we will walk through"
+        ]
+      }
+    },
+    "source_note_sha256": "edc3c6e6ffaabfacd4dd7baa532c58ba3571a32773ea632031536fc4aee63564",
+    "note": "Mechanizable core. The document-opening frame is already mechanised as prose-inflation.document-preamble at a MEASURED 250x slop ratio; this token list reaches the mid-document and imperative forms that rule's anchors miss. Judgement remainder in ai-tells-structure.meta-narration-remainder. Overlaps upstream ai-tells.Metacommentary, ai-tells.UnpackExplore, and ai-tells.StructureAnnouncements, all of which stay enabled. `we will` and `we'll` before a navigation verb (cover, discuss, explain, introduce, go through, go over, look at, dive into) match too, as do `we will explore` and `we will walk through` (slopvac-2jwf.5). In the human documents of the accuracy corpus they add 10 matches, all announcements. `we will use` and other verbs stay silent."
   },
   "ai-tells-structure.meta-narration-remainder": {
     "why": "3.x only: the owner's rule review (2026-12-24, rule 99) sets the rule text, which the frozen 2.x YAML does not carry.",
@@ -9050,11 +9236,11 @@
     }
   },
   "docs-discipline.no-longer-change": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 240) sets the rule text, which the frozen 2.x YAML does not carry. The pattern adds a relative clause branch (slopvac-8l4.24.210): `which` or `that`, at most three words, then `no longer` and a verb. A be-verb before `no longer` stays silent, as do `that` after a check such as `verify` and an adjective after the phrase. These exclusions are a heuristic for runtime state: the adjective test is a list of states plus adjective endings such as -ed, -able or -ent. `\\K` starts the match at `no longer`. `contexts` skips change notes, as `history-narration` does.",
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 240) sets the rule text, which the frozen 2.x YAML does not carry. The pattern adds a relative clause branch (slopvac-8l4.24.210): `which` or `that`, at most three words, then `no longer` and a verb. A be-verb before `no longer` stays silent, as do `that` after a check such as `verify` and an adjective after the phrase. These exclusions are a heuristic for runtime state: the adjective test is a list of states plus adjective endings such as -ed, -able or -ent. `\\K` starts the match at `no longer`. `contexts` skips change notes, as `history-narration` does. A `pos` entry replaces the suffix guard of the clause form (slopvac-2jwf.5).",
     "source_pattern_sha256": "49536e5495860c567ee8b74d98458af84a806325f2507d603d3519e9859396a5",
-    "pattern": "\\b(no longer (?:supports?|supporting|requires?|requiring|accepts?|accepting|ships?|shipping|includes?|including|provides?|providing|uses?|using|needs?|needing|works?|working|resolves?|resolving|prints?|printing|loads?|loading|reads?|reading|writes?|writing|sends?|sending|creates?|creating|returns?|returning|applies|apply|applying|(?:is|are) (?:available|required))|(?:is|are) no longer (?:available|required|(?:supporting|requiring|accepting|shipping|including|providing|using|needing|working|resolving|printing|loading|reading|writing|sending|creating|returning|applying))|(?:which|(?<!\\bsure\\s)(?<!\\bcheck\\s)(?<!\\bchecks\\s)(?<!\\bverify\\s)(?<!\\bensure\\s)(?<!\\bconfirm\\s)(?<!\\bensures\\s)(?<!\\bverifies\\s)(?<!\\bconfirms\\s)that)\\b(?:\\s+(?!(?:is|are|was|were|be|been|being|(?:it|he|she|they|we|you|there|who)['’](?:s|re))\\s)(?:[\\w'’\\-/]|\\.(?=\\w))+){0,3}?\\s+\\Kno longer\\s+(?!(?:than|a|an|the|be|been|being|is|are|was|were)\\b)(?!(?:valid|needed|available|current|live|active|present|possible|true|safe|open|empty|alive|public)\\b)(?![a-z]*(?:ed|en|able|ible|ful|ive|ent|ant|ing)\\b)[a-z]+)\\b",
+    "pattern": "\\b(no longer (?:supports?|supporting|requires?|requiring|accepts?|accepting|ships?|shipping|includes?|including|provides?|providing|uses?|using|needs?|needing|works?|working|resolves?|resolving|prints?|printing|loads?|loading|reads?|reading|writes?|writing|sends?|sending|creates?|creating|returns?|returning|applies|apply|applying|(?:is|are) (?:available|required))|(?:is|are) no longer (?:available|required|(?:supporting|requiring|accepting|shipping|including|providing|using|needing|working|resolving|printing|loading|reading|writing|sending|creating|returning|applying))|(?:which|(?<!\\bsure\\s)(?<!\\bcheck\\s)(?<!\\bchecks\\s)(?<!\\bverify\\s)(?<!\\bensure\\s)(?<!\\bconfirm\\s)(?<!\\bensures\\s)(?<!\\bverifies\\s)(?<!\\bconfirms\\s)that)\\b(?:\\s+(?!(?:is|are|was|were|be|been|being|(?:it|he|she|they|we|you|there|who)['’](?:s|re))\\s)(?:[\\w'’\\-/]|\\.(?=\\w))+){0,3}?\\s+\\Kno longer\\s+(?!(?:than|a|an|the|be|been|being|is|are|was|were)\\b)(?!(?:valid|needed|available|current|live|active|present|possible|true|safe|open|empty|alive|public)\\b)(?=(?<verb>[a-z]+(?:-[a-z]+)*))[a-z]+)\\b",
     "source_note_sha256": "648ef75128132b53f4ad2b259a750333125312b6b22ee388b4aa1109846d731d",
-    "note": "\"no longer\" before a change verb narrates a delta. In the prototype run 81 of 83 uses described runtime state (\"the run is no longer live\"), so the phrase alone does not fire. It fires before a change verb, and before a verb that follows `which` or `that` and at most three words. In that clause form, a heuristic for runtime state keeps these silent: a be-verb before the phrase, `that` after a check such as `verify`, and an adjective after the phrase. The adjective is a word from a list of states such as `valid` or `public`, or a word that ends in -ed, -en, -able, -ible, -ful, -ive, -ent, -ant or -ing. The heuristic can miss a state outside the list, and it can skip a verb with one of those endings. Excluded at relaxed for the same genre reason as history-narration.",
+    "note": "\"no longer\" before a change verb narrates a delta. In the prototype run 81 of 83 uses described runtime state (\"the run is no longer live\"), so the phrase alone does not fire. It fires before a change verb, and before a verb that follows `which` or `that` and at most three words. In that clause form, a heuristic for runtime state keeps these silent: a be-verb before the phrase, `that` after a check such as `verify`, and an adjective after the phrase. The adjective is a word from a list of states such as `valid` or `public`, or a word that the tagger reads as an adjective, a past participle or an -ing form (slopvac-2jwf.5). The tag replaces a test of the word's ending, which skipped verbs such as `prevent` and `happen` and let states such as `correct` through. The heuristic can miss a state that the tagger reads as a verb. Excluded at relaxed for the same genre reason as history-narration.",
     "fields": {
       "contexts": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -9066,7 +9252,7 @@
       },
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Flags `no longer` before a change verb, and before a verb that follows `which` or `that` and at most three words. In that clause form, a heuristic for runtime state skips a be-verb before the phrase, `that` after a check such as `verify`, and a listed state or adjective ending after the phrase."
+        "value": "Flags `no longer` before a change verb, and before a verb that follows `which` or `that` and at most three words. In that clause form, a heuristic for runtime state skips a be-verb before the phrase, `that` after a check such as `verify`, and a listed state, or a word tagged as an adjective or participle, after the phrase."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -9098,6 +9284,23 @@
           {
             "bad": "The folder holds the prototype's layout, which benchhand no longer opens.",
             "good": "The folder holds the prototype's layout, which benchhand ignores."
+          }
+        ]
+      }
+    },
+    "match_fields": {
+      "pos": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": [
+          {
+            "group": "verb",
+            "not_tags": [
+              "JJ",
+              "JJR",
+              "JJS",
+              "VBG",
+              "VBN"
+            ]
           }
         ]
       }

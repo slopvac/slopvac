@@ -2,5 +2,7 @@
 source: crates/slopvac-rules/tests/it/core_rules.rs
 expression: out
 ---
+4316	core:ste-procedural.instruction-not-imperative	0..29	"A registry's token realm must"
 4342	core:ste-procedural.multiple-instructions-per-sentence	0..110	"The report starts with a line that marks it as untrusted provider output (`review-report-untrusted`), and then"
 4372	core:ste-procedural.multiple-instructions-per-sentence	0..7	"It then"
+4377	core:ste-procedural.instruction-not-imperative	0..19	"The 3.0 binary must"

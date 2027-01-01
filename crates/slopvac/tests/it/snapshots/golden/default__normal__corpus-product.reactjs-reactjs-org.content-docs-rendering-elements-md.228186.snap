@@ -11,9 +11,9 @@ expression: document
       "warnings": 1
     },
     "weak": {
-      "errors": 0,
-      "findings": 4,
-      "per_100_words": 1.026,
+      "errors": 1,
+      "findings": 5,
+      "per_100_words": 1.282,
       "warnings": 4
     }
   },
@@ -93,12 +93,12 @@ expression: document
     {
       "budget": null,
       "category": "ai-tells-structure",
-      "errors": 0,
-      "findings": 2,
-      "gating_per_100_words": 0.256,
+      "errors": 1,
+      "findings": 3,
+      "gating_per_100_words": 0.513,
       "over_budget": false,
-      "per_100_words": 0.513,
-      "score": 97.4,
+      "per_100_words": 0.769,
+      "score": 94.9,
       "suggestions": 0,
       "warnings": 2
     },
@@ -355,8 +355,24 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 0,
+  "errors": 1,
   "findings": [
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-structure",
+      "column": 79,
+      "end_column": 96,
+      "end_line": 23,
+      "line": 23,
+      "matched_text": "We will introduce",
+      "message": "meta-narration: We will introduce -- delete it. Navigation is the table of contents' job",
+      "rule_id": "core:ai-tells-structure.meta-narration-frames",
+      "severity": "error",
+      "span": {
+        "end": 637,
+        "start": 620
+      }
+    },
     {
       "ai_signal": "none",
       "category": "prose-craft",
@@ -706,12 +722,14 @@ expression: document
     }
   ],
   "gate": {
-    "passed": true,
-    "reasons": []
+    "passed": false,
+    "reasons": [
+      "1 error(s), limit 0"
+    ]
   },
   "paragraphs": 20,
   "path": "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186.md",
-  "per_100_words": 5.385,
+  "per_100_words": 5.641,
   "profile": "normal",
   "prose": {
     "errors": 0,
@@ -719,10 +737,10 @@ expression: document
     "per_100_words": 4.103,
     "warnings": 16
   },
-  "score": 73.1,
+  "score": 70.5,
   "sentences": 33,
   "suggestions": 0,
-  "total_findings": 21,
+  "total_findings": 22,
   "unchecked": [],
   "warnings": 21,
   "words": 390

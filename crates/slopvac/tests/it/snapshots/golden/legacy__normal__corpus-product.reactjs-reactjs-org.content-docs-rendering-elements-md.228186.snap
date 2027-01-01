@@ -11,9 +11,9 @@ expression: document
       "warnings": 0
     },
     "weak": {
-      "errors": 0,
-      "findings": 3,
-      "per_100_words": 0.769,
+      "errors": 1,
+      "findings": 4,
+      "per_100_words": 1.026,
       "warnings": 0
     }
   },
@@ -93,12 +93,12 @@ expression: document
     {
       "budget": 0.6,
       "category": "ai-tells-structure",
-      "errors": 1,
-      "findings": 1,
-      "gating_per_100_words": 0.256,
+      "errors": 2,
+      "findings": 2,
+      "gating_per_100_words": 0.513,
       "over_budget": false,
-      "per_100_words": 0.256,
-      "score": 87.2,
+      "per_100_words": 0.513,
+      "score": 74.4,
       "suggestions": 0,
       "warnings": 0
     },
@@ -355,8 +355,24 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 1,
+  "errors": 2,
   "findings": [
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-structure",
+      "column": 79,
+      "end_column": 96,
+      "end_line": 23,
+      "line": 23,
+      "matched_text": "We will introduce",
+      "message": "meta-narration: We will introduce -- delete it. Navigation is the table of contents' job",
+      "rule_id": "core:ai-tells-structure.meta-narration-frames",
+      "severity": "error",
+      "span": {
+        "end": 637,
+        "start": 620
+      }
+    },
     {
       "ai_signal": "none",
       "category": "prose-craft",
@@ -847,12 +863,12 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "1 error(s), limit 0"
+      "2 error(s), limit 0"
     ]
   },
   "paragraphs": 20,
   "path": "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186.md",
-  "per_100_words": 7.436,
+  "per_100_words": 7.692,
   "profile": "normal",
   "prose": {
     "errors": 0,
@@ -860,10 +876,10 @@ expression: document
     "per_100_words": 6.41,
     "warnings": 7
   },
-  "score": 75.0,
+  "score": 72.4,
   "sentences": 33,
   "suggestions": 21,
-  "total_findings": 29,
+  "total_findings": 30,
   "unchecked": [],
   "warnings": 7,
   "words": 390

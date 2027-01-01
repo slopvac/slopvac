@@ -201,11 +201,11 @@ expression: document
     {
       "budget": 0.3,
       "category": "prose-inflation",
-      "errors": 9,
-      "findings": 9,
-      "gating_per_100_words": 3.346,
+      "errors": 8,
+      "findings": 8,
+      "gating_per_100_words": 2.974,
       "over_budget": true,
-      "per_100_words": 3.346,
+      "per_100_words": 2.974,
       "score": 0.0,
       "suggestions": 0,
       "warnings": 0
@@ -355,7 +355,7 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 27,
+  "errors": 26,
   "findings": [
     {
       "ai_signal": "none",
@@ -483,22 +483,6 @@ expression: document
       "span": {
         "end": 289,
         "start": 267
-      }
-    },
-    {
-      "ai_signal": "none",
-      "category": "prose-inflation",
-      "column": 32,
-      "end_column": 49,
-      "end_line": 15,
-      "line": 15,
-      "matched_text": "provide migration",
-      "message": "nominalisation: provide migration -- it buries the action in a noun. Use the verb",
-      "rule_id": "core:prose-inflation.nominalized-verb",
-      "severity": "error",
-      "span": {
-        "end": 375,
-        "start": 358
       }
     },
     {
@@ -937,28 +921,28 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "27 error(s), limit 0",
-      "11.34 severity-weighted findings per 100 words, budget 1.5",
+      "26 error(s), limit 0",
+      "10.97 severity-weighted findings per 100 words, budget 1.5",
       "score 0.0, minimum 85.0",
       "prose-discipline at 5.95 severity-weighted findings per 100 words, budget 0.4",
-      "prose-inflation at 3.35 severity-weighted findings per 100 words, budget 0.3",
+      "prose-inflation at 2.97 severity-weighted findings per 100 words, budget 0.3",
       "prose-scope at 0.37 severity-weighted findings per 100 words, budget 0.3"
     ]
   },
   "paragraphs": 28,
   "path": "rule-examples-prose-discipline.md",
-  "per_100_words": 13.383,
+  "per_100_words": 13.011,
   "profile": "strict",
   "prose": {
-    "errors": 27,
-    "findings": 36,
-    "per_100_words": 13.383,
+    "errors": 26,
+    "findings": 35,
+    "per_100_words": 13.011,
     "warnings": 7
   },
   "score": 0.0,
   "sentences": 30,
   "suggestions": 2,
-  "total_findings": 36,
+  "total_findings": 35,
   "unchecked": [],
   "warnings": 7,
   "words": 269

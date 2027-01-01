@@ -25,8 +25,16 @@
       "scope": "sentence",
       "match": {
         "kind": "pattern",
-        "pattern": "^\\s*(?:If|When|Once)\\s+(?:installed|configured|enabled|disabled|set|present|missing|deleted|done|complete|completed|ready|needed|required|applicable)\\s*,",
-        "ignore_case": true
+        "pattern": "^\\s*(?:If|When|Once)\\s+(?:installed|configured|enabled|disabled|set|present|missing|deleted|done|complete|completed|ready|needed|required|applicable)\\s*,|^\\s*(?:If|When|Once)\\s+(?<participle>[a-z]+(?:-[a-z]+)*)\\s*,",
+        "ignore_case": true,
+        "pos": [
+          {
+            "group": "participle",
+            "tags": [
+              "VBN"
+            ]
+          }
+        ]
       },
       "exceptions": [
         {
@@ -57,7 +65,7 @@
       "citation": {
         "source": "ASD-STE100",
         "ste_ref": "9:4.2",
-        "note": "STE 9:4.2 also forbids contractions. That branch was removed after human labelling judged every contraction finding a false positive (\"I'll cover\", \"I don't mention\"): contractions are ordinary prose outside a controlled language, and the defect that recurs in runbooks is the subject-elided conditional opener. The branch anchors on the line start rather than on capitalization, so case folding is safe."
+        "note": "STE 9:4.2 also forbids contractions. That branch was removed after human labelling judged every contraction finding a false positive (\"I'll cover\", \"I don't mention\"): contractions are ordinary prose outside a controlled language, and the defect that recurs in runbooks is the subject-elided conditional opener. The branch anchors on the line start rather than on capitalization, so case folding is safe. A past participle outside the list (`If provided,`) fires when the tagger reads it as one (`VBN`), and the list stays for the words the tagger reads otherwise (slopvac-2jwf.5). In the human documents of the accuracy corpus the tag adds 4 matches, all omitted subjects, and loses none."
       }
     },
     {

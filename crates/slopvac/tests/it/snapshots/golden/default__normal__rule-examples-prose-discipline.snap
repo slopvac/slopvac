@@ -201,12 +201,12 @@ expression: document
     {
       "budget": null,
       "category": "prose-inflation",
-      "errors": 9,
-      "findings": 9,
-      "gating_per_100_words": 3.346,
+      "errors": 8,
+      "findings": 8,
+      "gating_per_100_words": 2.974,
       "over_budget": false,
-      "per_100_words": 3.346,
-      "score": 66.5,
+      "per_100_words": 2.974,
+      "score": 70.3,
       "suggestions": 0,
       "warnings": 0
     },
@@ -355,7 +355,7 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 15,
+  "errors": 14,
   "findings": [
     {
       "ai_signal": "none",
@@ -483,22 +483,6 @@ expression: document
       "span": {
         "end": 289,
         "start": 267
-      }
-    },
-    {
-      "ai_signal": "none",
-      "category": "prose-inflation",
-      "column": 32,
-      "end_column": 49,
-      "end_line": 15,
-      "line": 15,
-      "matched_text": "provide migration",
-      "message": "nominalisation: provide migration -- it buries the action in a noun. Use the verb",
-      "rule_id": "core:prose-inflation.nominalized-verb",
-      "severity": "error",
-      "span": {
-        "end": 375,
-        "start": 358
       }
     },
     {
@@ -841,26 +825,26 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "15 error(s), limit 0",
-      "8.36 severity-weighted findings per 100 words, budget 3.0",
-      "score 28.3, minimum 70.0",
+      "14 error(s), limit 0",
+      "7.99 severity-weighted findings per 100 words, budget 3.0",
+      "score 31.2, minimum 70.0",
       "prose-discipline at 3.90 severity-weighted findings per 100 words, budget 0.8"
     ]
   },
   "paragraphs": 28,
   "path": "rule-examples-prose-discipline.md",
-  "per_100_words": 11.152,
+  "per_100_words": 10.781,
   "profile": "normal",
   "prose": {
-    "errors": 15,
-    "findings": 30,
-    "per_100_words": 11.152,
+    "errors": 14,
+    "findings": 29,
+    "per_100_words": 10.781,
     "warnings": 15
   },
-  "score": 28.3,
+  "score": 31.2,
   "sentences": 30,
   "suggestions": 0,
-  "total_findings": 30,
+  "total_findings": 29,
   "unchecked": [],
   "warnings": 15,
   "words": 269
