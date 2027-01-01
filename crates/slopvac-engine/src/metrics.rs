@@ -11,15 +11,51 @@ use std::ops::Range;
 use pulldown_cmark::{Event, Parser, Tag, TagEnd};
 use slopvac_model::Span;
 use slopvac_parse::{BlockKind, Document as Parsed, Projection, TokenKind};
-use slopvac_rules::{Comparison, LexicalMatcher, MetricMatch};
+use slopvac_rules::{Comparison, LexicalMatcher, MetricMatch, PennTag};
 use slopvac_text::{
-    TextError, TextType, bold_spans, clause_boundaries, coordinated_items, count_words,
-    dashes_as_aside, is_bold_colon_bullet, longest_noun_stack_span, plain_words, suffix_counts,
-    without_code_and_comments,
+    PartOfSpeech, TaggedWord, TextError, TextType, adjectives_and_nouns, bold_spans,
+    clause_boundaries, coordinated_items, count_words, dashes_as_aside, is_bold_colon_bullet,
+    longest_noun_stack, plain_words, without_code_and_comments,
 };
 
 use crate::directives::Lines;
+use crate::lint::EngineError;
+use crate::pos::DocumentTags;
 use crate::prepare::Prepared;
+
+/// The tags of the document, tagged on the first call. Only a metric that reads tags calls
+/// it, so a run whose metrics read none never tags.
+pub(crate) type Tags<'t> = dyn Fn() -> Result<&'t DocumentTags, EngineError> + 't;
+
+/// The part of speech of a Penn tag, as the metrics tell the tags apart. A tag outside
+/// [`PennTag`] is none of the classes.
+const fn part_of_speech(tag: Option<PennTag>) -> PartOfSpeech {
+    match tag {
+        Some(PennTag::Nn) => PartOfSpeech::Noun,
+        Some(PennTag::Nns) => PartOfSpeech::PluralNoun,
+        Some(PennTag::Nnp | PennTag::Nnps) => PartOfSpeech::ProperNoun,
+        Some(PennTag::Jj | PennTag::Jjr | PennTag::Jjs) => PartOfSpeech::Adjective,
+        Some(PennTag::Vbd | PennTag::Vbp | PennTag::Vbz | PennTag::Md) => PartOfSpeech::FiniteVerb,
+        Some(PennTag::Prp) => PartOfSpeech::Pronoun,
+        Some(PennTag::Dt) => PartOfSpeech::Determiner,
+        _ => PartOfSpeech::Other,
+    }
+}
+
+/// The tagged words of the prose block at `block` that lie in `range` of its text, with
+/// offsets from `range.start`.
+fn words_in(tags: &DocumentTags, block: usize, range: Range<usize>) -> Vec<TaggedWord> {
+    let tokens = tags.unit(block);
+    let from = tokens.partition_point(|t| t.range.start < range.start);
+    tokens[from..]
+        .iter()
+        .take_while(|t| t.range.end <= range.end)
+        .map(|t| TaggedWord {
+            range: t.range.start - range.start..t.range.end - range.start,
+            pos: part_of_speech(t.tag),
+        })
+        .collect()
+}
 
 /// Where the bold label and its colon that open a paragraph end, as `**Expect:**` ends before
 /// ` text` in `**Expect:** text`. The label is the paragraph's first inline, a strong span
@@ -150,6 +186,10 @@ pub(crate) struct Counted<'m> {
     pub(crate) lines: bool,
 }
 
+/// The common nouns `adjectives_per_noun` needs before it gives a ratio. Below it a single
+/// adjective sets the value (`Plain words here.` would be 1.00), so the document measures 0.
+const MIN_NOUNS: usize = 10;
+
 /// Whether the engine measures `metric`.
 pub(crate) fn supported(metric: &str) -> bool {
     matches!(
@@ -260,34 +300,32 @@ impl<'a> Subject<'a> {
         })
     }
 
-    /// The prose of paragraphs, without labels: a heading, a table cell and the bold label that
-    /// opens a paragraph or a list item, such as `**Expect:**`. A label names a part; it is not
-    /// a noun with a modifier.
-    fn running_prose(&self) -> String {
+    /// The running prose of the document, without labels: a heading, a table cell and the bold
+    /// label that opens a paragraph or a list item, such as `**Expect:**`, are left out. A
+    /// label names a part; it is not a noun with a modifier. Each entry is the index of a prose
+    /// block and the range of its text that is running prose.
+    fn running_prose(&self) -> Vec<(usize, Range<usize>)> {
         let source = self.lines.source();
-        let mut texts = Vec::new();
-        for b in self.prepared.blocks() {
+        let mut ranges = Vec::new();
+        for (index, b) in self.prepared.blocks().iter().enumerate() {
             if matches!(
                 b.kind,
                 BlockKind::Heading { .. } | BlockKind::TableCell { .. }
             ) {
                 continue;
             }
-            let text = b.projection.text();
+            let len = b.projection.text().len();
             let label_end = if matches!(b.kind, BlockKind::Paragraph) {
                 bold_label_end(&source[b.span().start()..b.span().end()])
             } else {
                 None
             };
-            texts.push(match label_end {
-                Some(end) => {
-                    let cut = projected_offset(b.projection, b.span().start() + end);
-                    text.get(cut..).unwrap_or_default()
-                }
-                None => text,
+            let cut = label_end.map_or(0, |end| {
+                projected_offset(b.projection, b.span().start() + end).min(len)
             });
+            ranges.push((index, cut..len));
         }
-        texts.join("\n")
+        ranges
     }
 
     /// The source without code blocks and front matter, with markup intact. The hidden lines
@@ -356,15 +394,18 @@ impl<'a> Subject<'a> {
 
     /// Every hit of `m`. `text_type` is the rule's: a sentence-length rule skips sentences
     /// of another type. `counted` is what a `pattern_per_1000_words` metric counts; without it
-    /// that metric measures nothing.
+    /// that metric measures nothing. `tags` gives the document's tags to the metrics that read
+    /// them: `multiword_noun_words`, `coordinated_items`, `enumerating_paragraph_words` and
+    /// `adjectives_per_noun`.
     pub(crate) fn measure(
         &'a self,
         m: &MetricMatch,
         text_type: TextType,
         counted: Option<Counted<'_>>,
-    ) -> Result<Vec<Hit<'a>>, TextError> {
+        tags: &Tags<'_>,
+    ) -> Result<Vec<Hit<'a>>, EngineError> {
         let (cmp, limit) = (m.comparison, m.threshold);
-        match m.metric.as_str() {
+        Ok(match m.metric.as_str() {
             "sentence_words" => {
                 self.sentences(
                     cmp,
@@ -381,10 +422,10 @@ impl<'a> Subject<'a> {
                         Ok((text_type == TextType::Any || s.text_type == text_type)
                             .then_some(s.word_count))
                     },
-                )
+                )?
             }
             "clause_boundaries" => {
-                self.sentences(cmp, |_| limit, 1, |s| clause_boundaries(&s.text).map(Some))
+                self.sentences(cmp, |_| limit, 1, |s| clause_boundaries(&s.text).map(Some))?
             }
             "lead_in_words" => self.sentences(
                 cmp,
@@ -396,40 +437,13 @@ impl<'a> Subject<'a> {
                         .map(|(head, _)| count_words(head))
                         .transpose()
                 },
-            ),
-            "multiword_noun_words" => self.sentences_focused(
-                cmp,
-                |_| limit,
-                0,
-                |s| {
-                    let (n, range) = longest_noun_stack_span(&s.text)?;
-                    Ok(Some((n, range)))
-                },
-            ),
-            "coordinated_items" => {
-                self.sentences(cmp, |_| limit, 0, |s| coordinated_items(&s.text).map(Some))
-            }
-            "paragraph_sentences" => self.paragraphs(cmp, limit, |b| Ok(Some(b.sentences.len()))),
-            "enumerating_paragraph_words" => self.paragraphs(cmp, limit, |b| {
-                let mut lists = 0;
-                for s in &b.sentences {
-                    if coordinated_items(&s.text)? >= 3 {
-                        lists += 1;
-                    }
-                }
-                if lists < 3 {
-                    return Ok(None);
-                }
-                count_words(b.projection.text()).map(Some)
-            }),
-            "adjectives_per_noun" => {
-                let (adjectives, nouns) = suffix_counts(&self.running_prose())?;
-                let value = if nouns == 0 {
-                    0.0
-                } else {
-                    float(adjectives) / float(nouns)
-                };
-                Ok(Self::document_hit(value, cmp, limit))
+            )?,
+            "multiword_noun_words"
+            | "coordinated_items"
+            | "enumerating_paragraph_words"
+            | "adjectives_per_noun" => self.tagged(m.metric.as_str(), cmp, limit, tags()?)?,
+            "paragraph_sentences" => {
+                self.paragraphs(cmp, limit, |_, b| Ok(Some(b.sentences.len())))?
             }
             "consecutive_bold_colon_bullets" => {
                 let (mut longest, mut run) = (0, 0);
@@ -441,20 +455,79 @@ impl<'a> Subject<'a> {
                         run = 0;
                     }
                 }
-                Ok(Self::document_hit(float(longest), cmp, limit))
+                Self::document_hit(float(longest), cmp, limit)
             }
             "bold_spans_per_1000_words" => {
                 let count = bold_spans(self.markup()?, &self.cell_starts())?;
-                Ok(self.density(count, cmp, limit))
+                self.density(count, cmp, limit)
             }
             "dash_per_1000_words" => {
                 let count = dashes_as_aside(self.markup()?)?;
-                Ok(self.density(count, cmp, limit))
+                self.density(count, cmp, limit)
             }
             "pattern_per_1000_words" => counted.map_or_else(
                 || Ok(Vec::new()),
                 |counted| self.pattern_density(counted, cmp, limit),
+            )?,
+            _ => Vec::new(),
+        })
+    }
+
+    /// Every hit of the metric `name`, one of the metrics that read the part-of-speech
+    /// `tags` of the document.
+    fn tagged(
+        &'a self,
+        name: &str,
+        cmp: Comparison,
+        limit: f64,
+        tags: &DocumentTags,
+    ) -> Result<Vec<Hit<'a>>, TextError> {
+        match name {
+            "multiword_noun_words" => self.sentences_focused(
+                cmp,
+                |_| limit,
+                0,
+                |block, s| {
+                    let words = words_in(tags, block, s.start..s.end);
+                    Ok(Some(longest_noun_stack(&s.text, &words)))
+                },
             ),
+            "coordinated_items" => self.sentences_focused(
+                cmp,
+                |_| limit,
+                0,
+                |block, s| {
+                    let words = words_in(tags, block, s.start..s.end);
+                    Ok(Some((coordinated_items(&s.text, &words)?, None)))
+                },
+            ),
+            "enumerating_paragraph_words" => self.paragraphs(cmp, limit, |index, b| {
+                let mut lists = 0;
+                for s in &b.sentences {
+                    let words = words_in(tags, index, s.start..s.end);
+                    if coordinated_items(&s.text, &words)? >= 3 {
+                        lists += 1;
+                    }
+                }
+                if lists < 3 {
+                    return Ok(None);
+                }
+                count_words(b.projection.text()).map(Some)
+            }),
+            "adjectives_per_noun" => {
+                let (mut adjectives, mut nouns) = (0, 0);
+                for (block, range) in self.running_prose() {
+                    let (a, n) = adjectives_and_nouns(&words_in(tags, block, range));
+                    adjectives += a;
+                    nouns += n;
+                }
+                let value = if nouns < MIN_NOUNS {
+                    0.0
+                } else {
+                    float(adjectives) / float(nouns)
+                };
+                Ok(Self::document_hit(value, cmp, limit))
+            }
             _ => Ok(Vec::new()),
         }
     }
@@ -468,24 +541,26 @@ impl<'a> Subject<'a> {
         offset: usize,
         count: impl Fn(&slopvac_text::Sentence) -> Result<Option<usize>, TextError>,
     ) -> Result<Vec<Hit<'a>>, TextError> {
-        self.sentences_focused(cmp, limit, offset, |s| Ok(count(s)?.map(|n| (n, None))))
+        self.sentences_focused(cmp, limit, offset, |_, s| Ok(count(s)?.map(|n| (n, None))))
     }
 
     /// [`Self::sentences`] where `count` also gives the byte range inside the sentence that
-    /// the finding reports in place of the whole sentence.
+    /// the finding reports in place of the whole sentence. `count` gets the index of the
+    /// sentence's prose block too.
     fn sentences_focused(
         &self,
         cmp: Comparison,
         limit: impl Fn(&slopvac_text::Sentence) -> f64,
         offset: usize,
         count: impl Fn(
+            usize,
             &slopvac_text::Sentence,
         ) -> Result<Option<(usize, Option<Range<usize>>)>, TextError>,
     ) -> Result<Vec<Hit<'a>>, TextError> {
         let mut hits = Vec::new();
-        for block in self.prepared.blocks() {
+        for (index, block) in self.prepared.blocks().iter().enumerate() {
             for sentence in &block.sentences {
-                let Some((n, focus)) = count(sentence)? else {
+                let Some((n, focus)) = count(index, sentence)? else {
                     continue;
                 };
                 let limit = limit(sentence);
@@ -517,18 +592,21 @@ impl<'a> Subject<'a> {
     }
 
     /// One hit per paragraph (not a list item or a quote) whose count exceeds the threshold.
+    /// `count` gets the index of the prose block and the block.
     fn paragraphs(
         &self,
         cmp: Comparison,
         limit: f64,
-        count: impl Fn(&crate::prepare::ProseBlock<'_>) -> Result<Option<usize>, TextError>,
+        count: impl Fn(usize, &crate::prepare::ProseBlock<'_>) -> Result<Option<usize>, TextError>,
     ) -> Result<Vec<Hit<'a>>, TextError> {
         let mut hits = Vec::new();
-        for block in self.prepared.blocks() {
+        for (index, block) in self.prepared.blocks().iter().enumerate() {
             if !matches!(block.kind, BlockKind::Paragraph) || block.contained {
                 continue;
             }
-            let Some(n) = count(block)? else { continue };
+            let Some(n) = count(index, block)? else {
+                continue;
+            };
             if exceeds(float(n), cmp, limit) {
                 let span = block
                     .projection
@@ -612,6 +690,11 @@ mod tests {
 
     use super::*;
 
+    /// The tags for a metric that reads none: a call fails the test.
+    fn no_tags() -> Result<&'static DocumentTags, EngineError> {
+        panic!("a metric that reads no tags asked for them")
+    }
+
     #[rstest]
     #[case::star("**Expect:** text", Some(11))]
     #[case::list_item("- **Expect (negative):** text", Some(24))]
@@ -643,7 +726,7 @@ mod tests {
             {"metric": "sentence_words", "threshold": 1, "comparison": "gt"}
         ))
         .unwrap();
-        let hits = subject.measure(&m, TextType::Any, None).unwrap();
+        let hits = subject.measure(&m, TextType::Any, None, &no_tags).unwrap();
         assert_eq!(hits.len(), 6);
         let starts: Vec<*const u8> = prepared
             .blocks()
@@ -698,7 +781,9 @@ mod tests {
             pattern: loaded.matcher().unwrap(),
             lines: shows_lines,
         };
-        let hits = subject.measure(m, TextType::Any, Some(counted)).unwrap();
+        let hits = subject
+            .measure(m, TextType::Any, Some(counted), &no_tags)
+            .unwrap();
         assert_eq!(hits.len(), 1);
         let got = hits[0].lines.as_ref().map(|l| (l.shown.clone(), l.more));
         assert_eq!(got, kept);

@@ -249,12 +249,12 @@ expression: document
     {
       "budget": 0.3,
       "category": "ste-nouns",
-      "errors": 0,
-      "findings": 0,
-      "gating_per_100_words": -0.0,
+      "errors": 1,
+      "findings": 1,
+      "gating_per_100_words": 0.24,
       "over_budget": false,
-      "per_100_words": 0.0,
-      "score": 100.0,
+      "per_100_words": 0.24,
+      "score": 76.0,
       "suggestions": 0,
       "warnings": 0
     },
@@ -355,7 +355,7 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 21,
+  "errors": 22,
   "findings": [
     {
       "ai_signal": "none",
@@ -590,6 +590,22 @@ expression: document
       "span": {
         "end": 1082,
         "start": 1073
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-nouns",
+      "column": 79,
+      "end_column": 107,
+      "end_line": 19,
+      "line": 19,
+      "matched_text": "AWS Load Balancer Controller",
+      "message": "noun stack has 4 words, over the cap of three -- the reader can't tell which word modifies which. Break it with a preposition, or give a short form",
+      "rule_id": "core:ste-nouns.multiword-noun-too-long",
+      "severity": "error",
+      "span": {
+        "end": 1172,
+        "start": 1144
       }
     },
     {
@@ -1040,8 +1056,8 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "21 error(s), limit 0",
-      "6.97 severity-weighted findings per 100 words, budget 1.5",
+      "22 error(s), limit 0",
+      "7.21 severity-weighted findings per 100 words, budget 1.5",
       "score 0.0, minimum 85.0",
       "docs-discipline at 0.96 severity-weighted findings per 100 words, budget 0.2",
       "prose-craft at 1.80 severity-weighted findings per 100 words, budget 0.8",
@@ -1052,18 +1068,18 @@ expression: document
   },
   "paragraphs": 14,
   "path": "corpus-adrs.alphagov-govuk-infrastructure.docs-architecture-decisions-0010-use-dex-idp-for.b1d18e.md",
-  "per_100_words": 9.375,
+  "per_100_words": 9.615,
   "profile": "strict",
   "prose": {
-    "errors": 20,
-    "findings": 38,
-    "per_100_words": 9.135,
+    "errors": 21,
+    "findings": 39,
+    "per_100_words": 9.375,
     "warnings": 16
   },
   "score": 0.0,
   "sentences": 26,
   "suggestions": 2,
-  "total_findings": 39,
+  "total_findings": 40,
   "unchecked": [],
   "warnings": 16,
   "words": 416

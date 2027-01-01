@@ -1,10 +1,10 @@
 //! The part-of-speech tags of one document, computed once on first use.
 //!
-//! The `pos` entries of a pattern rule and the vocabulary sweep read the same tags. The
-//! document's prose units are tagged with `slopvac-pos` as the sweep always tagged them: each
-//! unit as one block, with each inline code span masked as a run of `*`, so the tags around it
+//! The `pos` entries of a pattern rule, the vocabulary sweep and the metrics that read tags
+//! share these tags. The document's prose units are tagged with `slopvac-pos` as the sweep
+//! always tagged them: each unit as one block, with each inline code span masked as a run of `*`, so the tags around it
 //! see the same word as Vale. A document is tagged only when a rule asks, so a run without a
-//! vocabulary rule or a `pos` rule never calls the tagger.
+//! vocabulary rule, a `pos` rule or a metric that reads tags never calls the tagger.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -70,7 +70,9 @@ impl DocumentTags {
         Ok(Self { units, by_span })
     }
 
-    /// The tokens of the prose unit at `index`, in text order.
+    /// The tokens of the prose unit at `index`, in text order. The prose scope reads every
+    /// prose block, so `index` is also the index of the block in `Prepared::blocks`, whose
+    /// text is the unit's text.
     pub(crate) fn unit(&self, index: usize) -> &[Token] {
         self.units.get(index).map_or(&[], Vec::as_slice)
     }

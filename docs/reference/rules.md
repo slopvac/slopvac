@@ -108,7 +108,7 @@ Cut decorative modifiers
 - **Kind.** metric (a counted measurement against a threshold)
 - **Ships as.** warning
 - **Scope.** document
-- **What.** Flags a document where nearly every noun in running prose carries an adjective. Headings, table cells and the bold label that opens a paragraph or a list item are not counted.
+- **What.** Flags a document where nearly every noun in running prose carries an adjective. Headings, table cells and the bold label that opens a paragraph or a list item are not counted, and a document with fewer than 10 nouns in running prose is not measured.
 - **Why.** When every noun wears a modifier, the adjectives that change what the reader does are lost among the decoration.
 - **Fix.** Keep adjectives that change what the reader does. Cut decoration.
 - **Examples.** <https://slopvac.dev/v3/rules/ai-tells-content-shape/adjective-per-noun-spray/>
@@ -2095,8 +2095,8 @@ Keep a noun stack to three words
 - **Kind.** metric (a counted measurement against a threshold)
 - **Ships as.** off (warning when enabled)
 - **Scope.** sentence
-- **What.** Flags a stack of four or more nouns in a row.
-- **Why.** In a stack of four or more nouns the reader must work out which word modifies which. Translators misparse long stacks, and ASD-STE100 caps them at three words.
+- **What.** Flags a stack of four or more nouns and adjectives in a row that ends in a noun.
+- **Why.** In a stack of four or more nouns and adjectives the reader must work out which word modifies which. Translators misparse long stacks, and ASD-STE100 caps them at three words.
 - **Fix.** Break the stack with a preposition such as of, for or in, or define a short form once and use it.
 - **Suppressible with.** `identifier-fidelity`, `code-span`, `quotation`, `api-name`, `registered-domain-term`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 2.1
@@ -2415,7 +2415,7 @@ Use a vertical list for complex content
 - **Kind.** metric (a counted measurement against a threshold)
 - **Ships as.** off (warning when enabled)
 - **Scope.** sentence
-- **What.** Flags a sentence that lists four or more items inline.
+- **What.** Flags a sentence that lists four or more items inline. An item with its own subject and verb is a clause and does not count.
 - **Why.** A run of four or more items in one sentence hides each item, while a vertical list lets the reader scan them and check each one off.
 - **Fix.** Move the items into a vertical list under a short lead-in. When the items have attributes, a table may fit better.
 - **Suppressible with.** `quotation`, `code-span`. Any other reason is reported, not honoured.

@@ -250,12 +250,12 @@ expression: document
       "budget": 1.0,
       "category": "ste-nouns",
       "errors": 0,
-      "findings": 0,
+      "findings": 3,
       "gating_per_100_words": -0.0,
       "over_budget": false,
-      "per_100_words": 0.0,
-      "score": 100.0,
-      "suggestions": 0,
+      "per_100_words": 1.442,
+      "score": 96.4,
+      "suggestions": 3,
       "warnings": 0
     },
     {
@@ -359,6 +359,22 @@ expression: document
   "findings": [
     {
       "ai_signal": "none",
+      "category": "ste-nouns",
+      "column": 2,
+      "end_column": 33,
+      "end_line": 19,
+      "line": 19,
+      "matched_text": "Service Internal Traffic Policy",
+      "message": "noun stack has 4 words, over the cap of three -- the reader can't tell which word modifies which. Break it with a preposition, or give a short form",
+      "rule_id": "core:ste-nouns.multiword-noun-too-long",
+      "severity": "suggestion",
+      "span": {
+        "end": 548,
+        "start": 517
+      }
+    },
+    {
+      "ai_signal": "none",
       "category": "prose-inflation",
       "column": 15,
       "end_column": 26,
@@ -387,6 +403,22 @@ expression: document
       "span": {
         "end": 879,
         "start": 842
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-nouns",
+      "column": 10,
+      "end_column": 41,
+      "end_line": 26,
+      "line": 26,
+      "matched_text": "Service Internal Traffic Policy",
+      "message": "noun stack has 4 words, over the cap of three -- the reader can't tell which word modifies which. Break it with a preposition, or give a short form",
+      "rule_id": "core:ste-nouns.multiword-noun-too-long",
+      "severity": "suggestion",
+      "span": {
+        "end": 879,
+        "start": 848
       }
     },
     {
@@ -484,6 +516,22 @@ expression: document
         "end": 2237,
         "start": 2227
       }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-nouns",
+      "column": 15,
+      "end_column": 46,
+      "end_line": 71,
+      "line": 71,
+      "matched_text": "Service External Traffic Policy",
+      "message": "noun stack has 4 words, over the cap of three -- the reader can't tell which word modifies which. Break it with a preposition, or give a short form",
+      "rule_id": "core:ste-nouns.multiword-noun-too-long",
+      "severity": "suggestion",
+      "span": {
+        "end": 2462,
+        "start": 2431
+      }
     }
   ],
   "gate": {
@@ -494,18 +542,18 @@ expression: document
   },
   "paragraphs": 6,
   "path": "corpus-product.kubernetes-website.content-en-docs-concepts-services-networking-ser.bbb967.md",
-  "per_100_words": 3.846,
+  "per_100_words": 5.288,
   "profile": "normal",
   "prose": {
     "errors": 1,
-    "findings": 7,
-    "per_100_words": 3.365,
+    "findings": 10,
+    "per_100_words": 4.808,
     "warnings": 2
   },
-  "score": 84.4,
+  "score": 80.8,
   "sentences": 19,
-  "suggestions": 5,
-  "total_findings": 8,
+  "suggestions": 8,
+  "total_findings": 11,
   "unchecked": [],
   "warnings": 2,
   "words": 208

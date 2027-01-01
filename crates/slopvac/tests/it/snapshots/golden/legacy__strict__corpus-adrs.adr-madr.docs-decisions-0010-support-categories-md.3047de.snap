@@ -11,9 +11,9 @@ expression: document
       "warnings": 0
     },
     "weak": {
-      "errors": 0,
-      "findings": 6,
-      "per_100_words": 1.791,
+      "errors": 1,
+      "findings": 7,
+      "per_100_words": 2.09,
       "warnings": 0
     }
   },
@@ -45,12 +45,12 @@ expression: document
     {
       "budget": 0.2,
       "category": "ai-tells-content-shape",
-      "errors": 0,
-      "findings": 0,
-      "gating_per_100_words": -0.0,
-      "over_budget": false,
-      "per_100_words": 0.0,
-      "score": 100.0,
+      "errors": 1,
+      "findings": 1,
+      "gating_per_100_words": 0.299,
+      "over_budget": true,
+      "per_100_words": 0.299,
+      "score": 58.5,
       "suggestions": 0,
       "warnings": 0
     },
@@ -355,8 +355,18 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 17,
+  "errors": 18,
   "findings": [
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-content-shape",
+      "column": 1,
+      "line": 1,
+      "matched_text": "",
+      "message": "adjective spray: 0.90 adjectives per noun -- the adjectives that change what the reader does are lost among the decoration. Keep the ones that carry load.",
+      "rule_id": "core:ai-tells-content-shape.adjective-per-noun-spray",
+      "severity": "error"
+    },
     {
       "ai_signal": "weak",
       "category": "ai-tells-formatting",
@@ -756,16 +766,17 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "17 error(s), limit 0",
-      "5.22 severity-weighted findings per 100 words, budget 1.5",
-      "score 7.6, minimum 85.0",
+      "18 error(s), limit 0",
+      "5.52 severity-weighted findings per 100 words, budget 1.5",
+      "score 3.0, minimum 85.0",
+      "ai-tells-content-shape at 0.30 severity-weighted findings per 100 words, budget 0.2",
       "docs-discipline at 1.79 severity-weighted findings per 100 words, budget 0.2",
       "ste-verbs at 2.69 severity-weighted findings per 100 words, budget 0.4"
     ]
   },
   "paragraphs": 9,
   "path": "corpus-adrs.adr-madr.docs-decisions-0010-support-categories-md.3047de.md",
-  "per_100_words": 7.164,
+  "per_100_words": 7.463,
   "profile": "strict",
   "prose": {
     "errors": 17,
@@ -773,10 +784,10 @@ expression: document
     "per_100_words": 5.373,
     "warnings": 1
   },
-  "score": 7.6,
+  "score": 3.0,
   "sentences": 61,
   "suggestions": 6,
-  "total_findings": 24,
+  "total_findings": 25,
   "unchecked": [],
   "warnings": 1,
   "words": 335

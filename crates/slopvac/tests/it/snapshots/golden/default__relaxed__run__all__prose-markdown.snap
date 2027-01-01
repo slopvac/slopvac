@@ -14,9 +14,9 @@ expression: "run_record(code, &summary)"
       },
       "weak": {
         "errors": 20,
-        "findings": 151,
-        "per_100_words": 0.974,
-        "warnings": 118
+        "findings": 152,
+        "per_100_words": 0.981,
+        "warnings": 119
       }
     },
     "categories": [
@@ -41,11 +41,11 @@ expression: "run_record(code, &summary)"
       {
         "category": "ai-tells-content-shape",
         "errors": 5,
-        "findings": 15,
-        "per_100_words": 0.097,
+        "findings": 16,
+        "per_100_words": 0.103,
         "score": 98.6,
         "suggestions": 0,
-        "warnings": 10
+        "warnings": 11
       },
       {
         "category": "ai-tells-figurative",
@@ -275,9 +275,9 @@ expression: "run_record(code, &summary)"
     ],
     "documents": 47,
     "errors": 144,
-    "findings": 495,
+    "findings": 496,
     "passed": false,
-    "per_100_words": 3.194,
+    "per_100_words": 3.2,
     "prose": {
       "errors": 119,
       "findings": 331,
@@ -286,7 +286,7 @@ expression: "run_record(code, &summary)"
     },
     "score": 92.2,
     "suggestions": 13,
-    "warnings": 338,
+    "warnings": 339,
     "words": 15500
   }
 }

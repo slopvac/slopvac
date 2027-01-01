@@ -127,7 +127,7 @@ fn a_lead_in_counts_the_words_before_the_colon_and_needs_a_colon() {
 fn a_noun_stack_is_measured_in_words() {
     let doc = lint(
         &gt("multiword_noun_words", 3.0),
-        "The container orchestration platform migration strategy fails.\n",
+        "The container orchestration platform migration strategy is slow.\n",
     );
     assert_eq!(hits(&doc), [(1, "Got 5 over 3.".to_owned())]);
 }
@@ -239,56 +239,76 @@ fn a_long_paragraph_counts_only_when_three_sentences_hold_a_series() {
     assert_eq!(hits(&doc), [(1, "Got 18 over 10.".to_owned())]);
 }
 
+/// A paragraph of exactly 10 common nouns and no adjective: the fewest nouns over which
+/// `adjectives_per_noun` gives a ratio.
+const TEN_NOUNS: &str = "The cat sat on the mat by the door of the house near the road to the town \
+    with the church, the tower, the bell and the clock.";
+
+/// `text` with [`TEN_NOUNS`] after it.
+fn with_nouns(text: &str) -> String {
+    format!("{text}\n{TEN_NOUNS}\n")
+}
+
 #[test]
 fn a_document_metric_reports_on_the_first_line() {
     let doc = lint(
-        &metric(
-            "adjectives_per_noun",
-            0.5,
-            "gt",
-            &json!({"scope": "document"}),
-        ),
-        "# Title\n\nA beautiful careless migration.\n",
+        &adjectives_rule(),
+        &with_nouns("# Title\n\nA beautiful careless migration.\n"),
     );
-    // `beautiful` and `careless` are adjectives; `migration` is the one noun.
-    assert_eq!(hits(&doc), [(1, "Got 2.00 over 0.50.".to_owned())]);
+    // `beautiful` and `careless` are adjectives; `migration` and the 10 are the nouns.
+    assert_eq!(hits(&doc), [(1, "Got 0.18 over 0.01.".to_owned())]);
+}
+
+#[test]
+fn fewer_than_ten_nouns_give_no_ratio() {
+    // One adjective and one noun would be 1.00.
+    assert_eq!(hits(&lint(&adjectives_rule(), "Plain words here.\n")), []);
+    let nine = "The cat sat on the mat by the door of the house near the road to the town \
+                with the church, the tower and the old clock.\n";
+    assert_eq!(hits(&lint(&adjectives_rule(), nine)), []);
+    let ten = nine.replace("the tower", "the tower, the bell");
+    assert_eq!(
+        hits(&lint(&adjectives_rule(), &ten)),
+        [(1, "Got 0.10 over 0.01.".to_owned())]
+    );
 }
 
 /// Labels are left out of the adjective count: a heading, a table cell and the bold label
 /// that opens a paragraph or a list item. Running prose counts every adjective, a repeated one
-/// each time.
+/// each time. Each case gives the adjectives and the nouns its text adds to the 10.
 #[rstest]
 #[case::repeated_in_prose(
     "Beautiful migration. Beautiful validation. Beautiful connection.\n",
-    "1.00"
+    (3, 3)
 )]
 #[case::repeated_in_items(
     "- Beautiful migration.\n- Beautiful validation.\n- Beautiful connection.\n",
-    "1.00"
+    (3, 3)
 )]
-#[case::prose_after_an_item_label("- **Note:** a beautiful migration.\n", "1.00")]
-#[case::prose_after_a_colon_outside_the_label("- **Note**: a beautiful migration.\n", "1.00")]
+#[case::prose_after_an_item_label("- **Note:** a beautiful migration.\n", (1, 1))]
+#[case::prose_after_a_colon_outside_the_label("- **Note**: a beautiful migration.\n", (1, 1))]
 #[case::prose_after_a_colon_inside_the_label(
     "**Build: careful:** a beautiful migration.\n",
-    "1.00"
+    (1, 1)
 )]
 #[case::prose_after_a_paragraph_label(
     "**Expect:** beautiful migration, careful validation.\n",
-    "1.00"
+    (2, 2)
 )]
-#[case::prose_under_a_heading("# Beautiful\n\nA careful migration.\n", "1.00")]
-#[case::prose_after_a_table("| Beautiful |\n|---|\n| x |\n\nA careful migration.\n", "1.00")]
-#[case::bold_with_no_colon("- **Beautiful** migration.\n", "1.00")]
-#[case::bold_phrase_in_a_sentence("**Beautiful migration** is careful.\n", "2.00")]
-#[case::colon_with_no_bold("- The migration is beautiful: careful.\n", "2.00")]
-#[case::label_in_mid_sentence("The migration is **Careful:** beautiful.\n", "2.00")]
+#[case::prose_under_a_heading("# Beautiful\n\nA careful migration.\n", (1, 1))]
+#[case::prose_after_a_table("| Beautiful |\n|---|\n| x |\n\nA careful migration.\n", (1, 1))]
+#[case::bold_with_no_colon("- **Beautiful** migration.\n", (1, 1))]
+#[case::bold_phrase_in_a_sentence("**Beautiful migration** is careful.\n", (2, 1))]
+#[case::colon_with_no_bold("- The migration is beautiful: careful.\n", (2, 1))]
+#[case::label_in_mid_sentence("The migration is **Careful:** beautiful.\n", (2, 1))]
 #[case::mismatched_label_delimiters(
     "**Beautiful migration, beautiful validation, beautiful connection:__ The migration runs.\n",
-    "0.75"
+    (3, 4)
 )]
-fn decoration_in_running_prose_is_counted(#[case] text: &str, #[case] value: &str) {
-    let doc = lint(&adjectives_rule(), text);
-    assert_eq!(hits(&doc), [(1, format!("Got {value} over 0.50."))]);
+fn decoration_in_running_prose_is_counted(#[case] text: &str, #[case] counts: (u32, u32)) {
+    let doc = lint(&adjectives_rule(), &with_nouns(text));
+    let value = f64::from(counts.0) / f64::from(counts.1 + 10);
+    assert_eq!(hits(&doc), [(1, format!("Got {value:.2} over 0.01."))]);
 }
 
 #[rstest]
@@ -317,13 +337,13 @@ fn decoration_in_running_prose_is_counted(#[case] text: &str, #[case] value: &st
     "# Careful\n\n| Powerful |\n|---|\n| x |\n\n- **Beautiful:** the migration.\n"
 )]
 fn a_label_is_not_a_modified_noun(#[case] text: &str) {
-    assert_eq!(hits(&lint(&adjectives_rule(), text)), []);
+    assert_eq!(hits(&lint(&adjectives_rule(), &with_nouns(text))), []);
 }
 
 fn adjectives_rule() -> Value {
     metric(
         "adjectives_per_noun",
-        0.5,
+        0.01,
         "gt",
         &json!({"scope": "document"}),
     )

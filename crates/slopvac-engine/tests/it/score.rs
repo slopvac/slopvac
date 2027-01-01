@@ -340,8 +340,9 @@ fn metric_fixture(rule: &str) -> Option<String> {
     let bold = "This has **bold** words. ".repeat(30);
     let bullets = "- **Speed:** fast\n- **Cost:** low\n- **Risk:** small\n- **Scope:** wide\n";
     let text = match rule {
+        // Ten copies reach the 10 nouns the ratio needs.
         "adjective-per-noun-spray" => {
-            "The powerful, flexible loader reads each large, nested config file.".to_owned()
+            "The powerful, flexible loader reads each large, nested config file.\n\n".repeat(10)
         }
         "em-dash-density" => dashes,
         "blanket-universal-density" => "The host checks every file. ".repeat(4),

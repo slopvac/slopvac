@@ -249,12 +249,12 @@ expression: document
     {
       "budget": 0.3,
       "category": "ste-nouns",
-      "errors": 2,
-      "findings": 2,
-      "gating_per_100_words": 0.244,
+      "errors": 1,
+      "findings": 1,
+      "gating_per_100_words": 0.122,
       "over_budget": false,
-      "per_100_words": 0.244,
-      "score": 75.6,
+      "per_100_words": 0.122,
+      "score": 87.8,
       "suggestions": 0,
       "warnings": 0
     },
@@ -355,7 +355,7 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 43,
+  "errors": 42,
   "findings": [
     {
       "ai_signal": "strong",
@@ -902,6 +902,22 @@ expression: document
       }
     },
     {
+      "ai_signal": "none",
+      "category": "ste-nouns",
+      "column": 3,
+      "end_column": 27,
+      "end_line": 87,
+      "line": 87,
+      "matched_text": "false status claim ships",
+      "message": "noun stack has 4 words, over the cap of three -- the reader can't tell which word modifies which. Break it with a preposition, or give a short form",
+      "rule_id": "core:ste-nouns.multiword-noun-too-long",
+      "severity": "error",
+      "span": {
+        "end": 2207,
+        "start": 2183
+      }
+    },
+    {
       "ai_signal": "weak",
       "category": "ai-tells-structure",
       "column": 1,
@@ -1175,22 +1191,6 @@ expression: document
     },
     {
       "ai_signal": "none",
-      "category": "ste-nouns",
-      "column": 5,
-      "end_column": 29,
-      "end_line": 125,
-      "line": 125,
-      "matched_text": "parser test suite covers",
-      "message": "noun stack has 4 words, over the cap of three -- the reader can't tell which word modifies which. Break it with a preposition, or give a short form",
-      "rule_id": "core:ste-nouns.multiword-noun-too-long",
-      "severity": "error",
-      "span": {
-        "end": 3131,
-        "start": 3107
-      }
-    },
-    {
-      "ai_signal": "none",
       "category": "ste-punctuation",
       "column": 43,
       "end_column": 44,
@@ -1395,22 +1395,6 @@ expression: document
       "span": {
         "end": 3672,
         "start": 3662
-      }
-    },
-    {
-      "ai_signal": "none",
-      "category": "ste-nouns",
-      "column": 5,
-      "end_column": 39,
-      "end_line": 147,
-      "line": 147,
-      "matched_text": "deploy helper itself never creates",
-      "message": "noun stack has 5 words, over the cap of three -- the reader can't tell which word modifies which. Break it with a preposition, or give a short form",
-      "rule_id": "core:ste-nouns.multiword-noun-too-long",
-      "severity": "error",
-      "span": {
-        "end": 3700,
-        "start": 3666
       }
     },
     {
@@ -1689,8 +1673,8 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "43 error(s), limit 0",
-      "7.46 severity-weighted findings per 100 words, budget 1.5",
+      "42 error(s), limit 0",
+      "7.33 severity-weighted findings per 100 words, budget 1.5",
       "score 0.0, minimum 85.0",
       "ai-tells-structure at 4.58 severity-weighted findings per 100 words, budget 0.3",
       "ste-punctuation at 0.67 severity-weighted findings per 100 words, budget 0.5",
@@ -1699,18 +1683,18 @@ expression: document
   },
   "paragraphs": 90,
   "path": "rule-examples-ai-tells-structure.md",
-  "per_100_words": 10.147,
+  "per_100_words": 10.024,
   "profile": "strict",
   "prose": {
-    "errors": 16,
-    "findings": 32,
-    "per_100_words": 3.912,
+    "errors": 15,
+    "findings": 31,
+    "per_100_words": 3.79,
     "warnings": 15
   },
   "score": 0.0,
   "sentences": 111,
   "suggestions": 4,
-  "total_findings": 83,
+  "total_findings": 82,
   "unchecked": [],
   "warnings": 36,
   "words": 818

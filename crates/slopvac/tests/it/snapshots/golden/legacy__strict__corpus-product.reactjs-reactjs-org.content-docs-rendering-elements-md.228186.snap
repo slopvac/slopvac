@@ -359,22 +359,6 @@ expression: document
   "findings": [
     {
       "ai_signal": "none",
-      "category": "ste-nouns",
-      "column": 1,
-      "end_column": 28,
-      "end_line": 19,
-      "line": 19,
-      "matched_text": "Unlike browser DOM elements",
-      "message": "noun stack has 4 words, over the cap of three -- the reader can't tell which word modifies which. Break it with a preposition, or give a short form",
-      "rule_id": "core:ste-nouns.multiword-noun-too-long",
-      "severity": "error",
-      "span": {
-        "end": 397,
-        "start": 370
-      }
-    },
-    {
-      "ai_signal": "none",
       "category": "prose-craft",
       "column": 79,
       "end_column": 82,
@@ -531,6 +515,22 @@ expression: document
       "span": {
         "end": 1116,
         "start": 1109
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-nouns",
+      "column": 51,
+      "end_column": 71,
+      "end_line": 35,
+      "line": 35,
+      "matched_text": "single root DOM node",
+      "message": "noun stack has 4 words, over the cap of three -- the reader can't tell which word modifies which. Break it with a preposition, or give a short form",
+      "rule_id": "core:ste-nouns.multiword-noun-too-long",
+      "severity": "error",
+      "span": {
+        "end": 1144,
+        "start": 1124
       }
     },
     {

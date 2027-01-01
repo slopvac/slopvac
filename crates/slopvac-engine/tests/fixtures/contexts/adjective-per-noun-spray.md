@@ -22,7 +22,7 @@ The page lists the steps.
 - **Expect (negative):** the validation emits no message.
 
 <!-- fires: tp, a modifier on every noun -->
-The powerful, flexible integration offers meaningful, actionable monitoring.
+The powerful, flexible integration offers meaningful, actionable monitoring. Its smart, seamless setup gives modern teams rich, instant insight into every critical service, queue, job, database, cache and log stream.
 
 <!-- fires: tp, the same adjective on every noun of running prose -->
-Beautiful migration. Beautiful validation. Beautiful connection.
+Beautiful migration. Beautiful validation. Beautiful connection. Beautiful integration. Beautiful monitoring. Beautiful release. Beautiful upgrade. Beautiful rollback. Beautiful deployment. Beautiful report.

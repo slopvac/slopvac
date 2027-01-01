@@ -19,8 +19,8 @@
       "id": "multiword-noun-too-long",
       "name": "Keep a noun stack to three words",
       "message": "noun stack has {value} words, over the cap of three -- the reader can't tell which word modifies which. Break it with a preposition, or give a short form",
-      "what": "Flags a stack of four or more nouns in a row.",
-      "why": "In a stack of four or more nouns the reader must work out which word modifies which. Translators misparse long stacks, and ASD-STE100 caps them at three words.",
+      "what": "Flags a stack of four or more nouns and adjectives in a row that ends in a noun.",
+      "why": "In a stack of four or more nouns and adjectives the reader must work out which word modifies which. Translators misparse long stacks, and ASD-STE100 caps them at three words.",
       "severity": "warning",
       "scope": "sentence",
       "match": {
@@ -49,8 +49,8 @@
       ],
       "examples": [
         {
-          "bad": "Set the request retry backoff jitter factor in the client config.",
-          "good": "Set the jitter factor for retry backoff in the client config."
+          "bad": "Set the request retry jitter factor in the client config.",
+          "good": "Set the jitter factor for request retries in the client config."
         },
         {
           "bad": "The deployment pipeline artifact retention policy runs each night.",
@@ -67,7 +67,7 @@
       "citation": {
         "source": "ASD-STE100",
         "ste_ref": "9:2.1",
-        "note": "Counted in words, not in nouns. A vendor restatement of this rule says \"nouns\", which is wrong against the specification's own worked counts: it labels a four-word stack a violation even though one of the four words is an adjective. Advisory rather than excluded at relaxed tier because a five-word stack is a real comprehension cost, but our detector depends on a tagger and can miscount. Human labelling, 2026-10: nearly every reported stack was a run a suffix test cannot tell from one -- a verb or plural head mid-run (\"runner provides options\"), a preposition (\"across\", \"via\", \"about\"), or a quantifier (\"multiple\", \"certain\", \"specific\"); the counter now ends a run after a lowercase -s word, breaks on those words, trims a trailing -able adjective, and counts a capitalised name inside a stack as one word."
+        "note": "Counted in words, not in nouns. A vendor restatement of this rule says \"nouns\", which is wrong against the specification's own worked counts: it labels a four-word stack a violation even though one of the four words is an adjective. Advisory rather than excluded at relaxed tier because a five-word stack is a real comprehension cost, but our detector depends on a tagger and can miscount. Since 3.0 the counter reads the part-of-speech tags of slopvac-pos, where 2.x guessed from a word list and noun suffixes: a stack is a run of words tagged as nouns or adjectives that ends in a noun, a plural noun ends the run, and a capitalised name inside a stack counts as one word. The quantifying adjectives of the 2.x word list (\"multiple\", \"other\", \"same\", \"several\" and 13 more) still break a run, because they pick out rather than describe. On the committed eval corpus human findings went from 1.70 to 1.28 per 1,000 words and stated-LLM findings from 3.16 to 2.63. One reader (the agent) labelled 20 findings of each kind before the quantifying adjectives were left out: 15 of 20 kept, 15 of 20 new and 3 of 20 dropped findings were true stacks. Leaving the quantifying adjectives out then dropped 53 human findings, and 18 of 20 of them were no stack (\"two other open pull requests\"). The errors left are verbs the tagger reads as nouns, most at the end of a sentence (\"the config file parser fails\"). An -ing word ends a run: letting one join a run between two nouns found 76 more human matches, and about half were verbs (\"the entire project using Codespaces\")."
       }
     },
     {

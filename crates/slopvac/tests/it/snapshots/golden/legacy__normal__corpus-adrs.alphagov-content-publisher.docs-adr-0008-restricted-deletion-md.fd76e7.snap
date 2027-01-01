@@ -391,22 +391,6 @@ expression: document
     },
     {
       "ai_signal": "none",
-      "category": "ste-nouns",
-      "column": 24,
-      "end_column": 57,
-      "end_line": 7,
-      "line": 7,
-      "matched_text": "help enforce database integrity e",
-      "message": "noun stack has 5 words, over the cap of three -- the reader can't tell which word modifies which. Break it with a preposition, or give a short form",
-      "rule_id": "core:ste-nouns.multiword-noun-too-long",
-      "severity": "suggestion",
-      "span": {
-        "end": 112,
-        "start": 79
-      }
-    },
-    {
-      "ai_signal": "none",
       "category": "prose-craft",
       "column": 1,
       "end_column": 10,
@@ -703,6 +687,22 @@ expression: document
       "span": {
         "end": 1608,
         "start": 1602
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-nouns",
+      "column": 154,
+      "end_column": 180,
+      "end_line": 33,
+      "line": 33,
+      "matched_text": "foreign key delete actions",
+      "message": "noun stack has 4 words, over the cap of three -- the reader can't tell which word modifies which. Break it with a preposition, or give a short form",
+      "rule_id": "core:ste-nouns.multiword-noun-too-long",
+      "severity": "suggestion",
+      "span": {
+        "end": 1679,
+        "start": 1653
       }
     },
     {

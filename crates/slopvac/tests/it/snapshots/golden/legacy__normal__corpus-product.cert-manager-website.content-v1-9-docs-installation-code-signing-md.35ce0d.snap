@@ -250,12 +250,12 @@ expression: document
       "budget": 1.0,
       "category": "ste-nouns",
       "errors": 0,
-      "findings": 0,
+      "findings": 1,
       "gating_per_100_words": -0.0,
       "over_budget": false,
-      "per_100_words": 0.0,
-      "score": 100.0,
-      "suggestions": 0,
+      "per_100_words": 0.368,
+      "score": 99.1,
+      "suggestions": 1,
       "warnings": 0
     },
     {
@@ -604,6 +604,22 @@ expression: document
       }
     },
     {
+      "ai_signal": "none",
+      "category": "ste-nouns",
+      "column": 12,
+      "end_column": 57,
+      "end_line": 33,
+      "line": 33,
+      "matched_text": "fully-featured signature verification process",
+      "message": "noun stack has 4 words, over the cap of three -- the reader can't tell which word modifies which. Break it with a preposition, or give a short form",
+      "rule_id": "core:ste-nouns.multiword-noun-too-long",
+      "severity": "suggestion",
+      "span": {
+        "end": 2074,
+        "start": 2029
+      }
+    },
+    {
       "ai_signal": "weak",
       "category": "ai-tells-formatting",
       "column": 4,
@@ -738,18 +754,18 @@ expression: document
   },
   "paragraphs": 11,
   "path": "corpus-product.cert-manager-website.content-v1-9-docs-installation-code-signing-md.35ce0d.md",
-  "per_100_words": 8.088,
+  "per_100_words": 8.456,
   "profile": "normal",
   "prose": {
     "errors": 0,
-    "findings": 20,
-    "per_100_words": 7.353,
+    "findings": 21,
+    "per_100_words": 7.721,
     "warnings": 7
   },
-  "score": 73.3,
+  "score": 72.4,
   "sentences": 17,
-  "suggestions": 15,
-  "total_findings": 22,
+  "suggestions": 16,
+  "total_findings": 23,
   "unchecked": [],
   "warnings": 7,
   "words": 272

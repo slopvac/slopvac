@@ -1,8 +1,11 @@
 //! The counts behind the metric rules. A port of the Python reference
-//! (`engine.count_clause_boundaries`, `analyze.coordinated_items`, `analyze.longest_noun_stack`
-//! and `metrics`). Every function reads text only; deciding which text to read is the
-//! caller's job.
+//! (`engine.count_clause_boundaries`, `analyze.coordinated_items` and `metrics`). The noun
+//! stack, the series and the adjective count read part-of-speech tags, where the reference
+//! guessed the part of speech from word lists and suffixes. Every function reads text, and
+//! the tags of its words where it needs them; deciding which text to read, and tagging it, is
+//! the caller's job.
 
+use std::ops::Range;
 use std::sync::LazyLock;
 
 use slopvac_pcre2::Regex;
@@ -24,12 +27,6 @@ static CLAUSE_JOIN: LazyLock<Regex> = LazyLock::new(|| {
 
 static COORDINATING_CONJUNCTION: LazyLock<Regex> =
     LazyLock::new(|| re_i(r",?\s+\b(?:and|or)\b\s+"));
-
-static ADJECTIVE_SUFFIX: LazyLock<Regex> =
-    LazyLock::new(|| re_i(r"\b\w{4,}(?:able|ible|ical|ful|less|ous|ive|istic|ary|ish|like)\b"));
-static NOUN_SUFFIX: LazyLock<Regex> = LazyLock::new(|| {
-    re_i(r"\b\w{4,}(?:tion|sion|ment|ness|ity|ance|ence|ism|ology|er|or|ist|ure|age|ing)\b")
-});
 
 /// `**x**` and `__x__`, non-greedy and on one line.
 static BOLD_SPAN: LazyLock<Regex> =
@@ -53,7 +50,51 @@ static BOLD_COLON_BULLET: LazyLock<Regex> = LazyLock::new(|| {
     ))
 });
 
-static TOKEN: LazyLock<Regex> = LazyLock::new(|| re(r"[\w'\x00-]+"));
+/// The part of speech of a tagged word, as the metrics tell the Penn tags apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PartOfSpeech {
+    /// `NN`: a singular or mass common noun.
+    Noun,
+    /// `NNS`: a plural common noun.
+    PluralNoun,
+    /// `NNP` or `NNPS`: a proper noun.
+    ProperNoun,
+    /// `JJ`, `JJR` or `JJS`: an adjective.
+    Adjective,
+    /// `VBD`, `VBP`, `VBZ` or `MD`: a verb that carries tense, or a modal.
+    FiniteVerb,
+    /// `PRP`: a personal pronoun.
+    Pronoun,
+    /// `DT`: a determiner, which can stand as a subject (`this runs`).
+    Determiner,
+    /// Any other tag, punctuation included.
+    Other,
+}
+
+impl PartOfSpeech {
+    /// A noun, common or proper.
+    const fn is_noun(self) -> bool {
+        matches!(self, Self::Noun | Self::PluralNoun | Self::ProperNoun)
+    }
+
+    /// A word that can end a subject just before its verb: a noun, a pronoun or a
+    /// determiner.
+    const fn ends_subject(self) -> bool {
+        matches!(
+            self,
+            Self::Noun | Self::PluralNoun | Self::ProperNoun | Self::Pronoun | Self::Determiner
+        )
+    }
+}
+
+/// A word of a text and its part of speech.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TaggedWord {
+    /// Byte offsets of the word in the text.
+    pub range: Range<usize>,
+    /// The part of speech its tag gives.
+    pub pos: PartOfSpeech,
+}
 
 /// How many times the sentence starts a new independent idea.
 pub fn clause_boundaries(sentence: &str) -> Result<usize, TextError> {
@@ -62,330 +103,48 @@ pub fn clause_boundaries(sentence: &str) -> Result<usize, TextError> {
 
 /// Items in the coordinated series of a sentence, or 0 without a conjunction.
 ///
-/// Counts the commas before the first conjunction and adds two.
-pub fn coordinated_items(sentence: &str) -> Result<usize, TextError> {
-    let Some(&(start, _)) = find_all(&COORDINATING_CONJUNCTION, sentence)?.first() else {
+/// Counts the commas before the first conjunction and adds two. An item after the first
+/// that holds a subject just before a finite verb is a clause, not an item, and is not
+/// counted: `it reads the file` in `When it starts, it reads the file, and it stops`. The
+/// item after the conjunction is a clause only when it opens with one (`and it stops`, `and
+/// the run fails`): a subject and verb later in it belong to a clause inside the item, as
+/// `before you deploy` does in `and restart the pool before you deploy`.
+/// `words` are the tagged words of `sentence`, in order, with offsets in `sentence`; without
+/// them every item counts.
+pub fn coordinated_items(sentence: &str, words: &[TaggedWord]) -> Result<usize, TextError> {
+    let Some(&(start, end)) = find_all(&COORDINATING_CONJUNCTION, sentence)?.first() else {
         return Ok(0);
     };
-    Ok(sentence[..start].matches(',').count() + 2)
+    let mut bounds: Vec<usize> = sentence[..start]
+        .match_indices(',')
+        .map(|(i, _)| i)
+        .collect();
+    let items = bounds.len() + 2;
+    bounds.push(start);
+    let last = end..sentence[end..]
+        .find(',')
+        .map_or(sentence.len(), |i| end + i);
+    let clauses = bounds
+        .windows(2)
+        .map(|pair| (pair[0]..pair[1], usize::MAX))
+        .chain(std::iter::once((last, 2)))
+        .filter(|(item, reach)| holds_clause(words, item, *reach))
+        .count();
+    Ok(items - clauses)
 }
 
-/// Words that never carry a noun stack even though they sit between nouns: articles,
-/// prepositions, conjunctions, subordinators, determiners, pronouns, modals, quantifiers and
-/// common verbs that a suffix test cannot tell from nouns. Sorted, for `binary_search`.
-const STACK_BREAKER: [&str; 247] = [
-    "a",
-    "about",
-    "across",
-    "add",
-    "additional",
-    "adds",
-    "after",
-    "against",
-    "all",
-    "along",
-    "although",
-    "among",
-    "an",
-    "and",
-    "another",
-    "any",
-    "appear",
-    "appears",
-    "applies",
-    "apply",
-    "are",
-    "around",
-    "as",
-    "ask",
-    "asked",
-    "at",
-    "be",
-    "because",
-    "been",
-    "before",
-    "begin",
-    "begins",
-    "behind",
-    "being",
-    "between",
-    "beyond",
-    "both",
-    "but",
-    "by",
-    "can",
-    "cannot",
-    "carries",
-    "carry",
-    "certain",
-    "clear",
-    "clears",
-    "could",
-    "count",
-    "counts",
-    "despite",
-    "different",
-    "do",
-    "does",
-    "drop",
-    "drops",
-    "during",
-    "each",
-    "either",
-    "end",
-    "ends",
-    "every",
-    "exit",
-    "exits",
-    "fail",
-    "fails",
-    "few",
-    "fire",
-    "fires",
-    "five",
-    "folding",
-    "for",
-    "four",
-    "from",
-    "get",
-    "gets",
-    "give",
-    "gives",
-    "had",
-    "has",
-    "have",
-    "he",
-    "her",
-    "here",
-    "his",
-    "hold",
-    "holds",
-    "how",
-    "if",
-    "important",
-    "in",
-    "including",
-    "inside",
-    "into",
-    "is",
-    "it",
-    "its",
-    "keep",
-    "keeps",
-    "land",
-    "lands",
-    "less",
-    "lint",
-    "linting",
-    "load",
-    "loads",
-    "lose",
-    "loses",
-    "make",
-    "makes",
-    "many",
-    "may",
-    "mean",
-    "means",
-    "might",
-    "more",
-    "most",
-    "multiple",
-    "must",
-    "my",
-    "name",
-    "names",
-    "need",
-    "needs",
-    "neither",
-    "no",
-    "nor",
-    "not",
-    "numerous",
-    "of",
-    "on",
-    "once",
-    "one",
-    "onto",
-    "open",
-    "opens",
-    "or",
-    "other",
-    "our",
-    "outside",
-    "over",
-    "overlapping",
-    "own",
-    "owns",
-    "particular",
-    "pass",
-    "passes",
-    "per",
-    "pick",
-    "picks",
-    "put",
-    "puts",
-    "reach",
-    "reaches",
-    "read",
-    "reads",
-    "report",
-    "reports",
-    "resolve",
-    "resolves",
-    "return",
-    "returns",
-    "run",
-    "runs",
-    "same",
-    "say",
-    "says",
-    "set",
-    "sets",
-    "several",
-    "shall",
-    "she",
-    "should",
-    "show",
-    "shows",
-    "significant",
-    "since",
-    "sit",
-    "sits",
-    "so",
-    "some",
-    "specific",
-    "start",
-    "starts",
-    "stay",
-    "stays",
-    "subtract",
-    "subtracts",
-    "such",
-    "switch",
-    "switches",
-    "take",
-    "takes",
-    "than",
-    "that",
-    "the",
-    "their",
-    "them",
-    "then",
-    "there",
-    "these",
-    "they",
-    "this",
-    "those",
-    "though",
-    "three",
-    "through",
-    "throughout",
-    "to",
-    "toward",
-    "towards",
-    "track",
-    "tracks",
-    "two",
-    "under",
-    "unless",
-    "until",
-    "upon",
-    "us",
-    "use",
-    "uses",
-    "using",
-    "various",
-    "versus",
-    "via",
-    "was",
-    "we",
-    "were",
-    "what",
-    "when",
-    "where",
-    "whereas",
-    "whether",
-    "which",
-    "while",
-    "who",
-    "whom",
-    "whose",
-    "why",
-    "will",
-    "win",
-    "wins",
-    "with",
-    "within",
-    "without",
-    "would",
-    "you",
-    "your",
-];
-
-/// The `-ed` words that are ordinary nouns.
-const PARTICIPLE_NOUNS: [&str; 13] = [
-    "speed", "breed", "creed", "steed", "tweed", "thread", "spread", "bread", "ahead", "embed",
-    "shred", "sacred", "hundred",
-];
-
-/// The `-able` words that are ordinary nouns and can head a real stack.
-const ADJECTIVE_NOUNS: [&str; 12] = [
-    "variable",
-    "executable",
-    "deliverable",
-    "observable",
-    "callable",
-    "iterable",
-    "awaitable",
-    "consumable",
-    "disposable",
-    "renewable",
-    "receivable",
-    "payable",
-];
-
-/// Singular words ending in a bare `s`.
-const S_ENDING_SINGULARS: [&str; 9] = [
-    "news", "series", "species", "alias", "canvas", "atlas", "bias", "lens", "chaos",
-];
-
-const NOUN_SUFFIXES: [&str; 15] = [
-    "tion", "sion", "ment", "ness", "ity", "ance", "ence", "ism", "ology", "er", "or", "ist",
-    "ure", "age", "ing",
-];
-
-/// Whether `word` (ASCII letters) is a noun by `NOUN_SUFFIX`: four letters, then a suffix.
-fn has_noun_suffix(word: &str) -> bool {
-    let lower = word.to_ascii_lowercase();
-    NOUN_SUFFIXES
+/// Whether the words inside `item` hold a subject word just before a finite verb, with the
+/// subject word among the first `reach` words of the item.
+fn holds_clause(words: &[TaggedWord], item: &Range<usize>, reach: usize) -> bool {
+    let from = words.partition_point(|w| w.range.start < item.start);
+    let inside = words[from..]
         .iter()
-        .any(|s| lower.ends_with(s) && lower.len() >= 4 + s.len())
-}
-
-/// A past participle cannot head a stack: five letters and `ed`, and not an ordinary noun.
-fn is_participle(word: &str) -> bool {
-    word.len() >= 7
-        && word.ends_with("ed")
-        && !PARTICIPLE_NOUNS.contains(&word.to_ascii_lowercase().as_str())
-}
-
-/// An `-able` or `-ible` adjective cannot head a stack either.
-fn is_predicate_adjective(word: &str) -> bool {
-    word.len() >= 7
-        && (word.ends_with("able") || word.ends_with("ible"))
-        && !ADJECTIVE_NOUNS.contains(&word.to_ascii_lowercase().as_str())
-}
-
-/// Whether `word` must be the last word of any stack it sits in: a lowercase plural or
-/// third-person verb.
-fn ends_stack(word: &str) -> bool {
-    let lower = word.to_ascii_lowercase();
-    word.starts_with(|c: char| c.is_ascii_lowercase())
-        && lower.len() >= 4
-        && lower.ends_with('s')
-        && !["ss", "us", "is", "ics"].iter().any(|s| lower.ends_with(s))
-        && !S_ENDING_SINGULARS.contains(&lower.as_str())
+        .take_while(|w| w.range.end <= item.end)
+        .collect::<Vec<_>>();
+    inside
+        .windows(2)
+        .take(reach)
+        .any(|pair| pair[0].pos.ends_subject() && pair[1].pos == PartOfSpeech::FiniteVerb)
 }
 
 /// Words in a stack, counting a run of capitalised words as one name. A stack of only
@@ -407,87 +166,116 @@ fn stack_units(words: &[&str]) -> usize {
     units
 }
 
-/// How many words of a run a stack keeps once a trailing participle or predicate adjective is
-/// cut.
-fn stack_len(run: &[&str]) -> usize {
-    let mut end = run.len();
-    while end > 0 && (is_participle(run[end - 1]) || is_predicate_adjective(run[end - 1])) {
-        end -= 1;
-    }
-    end
+/// Whether a word can sit in a stack: an ASCII letter, then letters and hyphens.
+fn is_plain_word(word: &str) -> bool {
+    word.starts_with(|c: char| c.is_ascii_alphabetic())
+        && word.bytes().all(|b| b.is_ascii_alphabetic() || b == b'-')
 }
 
-/// The units of a run once a trailing participle or predicate adjective is cut, when a
-/// word of the run carries a noun suffix.
-fn closed_stack(run: &[&str]) -> usize {
-    let trimmed = &run[..stack_len(run)];
-    if trimmed.is_empty() || !trimmed.iter().any(|w| has_noun_suffix(w)) {
-        return 0;
-    }
-    stack_units(trimmed)
-}
-
-/// Words in the longest run of consecutive stackable words in a sentence.
+/// Words in the longest noun stack of a sentence, and the byte range of the first longest
+/// stack in `sentence`, which is `None` when the sentence has no stack.
 ///
-/// A run ends at an article, a preposition, an `-ly` adverb, punctuation, a token that is
-/// not plain letters, and after a plural or verb. It counts only when a word of it carries
-/// a noun suffix. This under-reports on purpose: it is a signal, not a tagger.
-pub fn longest_noun_stack(sentence: &str) -> Result<usize, TextError> {
-    longest_noun_stack_span(sentence).map(|(n, _)| n)
-}
-
-/// [`longest_noun_stack`] with the byte range of the first longest stack in `sentence`. The
-/// range is `None` when no stack counts.
-pub fn longest_noun_stack_span(
-    sentence: &str,
-) -> Result<(usize, Option<std::ops::Range<usize>>), TextError> {
+/// A stack is a run of nouns and adjectives that ends in a noun, each word next to the last
+/// with only white space between. A quantifying adjective such as `multiple` or `other` is
+/// not part of a stack. A plural common noun ends the run it sits in: a plural
+/// heads its phrase, and a verb in `-s` after a noun phrase is often tagged as one, as in
+/// `the host splits larger batches`. A run of capitalised words inside a stack counts as one
+/// word. `words` are the tagged words of `sentence`, in order, with offsets in `sentence`.
+#[must_use]
+pub fn longest_noun_stack(sentence: &str, words: &[TaggedWord]) -> (usize, Option<Range<usize>>) {
     let mut longest = (0, None);
-    let mut run: Vec<&str> = Vec::new();
-    let mut places: Vec<std::ops::Range<usize>> = Vec::new();
-    let mut previous_end = 0;
-    let mut close = |run: &mut Vec<&str>, places: &mut Vec<std::ops::Range<usize>>| {
-        let units = closed_stack(run);
-        if units > longest.0 {
-            let kept = stack_len(run);
-            longest = (units, Some(places[0].start..places[kept - 1].end));
+    let mut keep = |run: &mut Vec<&TaggedWord>| {
+        if let Some((units, range)) = closed_stack(sentence, run)
+            && units > longest.0
+        {
+            longest = (units, Some(range));
         }
         run.clear();
-        places.clear();
     };
-    for (start, end) in find_all(&TOKEN, sentence)? {
-        let gap = &sentence[previous_end..start];
-        previous_end = end;
-        let raw = &sentence[start..end];
-        let token = raw.trim_matches('\'');
-        let lower = token.to_ascii_lowercase();
-        let broken = !gap.is_empty() && !gap.chars().all(py_isspace);
-        let stackable = !token.is_empty()
-            && token.bytes().all(|b| b.is_ascii_alphabetic())
-            && STACK_BREAKER.binary_search(&lower.as_str()).is_err()
-            && !lower.ends_with("ly");
-        if broken || !stackable {
-            close(&mut run, &mut places);
+    let mut run: Vec<&TaggedWord> = Vec::new();
+    for word in words {
+        let stackable = can_stack(sentence, word);
+        if !stackable
+            || run
+                .last()
+                .is_some_and(|previous| !touches(sentence, previous, word))
+        {
+            keep(&mut run);
         }
-        if !stackable {
-            continue;
-        }
-        let from = start + (raw.len() - raw.trim_start_matches('\'').len());
-        run.push(token);
-        places.push(from..from + token.len());
-        if ends_stack(token) {
-            close(&mut run, &mut places);
+        if stackable {
+            run.push(word);
+            if word.pos == PartOfSpeech::PluralNoun {
+                keep(&mut run);
+            }
         }
     }
-    close(&mut run, &mut places);
-    Ok(longest)
+    keep(&mut run);
+    longest
 }
 
-/// Words with an adjective suffix and words with a noun suffix in `text`, in that order.
-pub fn suffix_counts(text: &str) -> Result<(usize, usize), TextError> {
-    Ok((
-        find_all(&ADJECTIVE_SUFFIX, text)?.len(),
-        find_all(&NOUN_SUFFIX, text)?.len(),
+/// Adjectives that count or pick out rather than describe, as a determiner does: `multiple
+/// retry backoff modes` is a stack of three. The tagger tags them `JJ`, and a reader does
+/// not parse them as part of the stack. Sorted, for `binary_search`.
+const QUANTIFYING_ADJECTIVES: [&str; 17] = [
+    "additional",
+    "certain",
+    "different",
+    "few",
+    "many",
+    "more",
+    "most",
+    "multiple",
+    "numerous",
+    "other",
+    "own",
+    "particular",
+    "same",
+    "several",
+    "specific",
+    "such",
+    "various",
+];
+
+/// Whether `word` of `sentence` can sit in a stack: a noun, or an adjective that is not a
+/// quantifying one, of plain letters.
+fn can_stack(sentence: &str, word: &TaggedWord) -> bool {
+    let text = &sentence[word.range.clone()];
+    let describes = || {
+        QUANTIFYING_ADJECTIVES
+            .binary_search(&text.to_ascii_lowercase().as_str())
+            .is_err()
+    };
+    is_plain_word(text)
+        && (word.pos.is_noun() || (word.pos == PartOfSpeech::Adjective && describes()))
+}
+
+/// Whether only white space stands between `before` and `after` in `sentence`.
+fn touches(sentence: &str, before: &TaggedWord, after: &TaggedWord) -> bool {
+    sentence[before.range.end..after.range.start]
+        .chars()
+        .all(py_isspace)
+}
+
+/// The units and the byte range of the stack a run of stackable words makes once the
+/// adjectives after its last noun are cut, or `None` when it holds no noun.
+fn closed_stack(sentence: &str, run: &[&TaggedWord]) -> Option<(usize, Range<usize>)> {
+    let end = run.iter().rposition(|w| w.pos.is_noun())? + 1;
+    let run = &run[..end];
+    let texts: Vec<&str> = run.iter().map(|w| &sentence[w.range.clone()]).collect();
+    Some((
+        stack_units(&texts),
+        run[0].range.start..run[end - 1].range.end,
     ))
+}
+
+/// Words tagged as adjectives and words tagged as common nouns in `words`, in that order.
+#[must_use]
+pub fn adjectives_and_nouns(words: &[TaggedWord]) -> (usize, usize) {
+    let count = |f: fn(PartOfSpeech) -> bool| words.iter().filter(|w| f(w.pos)).count();
+    (
+        count(|pos| pos == PartOfSpeech::Adjective),
+        count(|pos| matches!(pos, PartOfSpeech::Noun | PartOfSpeech::PluralNoun)),
+    )
 }
 
 /// Runs of ASCII letters and apostrophes, the words that the density metrics divide by.
@@ -571,16 +359,44 @@ pub fn is_bold_colon_bullet(line: &str) -> Result<bool, TextError> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_stack_breaker_list_is_sorted_for_binary_search() {
-        assert!(STACK_BREAKER.is_sorted());
+    use PartOfSpeech::{Adjective as J, Determiner as D, FiniteVerb as V, Noun as N, Other as O};
+    use PartOfSpeech::{Pronoun as P, ProperNoun as Np};
+
+    /// The words of `text`, each split at white space and tagged in turn by `tags`. A
+    /// comma or full stop that ends a word is a token of its own, tagged [`PartOfSpeech::Other`].
+    fn tagged(text: &str, tags: &[PartOfSpeech]) -> Vec<TaggedWord> {
+        let mut words = Vec::new();
+        let mut at = 0;
+        for word in text.split_whitespace() {
+            let start = at + text[at..].find(word).unwrap();
+            at = start + word.len();
+            let bare = word.trim_end_matches([',', '.']);
+            words.push(start..start + bare.len());
+            if bare.len() < word.len() {
+                words.push(start + bare.len()..at);
+            }
+        }
+        let mut tags = tags.iter();
+        words
+            .into_iter()
+            .map(|range| {
+                let pos = if matches!(&text[range.clone()], "," | ".") {
+                    O
+                } else {
+                    *tags.next().unwrap()
+                };
+                TaggedWord { range, pos }
+            })
+            .collect()
     }
 
-    #[test]
-    fn a_preposition_a_modal_and_a_common_verb_end_a_stack() {
-        // `in`, `must` and `reads` are in the list, so no run reaches 2 words.
-        let n = longest_noun_stack("storage in migration must configuration reads storage");
-        assert_eq!(n.unwrap(), 1);
+    fn stack<'t>(text: &'t str, tags: &[PartOfSpeech]) -> (usize, Option<&'t str>) {
+        let (n, range) = longest_noun_stack(text, &tagged(text, tags));
+        (n, range.map(|r| &text[r]))
+    }
+
+    fn items(text: &str, tags: &[PartOfSpeech]) -> usize {
+        coordinated_items(text, &tagged(text, tags)).unwrap()
     }
 
     #[test]
@@ -599,74 +415,141 @@ mod tests {
 
     #[test]
     fn a_sentence_with_no_conjunction_has_no_series() {
-        assert_eq!(coordinated_items("Red, green, blue.").unwrap(), 0);
+        assert_eq!(coordinated_items("Red, green, blue.", &[]).unwrap(), 0);
     }
 
     #[test]
     fn a_series_counts_its_commas_before_the_first_conjunction_plus_two() {
-        assert_eq!(coordinated_items("We ship a, b, c, and d.").unwrap(), 4);
-        assert_eq!(coordinated_items("We ship a and b, c, d.").unwrap(), 2);
+        assert_eq!(
+            coordinated_items("We ship a, b, c, and d.", &[]).unwrap(),
+            4
+        );
+        assert_eq!(coordinated_items("We ship a and b, c, d.", &[]).unwrap(), 2);
     }
 
     #[test]
-    fn a_stack_with_a_noun_suffix_counts_its_words() {
-        let n = longest_noun_stack("The container orchestration platform migration strategy.");
-        assert_eq!(n.unwrap(), 5);
+    fn an_item_with_a_subject_and_a_finite_verb_is_a_clause() {
+        // `it reads the file` and `it checks the lock` are clauses; `When it starts` is the
+        // first item, which holds the lead-in and always counts.
+        let text = "When it starts, it reads the file, it checks the lock, and the plan.";
+        assert_eq!(items(text, &[O, P, V, P, V, D, N, P, V, D, N, O, D, N]), 2);
     }
 
     #[test]
-    fn a_stack_without_a_noun_suffix_is_not_counted() {
-        assert_eq!(longest_noun_stack("disk cache size limit").unwrap(), 0);
+    fn the_item_after_the_conjunction_can_be_a_clause() {
+        let text = "We ship a, b, c, and it stops.";
+        assert_eq!(items(text, &[P, V, D, N, N, O, P, V]), 3);
     }
 
     #[test]
-    fn an_article_ends_a_stack() {
-        let n = longest_noun_stack("migration strategy of the container orchestration platform");
-        assert_eq!(n.unwrap(), 3);
+    fn a_clause_inside_the_last_item_does_not_make_it_a_clause() {
+        // `you deploy` opens a clause inside the item `restart the pool before you deploy`.
+        let text = "Open a, set b, set c, and restart the pool before you deploy.";
+        assert_eq!(items(text, &[V, N, V, N, V, N, O, V, D, N, O, P, V]), 4);
     }
 
     #[test]
-    fn a_comma_ends_a_stack() {
-        // Each word has a noun suffix; without the comma the stack would be 2.
-        assert_eq!(longest_noun_stack("storage, migration").unwrap(), 1);
+    fn an_item_whose_verb_has_no_subject_before_it_counts() {
+        // `runs` follows `then`, no subject word.
+        let text = "We ship a, then runs it, c, and d.";
+        assert_eq!(items(text, &[P, V, D, O, V, P, N, O, N]), 4);
     }
 
     #[test]
-    fn a_trailing_participle_is_cut_from_the_stack() {
-        let n = longest_noun_stack("distributed cache invalidation strategy");
-        assert_eq!(n.unwrap(), 4);
-        let n = longest_noun_stack("cache invalidation strategy distributed");
-        assert_eq!(n.unwrap(), 3);
+    fn a_stack_is_a_run_of_nouns_and_adjectives_that_ends_in_a_noun() {
+        let text = "Set the default cache key prefix.";
+        assert_eq!(
+            stack(text, &[V, D, J, N, N, N]),
+            (4, Some("default cache key prefix"))
+        );
     }
 
     #[test]
-    fn a_plural_ends_the_stack() {
-        // `accounts` ends the first run, which has no noun suffix. `migration plan` is 2.
-        let n = longest_noun_stack("user accounts migration plan");
-        assert_eq!(n.unwrap(), 2);
+    fn a_trailing_adjective_is_cut_from_the_stack() {
+        let text = "The cache key prefix is empty.";
+        assert_eq!(
+            stack(text, &[D, N, N, N, V, J]),
+            (3, Some("cache key prefix"))
+        );
+        let text = "cache key prefix length stale";
+        assert_eq!(
+            stack(text, &[N, N, N, N, J]),
+            (4, Some("cache key prefix length"))
+        );
+    }
+
+    #[test]
+    fn the_quantifying_adjective_list_is_sorted_for_binary_search() {
+        assert!(QUANTIFYING_ADJECTIVES.is_sorted());
+    }
+
+    #[test]
+    fn a_quantifying_adjective_is_not_part_of_a_stack() {
+        let text = "multiple retry backoff modes";
+        assert_eq!(stack(text, &[J, N, N, N]), (3, Some("retry backoff modes")));
+        let text = "Other retry backoff modes";
+        assert_eq!(stack(text, &[J, N, N, N]), (3, Some("retry backoff modes")));
+    }
+
+    #[test]
+    fn a_run_of_adjectives_alone_is_no_stack() {
+        assert_eq!(stack("big red fast", &[J, J, J]), (0, None));
+    }
+
+    #[test]
+    fn a_verb_an_article_and_a_comma_end_a_stack() {
+        let text = "file watcher registration covers the new path, index size.";
+        assert_eq!(
+            stack(text, &[N, N, N, V, D, J, N, N, N]),
+            (3, Some("file watcher registration"))
+        );
+    }
+
+    #[test]
+    fn a_plural_noun_ends_the_stack_it_sits_in() {
+        use PartOfSpeech::PluralNoun as Ns;
+        // `holds` is a verb the tagger may read as a plural noun.
+        let text = "the data plugin holds declarative files";
+        assert_eq!(
+            stack(text, &[D, N, N, Ns, J, Ns]),
+            (3, Some("data plugin holds"))
+        );
+        let text = "cluster node pool settings page";
+        assert_eq!(
+            stack(text, &[N, N, N, Ns, N]),
+            (4, Some("cluster node pool settings"))
+        );
+    }
+
+    #[test]
+    fn a_word_that_is_not_plain_letters_ends_a_stack() {
+        let text = "cache v2 key prefix";
+        assert_eq!(stack(text, &[N, N, N, N]), (2, Some("key prefix")));
+        let text = "real-time cache key prefix";
+        assert_eq!(
+            stack(text, &[J, N, N, N]),
+            (4, Some("real-time cache key prefix"))
+        );
     }
 
     #[test]
     fn a_run_of_capitalised_words_inside_a_mixed_stack_is_one_name() {
         // Five words, but `New Zealand` is one unit.
-        let n = longest_noun_stack("New Zealand provincial migration unit");
-        assert_eq!(n.unwrap(), 4);
-    }
-
-    #[test]
-    fn suffix_counts_separate_adjectives_from_nouns() {
-        // beautiful, careless: adjectives. migration, strategy: only migration has a suffix.
+        let text = "New Zealand provincial migration unit";
+        assert_eq!(stack(text, &[Np, Np, J, N, N]).0, 4);
+        // A stack of only capitalised words counts every word.
         assert_eq!(
-            suffix_counts("beautiful careless migration strategy").unwrap(),
-            (2, 1)
+            stack("Apache Cassandra Seed Provider", &[Np, Np, Np, Np]).0,
+            4
         );
     }
 
     #[test]
-    fn a_repeated_adjective_counts_each_time() {
+    fn the_spray_counts_adjectives_against_common_nouns() {
+        let text = "The big red car hits the Ferrari.";
         assert_eq!(
-            suffix_counts("Beautiful migration. Beautiful validation.").unwrap(),
-            (2, 2)
+            adjectives_and_nouns(&tagged(text, &[D, J, J, N, V, D, Np])),
+            (2, 1)
         );
     }
 
