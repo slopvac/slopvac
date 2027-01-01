@@ -537,6 +537,7 @@ pub fn check_text(label: &str, text: String) -> Result<(), ConfigError> {
         path: None,
         reads: Vec::new(),
         unloaded: None,
+        unloaded_label: None,
         text,
         diagnostics,
     })))
@@ -717,6 +718,56 @@ fn normalise(path: &Path) -> PathBuf {
     slopvac_fs::lexical_normalize(path)
 }
 
+/// The file an `extends` entry `name` names from the directory `base`, as opening the path
+/// reaches it.
+#[derive(Debug)]
+struct ExtendsPath {
+    /// The path with `.` dropped and each `..` applied as opening the path applies it: after a
+    /// link, to the directory the link resolves to. A path without a link before a `..` is
+    /// the lexical fold, so a watcher compares it as it compares the path of any other file.
+    key: PathBuf,
+    /// The path to read and to name in an error. It is `key`, unless a `..` follows a name
+    /// that is not a directory, such as a missing one: opening such a path fails, and no fold
+    /// places it. Then it is the path as the entry spells it.
+    opened: PathBuf,
+}
+
+impl ExtendsPath {
+    fn join(base: &Path, name: &str) -> Self {
+        let joined = base.join(name);
+        let mut key = PathBuf::new();
+        let mut placed = true;
+        for component in joined.components() {
+            match component {
+                Component::CurDir => {}
+                Component::ParentDir => {
+                    placed = placed && resolve_before_parent(&mut key);
+                    key.pop();
+                }
+                other => key.push(other),
+            }
+        }
+        let opened = if placed { key.clone() } else { joined };
+        Self { key, opened }
+    }
+}
+
+/// Make `dir` ready for a `..` as opening a path does: a link becomes the directory it
+/// resolves to. Returns false when `dir` is not a directory, as when it is missing: opening a
+/// path fails there.
+fn resolve_before_parent(dir: &mut PathBuf) -> bool {
+    let Ok(real) = fs::canonicalize(&*dir) else {
+        return false;
+    };
+    if !real.is_dir() {
+        return false;
+    }
+    if fs::symlink_metadata(&*dir).is_ok_and(|meta| meta.file_type().is_symlink()) {
+        *dir = real;
+    }
+    true
+}
+
 /// Whether two path components name the same place. A verbatim prefix (`\\?\C:`) and its plain
 /// form (`C:`) are the same drive, and `Path` equality treats them as different.
 fn same_component(a: Component<'_>, b: Component<'_>) -> bool {
@@ -799,6 +850,8 @@ struct Refusal {
     message: String,
     help: Option<String>,
     data: Option<Box<BudgetData>>,
+    /// The label of the extended file that `message` quotes, for [`Rejected::unloaded_label`].
+    names: Option<String>,
 }
 
 impl Refusal {
@@ -808,7 +861,14 @@ impl Refusal {
             message,
             help,
             data: None,
+            names: None,
         }
+    }
+
+    /// This refusal, recording that its message quotes the extended file as `label`.
+    fn naming(mut self, label: String) -> Self {
+        self.names = Some(label);
+        self
     }
 }
 
@@ -858,6 +918,7 @@ impl Loader<'_, '_> {
                 path: key_path(key),
                 reads: Vec::new(),
                 unloaded: None,
+                unloaded_label: None,
                 text,
                 diagnostics,
             }))
@@ -1172,6 +1233,7 @@ impl Loader<'_, '_> {
                 limit,
                 path,
             })),
+            names: None,
         }
     }
 
@@ -1240,9 +1302,9 @@ impl Loader<'_, '_> {
         self.over_budget(key, display, ConfigBudget::ExtendsAppliedBytes)
     }
 
-    /// Read the extended file `target`, which the entry `name` names.
-    fn read_extended(&mut self, target: &Key, name: &str) -> Result<String, Refusal> {
-        let Key::Path(p) = target else {
+    /// Read the extended file at `opened`, which the entry `name` names.
+    fn read_extended(&mut self, opened: Option<&Path>, name: &str) -> Result<String, Refusal> {
+        let Some(p) = opened else {
             return Ok(String::new());
         };
         let text = match self.read.as_deref_mut() {
@@ -1284,7 +1346,8 @@ impl Loader<'_, '_> {
                 }
                 .to_string(),
                 Some(ConfigPhrase::HelpRelativeToEntry.text()),
-            ),
+            )
+            .naming(safe_display(p, self.root)),
             ReadFailure::Io(e) => Refusal::new(
                 Code::Io,
                 ConfigMessage::Io {
@@ -1293,7 +1356,8 @@ impl Loader<'_, '_> {
                 }
                 .to_string(),
                 Some(ConfigPhrase::HelpRelativeToEntry.text()),
-            ),
+            )
+            .naming(safe_display(p, self.root)),
         })
     }
 
@@ -1308,6 +1372,31 @@ impl Loader<'_, '_> {
         }
         self.attempted.push(p.clone());
         Some(p.clone())
+    }
+
+    /// The file that the `extends` entry `name` of the file `key` names: from the directory of
+    /// that file, or from the project root for a plugin config.
+    fn extends_path(&self, key: &Key, name: &str) -> ExtendsPath {
+        let base = match key {
+            Key::Path(p) => p.parent().map_or_default(Path::to_path_buf),
+            Key::Plugin(_) => self.root.to_path_buf(),
+        };
+        ExtendsPath::join(&base, name)
+    }
+
+    /// Count a read of `bytes` for an `extends` entry of the file `key`, against the limits on
+    /// the bytes read and applied.
+    fn charge_extended(&mut self, bytes: u64, key: &Key, display: &str) -> Result<(), Refusal> {
+        self.reads += 1;
+        self.bytes += bytes;
+        if self.bytes > MAX_EXTENDS_BYTES {
+            return Err(self.over_budget(key, display, ConfigBudget::ExtendsBytes));
+        }
+        // Reserve the file's bytes before it loads, so its own `extends` entries see them.
+        if !self.reserve_applied(bytes) {
+            return Err(self.over_applied(key, display));
+        }
+        Ok(())
     }
 
     fn extend(
@@ -1333,6 +1422,7 @@ impl Loader<'_, '_> {
                     path: key_path(key),
                     reads: Vec::new(),
                     unloaded: None,
+                    unloaded_label: r.names,
                     text: text.to_owned(),
                     diagnostics: vec![Diagnostic {
                         code: r.code,
@@ -1347,7 +1437,7 @@ impl Loader<'_, '_> {
                     }],
                 }))
             };
-            let (target, shown, body) = if is_plugin_ref(name) {
+            let (target, shown, body, opened) = if is_plugin_ref(name) {
                 let Some(file) = self.presets.plugin_config(name) else {
                     return Err(fail(Refusal::new(
                         Code::ExtendsMissing,
@@ -1358,17 +1448,21 @@ impl Loader<'_, '_> {
                         None,
                     )));
                 };
-                (Key::Plugin(name.to_owned()), file.display, Some(file.text))
+                (
+                    Key::Plugin(name.to_owned()),
+                    file.display,
+                    Some(file.text),
+                    None,
+                )
             } else {
-                let base = match key {
-                    Key::Path(p) => p.parent().map_or_default(Path::to_path_buf),
-                    Key::Plugin(_) => self.root.to_path_buf(),
-                };
-                let joined = normalise(&base.join(name));
-                let shown = relative_display(&joined, self.root);
-                (Key::Path(joined), shown, None)
+                let path = self.extends_path(key, name);
+                let shown = relative_display(&path.key, self.root);
+                (Key::Path(path.key), shown, None, Some(path.opened))
             };
-            if let Some(at) = self.stack.iter().position(|(k, _)| *k == target) {
+            // A path that opening cannot place reaches no file that is loading or loaded, even
+            // when its key matches one.
+            let placed = opened == key_path(&target);
+            if placed && let Some(at) = self.stack.iter().position(|(k, _)| *k == target) {
                 let mut chain: Vec<String> = self.stack[at..]
                     .iter()
                     .map(|(k, d)| self.error_label(k, d))
@@ -1383,8 +1477,9 @@ impl Loader<'_, '_> {
                     Some(ConfigPhrase::HelpBreakLoop.text()),
                 )));
             }
-            let pushed = self.record(&target);
-            if self.apply_cached(&target, key, display).map_err(fail)? {
+            // An error names the file as the load opened it, which the key may spell otherwise.
+            let pushed = self.record(&target).and(opened.clone());
+            if placed && self.apply_cached(&target, key, display).map_err(fail)? {
                 continue;
             }
             // From here on a refusal leaves the target recorded but not loaded.
@@ -1392,40 +1487,37 @@ impl Loader<'_, '_> {
             self.check_fresh(key, display).map_err(fail)?;
             let body = match body {
                 Some(b) => b,
-                None => self.read_extended(&target, name).map_err(fail)?,
+                None => self.read_extended(opened.as_deref(), name).map_err(fail)?,
             };
-            self.reads += 1;
-            self.bytes += body.len() as u64;
-            if self.bytes > MAX_EXTENDS_BYTES {
-                return Err(fail(self.over_budget(
-                    key,
-                    display,
-                    ConfigBudget::ExtendsBytes,
-                )));
-            }
-            // Reserve the file's bytes before it loads, so its own `extends` entries see them.
-            if !self.reserve_applied(body.len() as u64) {
-                return Err(fail(self.over_applied(key, display)));
-            }
+            self.charge_extended(body.len() as u64, key, display)
+                .map_err(fail)?;
             self.load_fresh(target, &shown, body)?;
         }
         Ok(())
     }
 }
 
-/// `err` with `target` as the file it recorded but did not load.
+/// `err` with `target` as the file it recorded but did not load. With no target, the message
+/// keeps its label and no renderer replaces it.
 fn unloaded(mut err: ConfigError, target: Option<&PathBuf>) -> ConfigError {
     if let ConfigError::Rejected(rejected) = &mut err {
         rejected.unloaded = target.cloned();
+        if target.is_none() {
+            rejected.unloaded_label = None;
+        }
     }
     err
 }
 
 /// A path for a message: relative to the project root when it sits under it, else
 /// `<external>/<file name>`. Unlike [`relative_display`] it never shows the directories
-/// above or beside the root.
+/// above or beside the root. A path that still holds `..` was not placed, so it is external:
+/// its spelling does not show where it leads.
 fn safe_display(path: &Path, root: &Path) -> String {
-    if let Ok(rel) = path.strip_prefix(root) {
+    let unplaced = path.components().any(|c| c == Component::ParentDir);
+    if let Ok(rel) = path.strip_prefix(root)
+        && !unplaced
+    {
         return rel
             .components()
             .map(|c| c.as_os_str().to_string_lossy().into_owned())

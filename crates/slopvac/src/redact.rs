@@ -340,13 +340,19 @@ pub fn redact_absolute(text: &str, cwd: &Path) -> String {
 /// directory it climbs out of (config.md, section 1.4.1). The repository of a path is the
 /// nearest directory at or above it, physically, that holds `.git`. A path in another
 /// repository shows as `<external>/<file name>`, even below the root: a repository nested below
-/// the root's is another one, as for a config file (`LoadedConfig::file_labels`).
+/// the root's is another one, as for a config file (`LoadedConfig::file_labels`). A path that
+/// does not exist is placed by its longest existing ancestor ([`slopvac_fs::resolve_physical`]),
+/// so an `extends` target that is not there, even below a missing directory, shows as the
+/// project places it. A missing suffix with a link or a `..` cannot be placed and shows as
+/// [`shown_path`] shows it.
 #[must_use]
 pub fn shown_in_repository(path: &Path, root: &Path) -> String {
     let shown = shown_path(path, root);
     let cwd = std::env::current_dir().unwrap_or_default();
-    let (Ok(real), Ok(real_root)) = (cwd.join(path).canonicalize(), cwd.join(root).canonicalize())
-    else {
+    let (Some(real), Ok(real_root)) = (
+        slopvac_fs::resolve_physical(&cwd.join(path)),
+        cwd.join(root).canonicalize(),
+    ) else {
         return shown;
     };
     let repository = |p: &Path| {

@@ -145,9 +145,10 @@ pub enum PyEnvError {
         /// What is wrong.
         why: String,
     },
-    /// The `[plugin]` table of the plugin manifest cannot select an environment.
+    /// Sync cannot use the plugin manifest to select an environment.
     Manifest {
-        /// The manifest file. Messages and `Debug` show it redacted.
+        /// The manifest file, or, once sync has placed it against the project root, its label
+        /// there. Messages and `Debug` show it redacted.
         path: ExternalPath,
         /// What is wrong.
         source: RuntimeError,
@@ -209,6 +210,15 @@ pub enum PyEnvError {
 }
 
 impl PyEnvError {
+    /// This error with the manifest of [`PyEnvError::Manifest`] named against the project root
+    /// `project`, as policies section 1.7 shows a path: a tree used in place shows under it.
+    pub(crate) fn within(mut self, project: &Path) -> Self {
+        if let Self::Manifest { path, .. } = &mut self {
+            *path = PathBuf::from(messages::shown(path, project)).into();
+        }
+        self
+    }
+
     /// The message as built, before escaping. Do not print it.
     #[must_use]
     pub fn unescaped(&self) -> String {

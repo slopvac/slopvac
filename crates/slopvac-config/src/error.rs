@@ -25,6 +25,11 @@ pub struct Rejected {
     /// missing file. `None` for every other refusal, a refused reuse of a file that already
     /// loaded included.
     pub unloaded: Option<PathBuf>,
+    /// The text that the message of the one diagnostic quotes, in backticks, for `unloaded`
+    /// when it names that file: a read failure or a missing file. It is the file's label against
+    /// the config's own directory, so a renderer that shows paths against the project root
+    /// replaces it with that root's label for `unloaded`. `None` when the message names no file.
+    pub unloaded_label: Option<String>,
     /// The full text the diagnostic spans index into.
     pub text: String,
     /// What is wrong, in document order.

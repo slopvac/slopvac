@@ -396,7 +396,8 @@ impl AgentsError {
     /// The full path is classified physically, as the read resolves it: `link/..` names the
     /// directory the read reaches, and a final symlink counts as the file it points at. A file
     /// inside the working directory shows under it, with the name as the user gave it, also
-    /// when that name is a link. A file whose physical destination is outside shows as
+    /// when that name is a link, even one to a missing file there
+    /// (`slopvac_fs::display_physical`). A file whose physical destination is outside shows as
     /// `<external>/<name as given>`, and an absolute path never appears.
     pub(crate) fn named_label(path: &Path) -> String {
         let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
@@ -412,7 +413,8 @@ impl AgentsError {
             slopvac_fs::resolve_physical(cwd),
             slopvac_fs::resolve_physical(&cwd.join(path)),
         ) else {
-            return slopvac_fs::display_external(path);
+            // The read found no file here. A dangling link still has a name to show.
+            return slopvac_fs::display_physical(&cwd.join(path), cwd);
         };
         if !full.starts_with(&root) {
             return slopvac_fs::display_external(Path::new(name));

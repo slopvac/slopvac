@@ -126,11 +126,46 @@ pub fn identity(m: &ArgMatches, cwd: &Path) -> Result<Option<Identity>, CliError
             walk: walk_start(&resolved),
             path: resolved,
         })),
-        Err(Unresolved::Parent) => Err(IoMessage::usage(&IoMessage::StdinFilenameParent { path })),
+        Err(Unresolved::Parent) => Err(IoMessage::usage(&IoMessage::StdinFilenameParent {
+            path: typed_label(given, cwd).unwrap_or(path),
+        })),
         Err(Unresolved::Io(e)) => Err(IoMessage::usage(&IoMessage::StdinFilenameUnresolved {
             path,
             reason: e.kind().to_string(),
         })),
+    }
+}
+
+/// `given` as typed, relative to `cwd`, for a refusal of a path that does not resolve
+/// (policies.md, section 1.7). `None` for a path that climbs out of `cwd` or goes through a
+/// link: it shows as [`crate::redact::shown_path`] shows it.
+fn typed_label(given: &Path, cwd: &Path) -> Option<String> {
+    let typed = if given.is_absolute() {
+        given.strip_prefix(cwd).ok()?
+    } else {
+        given
+    };
+    let mut at = cwd.to_path_buf();
+    typed
+        .components()
+        .all(|component| stays_below(&mut at, component, cwd))
+        .then(|| typed.to_string_lossy().into_owned())
+}
+
+/// Apply `component` to `at`, and say whether the result is still at or below `cwd` with no
+/// link on the way.
+fn stays_below(at: &mut PathBuf, component: Component<'_>, cwd: &Path) -> bool {
+    match component {
+        Component::CurDir => true,
+        Component::ParentDir => at.pop() && at.starts_with(cwd),
+        Component::Normal(name) => {
+            at.push(name);
+            match std::fs::symlink_metadata(at) {
+                Ok(meta) => !meta.is_symlink(),
+                Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+            }
+        }
+        Component::RootDir | Component::Prefix(_) => false,
     }
 }
 

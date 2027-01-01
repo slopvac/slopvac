@@ -550,13 +550,14 @@ fn heavy_a_json_report_of_a_comparison_past_the_work_budget_is_a_refusal_notice_
 /// name the user gave, not as a link.
 #[cfg(unix)]
 #[rstest::rstest]
-#[case::original("old.md", "new.md", "gone.md")]
-#[case::revised("new.md", "old.md", "gone.md")]
-#[case::under_a_regular_file("old.md", "new.md", "new.md/child")]
+#[case::original("old.md", "new.md", "gone.md", "old.md")]
+#[case::revised("new.md", "old.md", "gone.md", "new.md")]
+#[case::under_a_regular_file("old.md", "new.md", "new.md/child", "<external>/old.md")]
 fn a_dangling_symlink_input_is_refused_as_not_found_under_the_name_the_user_gave(
     #[case] linked: &str,
     #[case] other: &str,
     #[case] target: &str,
+    #[case] shown: &str,
 ) {
     let dir = project();
     fs::remove_file(dir.path().join(linked)).expect("remove");
@@ -569,9 +570,12 @@ fn a_dangling_symlink_input_is_refused_as_not_found_under_the_name_the_user_gave
     let out = slopvac(dir.path()).args(args).output().expect("run");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(2), "{stderr}");
-    assert!(stderr.contains("error[setup-io]"), "{stderr}");
-    assert!(stderr.contains(&format!("<external>/{linked}")), "{stderr}");
-    assert!(stderr.contains("input refused: not found"), "{stderr}");
+    assert!(
+        stderr.contains(&format!(
+            "error[setup-io]: {shown}: input refused: not found"
+        )),
+        "{stderr}"
+    );
     assert!(!stderr.contains("symlink"), "{stderr}");
     assert!(!stderr.contains(target), "{stderr}");
 }

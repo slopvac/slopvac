@@ -386,6 +386,49 @@ fn explain_config_says_that_an_excluded_input_is_excluded() {
     );
 }
 
+/// An excluded input above the working directory, in the repository that holds it, is named as
+/// its record would name it, `../../a.md`, where the lint notice shows `<external>/a.md`
+/// (config.md, section 1.4.1). Outside a repository both show `<external>/a.md`. Each surface
+/// keeps the exclusion reason: the notice code and the pattern that covers the input.
+#[rstest]
+#[case::in_the_repository(true, "../../a.md")]
+#[case::no_repository(false, "<external>/a.md")]
+fn explain_config_names_an_excluded_input_as_its_record_would(
+    #[case] git: bool,
+    #[case] explained: &str,
+) {
+    let dir = project_with("schema_version = 3\nexclude = [\"a.md\"]\n");
+    if git {
+        fs::create_dir(dir.path().join(".git")).expect("git dir");
+    }
+    let guides = dir.path().join("docs/guides");
+    fs::create_dir(&guides).expect("guides dir");
+    let lint = slopvac(&guides)
+        .args(["lint", "--format", "json", "../../a.md"])
+        .assert()
+        .code(0);
+    let report: Value =
+        serde_json::from_slice(&lint.get_output().stdout).expect("stdout is one JSON document");
+    let notice = &report["notices"][0];
+    assert_eq!(notice["code"], json!("input-excluded"), "{report}");
+    assert_eq!(notice["path"], json!("<external>/a.md"), "{report}");
+    assert_eq!(
+        notice["message"],
+        json!("<external>/a.md: not checked, the `exclude` pattern `a.md` covers it"),
+        "{report}"
+    );
+
+    let explain = slopvac(&guides)
+        .args(["lint", "--explain-config", "../../a.md"])
+        .assert()
+        .code(0)
+        .stderr_eq("");
+    assert_eq!(
+        String::from_utf8_lossy(&explain.get_output().stdout),
+        format!("{explained}: not checked, the `exclude` pattern `a.md` covers it\n")
+    );
+}
+
 #[test]
 fn explain_config_shows_a_nested_config_root_relative_to_the_working_directory() {
     let dir = project();

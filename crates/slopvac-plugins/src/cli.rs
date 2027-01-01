@@ -2067,7 +2067,7 @@ fn status_line(
         });
     }
     match &s.python {
-        PythonState::NotChecked => {}
+        PythonState::NotChecked | PythonState::ManifestUnusable(_) => {}
         PythonState::Verified(_) => parts.push(CliText::PartPythonVerified),
         PythonState::Missing => parts.push(CliText::PartPythonMissing),
         PythonState::Failed(why) => parts.push(CliText::PartPythonFailed { why: line(why) }),
@@ -2075,12 +2075,21 @@ fn status_line(
     let complete = s.is_recorded()
         && !is_revoked
         && !source_changed
-        && !matches!(s.python, PythonState::Missing | PythonState::Failed(_));
+        && !matches!(
+            s.python,
+            PythonState::Missing | PythonState::Failed(_) | PythonState::ManifestUnusable(_)
+        );
+    let mut parts = join(&parts);
+    // The manifest's own message is the part: it names the manifest, not an environment.
+    if let PythonState::ManifestUnusable(why) = &s.python {
+        parts.push_str("; ");
+        parts.push_str(&line(why));
+    }
     let text = CliText::Line {
         id: line(s.id.as_str()),
         version: s.version.to_string(),
         kind: kind_name(plugin.kind),
-        parts: join(&parts),
+        parts,
     };
     Ok((text, complete))
 }

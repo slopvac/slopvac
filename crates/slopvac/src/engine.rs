@@ -281,6 +281,41 @@ struct Run {
     /// `(notice slot, notices, incomplete slot, entries)`, so a later set's splice lands at
     /// its own place.
     spliced: Vec<(usize, usize, usize, usize)>,
+    /// Each named input that `exclude` covers, in the order of its notice, for the lines of
+    /// `--explain-config`, which name it as its record would.
+    excluded: Vec<Excluded>,
+}
+
+/// A named input, file or directory, that `exclude` covers.
+#[derive(Debug)]
+struct Excluded {
+    /// The input as the lint notice shows it.
+    shown: String,
+    /// The path it resolved to. `None` for the `--stdin-filename` of standard input, whose line
+    /// names it as the notice does.
+    path: Option<PathBuf>,
+    /// The pattern that covers it, or for a directory each pattern that covers one of its files.
+    patterns: Vec<String>,
+}
+
+impl Excluded {
+    /// The message of its `input-excluded` notice, naming the input as `shown`.
+    fn message(&self, shown: &str) -> EngineMessage {
+        match self.patterns.as_slice() {
+            [pattern] => EngineMessage::InputExcluded {
+                shown: shown.to_owned(),
+                pattern: pattern.clone(),
+            },
+            patterns => EngineMessage::InputExcludedPatterns {
+                shown: shown.to_owned(),
+                patterns: patterns
+                    .iter()
+                    .map(|p| format!("`{p}`"))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            },
+        }
+    }
 }
 
 impl Run {
@@ -412,16 +447,25 @@ impl Run {
 
     /// Record a named input that the `exclude` pattern `pattern` covers. A named file of a
     /// hook-mapped kind is skipped with its reason (hook wiring design, section 2); any other
-    /// gets an info notice that names the pattern. A walked file is dropped silently.
-    fn named_excluded(&mut self, shown: &str, extracted: bool, pattern: String) {
+    /// gets an info notice that names the pattern. A walked file is dropped silently. `path` is
+    /// the path the input resolved to, as [`Excluded::path`] holds it.
+    fn named_excluded(
+        &mut self,
+        (shown, path): (&str, Option<&Path>),
+        extracted: bool,
+        pattern: String,
+    ) {
         if extracted {
             self.skip_unsupported(shown, &slopvac_engine::discover::excluded_reason());
         }
-        let text = EngineMessage::InputExcluded {
+        let excluded = Excluded {
             shown: shown.to_owned(),
-            pattern,
+            path: path.map(Path::to_path_buf),
+            patterns: vec![pattern],
         };
+        let text = excluded.message(shown);
         if let Ok(message) = NoticeMessage::try_from_catalog(&text) {
+            self.excluded.push(excluded);
             self.notices
                 .push(Notice::from_catalog(NoticeLevel::Info, message).with_path(shown));
         }
@@ -429,25 +473,24 @@ impl Run {
 
     /// Record the notice of a named directory whose files `exclude` all covers: the one
     /// pattern that covers them all, or each pattern that covers one of them.
-    fn excluded_directory(&mut self, shown: &str, mut patterns: Vec<String>) {
+    fn excluded_directory(&mut self, (shown, path): (&str, &Path), mut patterns: Vec<String>) {
         if patterns.len() == 1
             && let Some(pattern) = patterns.pop()
         {
-            return self.named_excluded(shown, false, pattern);
+            return self.named_excluded((shown, Some(path)), false, pattern);
         }
         let code = EngineMessage::InputExcluded {
             shown: String::new(),
             pattern: String::new(),
         }
         .code();
-        let text = EngineMessage::InputExcludedPatterns {
+        let excluded = Excluded {
             shown: shown.to_owned(),
-            patterns: patterns
-                .iter()
-                .map(|p| format!("`{p}`"))
-                .collect::<Vec<_>>()
-                .join(", "),
+            path: Some(path.to_path_buf()),
+            patterns,
         };
+        let text = excluded.message(shown);
+        self.excluded.push(excluded);
         let message = NoticeMessage::new(
             KebabName::new(code).expect("notice codes are kebab-case"),
             NonEmptyString::new(slopvac_messages::render(&text)).expect("messages are not empty"),
@@ -627,7 +670,10 @@ fn describe_rejected(
                 },
                 None => SeverityMessage::LocationFile { file: esc(file) },
             };
-            text.push_str(&esc(&redact_quoted(&d.message, root)));
+            text.push_str(&esc(&redact_quoted(
+                &unloaded_shown(rejected, &d.message, root),
+                root,
+            )));
             text.push_str(pointer);
             text.push_str(&slopvac_messages::render(&place));
             if let Some(help_text) = &d.help {
@@ -640,6 +686,20 @@ fn describe_rejected(
         })
         .collect::<Vec<_>>()
         .join(next)
+}
+
+/// `message` with the extended file it quotes, the one the load could not read, named as the
+/// project places it ([`redact::shown_in_repository`]) rather than against the config's own
+/// directory (config.md, section 1.4.1). Any other message is returned as it is.
+fn unloaded_shown(rejected: &slopvac_config::Rejected, message: &str, root: &Path) -> String {
+    match (&rejected.unloaded, &rejected.unloaded_label) {
+        (Some(file), Some(label)) => message.replacen(
+            &format!("`{label}`"),
+            &format!("`{}`", redact::shown_in_repository(file, root)),
+            1,
+        ),
+        _ => message.to_owned(),
+    }
 }
 
 /// Where the parts of a refused config's description go.
@@ -672,10 +732,12 @@ fn config_message(
     match err {
         ConfigError::Rejected(rejected) => {
             // The label inside the error is relative to the config's own directory, which
-            // names no file the user can find when a nested config fails.
-            let file = err
-                .source_file()
-                .map_or_else(|| rejected.file.clone(), |f| redact::shown_path(f, root));
+            // names no file the user can find when a nested config fails. A file elsewhere in
+            // the project shows with `..` (config.md, section 1.4.1).
+            let file = err.source_file().map_or_else(
+                || rejected.file.clone(),
+                |f| redact::shown_in_repository(f, root),
+            );
             describe_rejected(rejected, &file, root, esc, layout)
         }
         ConfigError::Io { path, .. } | ConfigError::TooLarge { path, .. } => {
@@ -689,7 +751,7 @@ fn config_message(
                 .filter(|_| label.parent() == Some(Path::new("")));
             esc(&err.to_string().replace(
                 path.as_str(),
-                &redact::shown_path(file.unwrap_or(label), root),
+                &redact::shown_in_repository(file.unwrap_or(label), root),
             ))
         }
     }
@@ -709,10 +771,10 @@ pub(crate) fn config_error(err: &ConfigError, root: &Path) -> CliError {
     // [`config_error_lines`] instead.
     let raw = config_message(err, root, &str::to_owned, Layout::Flat);
     let mut error = CliError::from_text(err.code().as_str(), message).with_report_message(&raw);
-    // The notice names the config file as a user can find it: relative to the root, or
-    // `<external>/<name>` outside it (config.md, section 1.4.1).
+    // The notice names the config file as the message does: relative to the root, with `..`
+    // elsewhere in the project, or `<external>/<name>` outside it (config.md, section 1.4.1).
     if let Some(file) = err.source_file() {
-        error = error.with_path(redact::shown_path(file, root));
+        error = error.with_path(redact::shown_in_repository(file, root));
     }
     match budget_data(err) {
         Some(data) => error.with_data(data),
@@ -887,7 +949,7 @@ impl Linter for EngineLinter {
             let detected = detected[index].take();
             explainer.explain_input((item, shown), detected, (&mut text, &mut inputs), &mut run);
         }
-        excluded_lines(&run.notices, &mut text);
+        excluded_lines(&run.excluded, &request.root, &mut text);
         let content_not_applied = not_applied_once(&sets);
         content_lines(&content_not_applied, &mut text);
         for data in sets.env_ignored() {
@@ -925,24 +987,30 @@ struct Explainer<'a> {
 /// as `<external>`. Each path is classified first and the labels are then made unique, so two
 /// external files that share a name keep apart as the report keeps them.
 fn explain_labels(items: &[Item], root: &Path) -> Vec<String> {
-    let external = |label: &str| label.starts_with(slopvac_fs::EXTERNAL);
     let mut labels: Vec<String> = items
         .iter()
-        .map(|item| match &item.path {
-            Some(path) => {
-                let classified = redact::shown_in_repository(path, root);
-                // A label in the repository keeps the name the user gave, a symlink's own.
-                if external(&classified) || external(&item.shown) {
-                    classified
-                } else {
-                    item.shown.clone()
-                }
-            }
-            None => item.shown.clone(),
-        })
+        .map(|item| explain_label(&item.shown, item.path.as_deref(), root))
         .collect();
     unique_labels(&mut labels);
     labels
+}
+
+/// How `--explain-config` names an input that a lint run shows as `shown` and that resolved to
+/// `path`, before labels are made unique: as [`explain_labels`] describes.
+fn explain_label(shown: &str, path: Option<&Path>, root: &Path) -> String {
+    let external = |label: &str| label.starts_with(slopvac_fs::EXTERNAL);
+    match path {
+        Some(path) => {
+            let classified = redact::shown_in_repository(path, root);
+            // A label in the repository keeps the name the user gave, a symlink's own.
+            if external(&classified) || external(shown) {
+                classified
+            } else {
+                shown.to_owned()
+            }
+        }
+        None => shown.to_owned(),
+    }
 }
 
 impl Explainer<'_> {
@@ -1054,18 +1122,16 @@ fn content_lines(
 }
 
 /// A line of the text form for each named input that an `exclude` pattern covers, with the
-/// text of its `input-excluded` notice: the input and the pattern. The input has no record.
-fn excluded_lines(notices: &[Notice], text: &mut String) {
-    let code = EngineMessage::InputExcluded {
-        shown: String::new(),
-        pattern: String::new(),
-    }
-    .code();
-    for notice in notices.iter().filter(|n| n.code.as_str() == code) {
+/// text of its `input-excluded` notice: the input and the pattern. The input has no record, and
+/// the line names it as a record would ([`explain_label`]), relative to `root`.
+fn excluded_lines(excluded: &[Excluded], root: &Path, text: &mut String) {
+    for input in excluded {
         if !text.is_empty() {
             text.push('\n');
         }
-        text.push_str(&slopvac_sanitize::line(notice.message.as_str()));
+        let shown = explain_label(&input.shown, input.path.as_deref(), root);
+        let message = slopvac_messages::render(&input.message(&shown));
+        text.push_str(&slopvac_sanitize::line(&message));
         text.push('\n');
     }
 }
@@ -2063,7 +2129,7 @@ fn stdin_excluded(
         return false;
     };
     let shown = redact::shown_path(&identity.path, &request.root);
-    run.named_excluded(&shown, false, pattern);
+    run.named_excluded((&shown, None), false, pattern);
     true
 }
 
@@ -2384,7 +2450,7 @@ impl Collector<'_> {
             && let Some(patterns) = directory.covering()
             && listing.noticed.insert(resolved.path.clone())
         {
-            run.excluded_directory(&redact::shown_path(walked, root), patterns);
+            run.excluded_directory((&redact::shown_path(walked, root), walked), patterns);
         }
     }
 
@@ -2451,7 +2517,11 @@ fn excluded(
 ) -> Option<String> {
     let pattern = excluded_pattern(config, root, canonical)?;
     if file.named {
-        run.named_excluded(shown, file.kind == FileKind::Extracted, pattern.clone());
+        run.named_excluded(
+            (shown, Some(canonical)),
+            file.kind == FileKind::Extracted,
+            pattern.clone(),
+        );
     }
     Some(pattern)
 }
@@ -2625,7 +2695,11 @@ fn config_or_skip(
         Err(err) => {
             match excluded_by_enclosing(configs, &request.root, path) {
                 Some(pattern) if file.named => {
-                    run.named_excluded(shown, file.kind == FileKind::Extracted, pattern);
+                    run.named_excluded(
+                        (shown, Some(path)),
+                        file.kind == FileKind::Extracted,
+                        pattern,
+                    );
                 }
                 // A file the diff scope leaves out reports no config failure either: its
                 // unchanged config is no part of the changed lines.

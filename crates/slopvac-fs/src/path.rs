@@ -98,17 +98,33 @@ pub fn display_external(path: &Path) -> String {
 ///   directory that does not exist;
 /// - a component of the unresolved suffix is a symlink, dangling or not;
 /// - the operating system reports an error other than "not found".
+///
+/// One dangling link is the exception. When `path` is itself a link to a missing file, and that
+/// target places inside `root`, the link shows under its own name.
 #[must_use]
 pub fn display_physical(path: &Path, root: &Path) -> String {
-    match (resolve_physical(path), resolve_physical(root)) {
-        (Some(path), Some(root)) => display_under_root(&path, &root),
-        _ => display_external(path),
+    let Some(root) = resolve_physical(root) else {
+        return display_external(path);
+    };
+    match resolve_physical(path).or_else(|| dangling_link(path, &root)) {
+        Some(path) => display_under_root(&path, &root),
+        None => display_external(path),
     }
+}
+
+/// `path`, a link to a missing file, as a name in its resolved directory. `None` unless the
+/// target places inside the resolved `root`: a link to a link, or to a `..` after a missing
+/// name, stays unplaced.
+fn dangling_link(path: &Path, root: &Path) -> Option<PathBuf> {
+    let target = std::fs::read_link(path).ok()?;
+    let parent = resolve_physical(path.parent()?)?;
+    resolve_physical(&parent.join(target)).filter(|target| target.starts_with(root))?;
+    Some(parent.join(path.file_name()?))
 }
 
 /// The physical form of an absolute `path`, or `None` when it cannot be placed with certainty.
 ///
-/// The rules are those of [`display_physical`]. Callers that already hold a canonical path need
+/// The rules are those of [`display_physical`], without its dangling-link exception. Callers that already hold a canonical path need
 /// not call this; [`display_under_root`] compares two canonical paths without touching the
 /// filesystem.
 #[must_use]
@@ -354,6 +370,26 @@ mod tests {
             ("missing/inner/x.md", "missing/inner/x.md"),
         ] {
             assert_eq!(display_physical(&root.join(given), &root), want, "{given}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn display_physical_names_a_dangling_link_that_stays_inside() {
+        let dir = tempfile::tempdir().unwrap();
+        let top = dir.path().canonicalize().unwrap();
+        let root = top.join("base");
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        for (link, target, want) in [
+            ("in", "nowhere", "in"),
+            ("sub/in", "nowhere", "sub/in"),
+            ("up", "../nowhere", "<external>/up"),
+            ("dots", "missing/../nowhere", "<external>/dots"),
+            // A link to a link is not followed.
+            ("chain", "in", "<external>/chain"),
+        ] {
+            std::os::unix::fs::symlink(target, root.join(link)).unwrap();
+            assert_eq!(display_physical(&root.join(link), &root), want, "{link}");
         }
     }
 

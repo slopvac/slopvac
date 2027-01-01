@@ -1790,6 +1790,42 @@ fn a_loaded_config_lists_every_file_it_read_as_a_normalised_absolute_path() {
     assert_eq!(cfg.dependencies(), [project, base]);
 }
 
+/// `proj/missing` does not exist, so `missing/../base.toml` cannot be opened, though folding
+/// `..` by name reaches `proj/base.toml`, which the first entry loads.
+#[test]
+fn an_extends_path_through_a_missing_directory_then_dotdot_is_missing() {
+    let fx = Fixture::new();
+    fx.write("proj/base.toml", "schema_version = 3\n");
+    let project = fx.write(
+        "proj/slopvac.toml",
+        "schema_version = 3\nextends = [\"base.toml\", \"missing/../base.toml\"]\n",
+    );
+    let r = rejected(load(&project, &NoPresets).unwrap_err());
+    assert_eq!(r.diagnostics[0].code, Code::ExtendsMissing);
+}
+
+/// `proj/away` links to `outside/nested`, so `away/../base.toml` opens `outside/base.toml`, not
+/// the `proj/base.toml` that folding `..` by name reaches. Both entries load their own file.
+#[cfg(unix)]
+#[test]
+fn an_extends_path_through_a_link_then_dotdot_loads_the_file_that_opening_it_reaches() {
+    let fx = Fixture::new();
+    let outside = fx.write("outside/base.toml", "schema_version = 3\n");
+    fs::create_dir(fx.root().join("outside/nested")).unwrap();
+    let beside = fx.write("proj/base.toml", "schema_version = 3\n");
+    std::os::unix::fs::symlink(
+        fx.root().join("outside/nested"),
+        fx.root().join("proj/away"),
+    )
+    .unwrap();
+    let project = fx.write(
+        "proj/slopvac.toml",
+        "schema_version = 3\nextends = [\"away/../base.toml\", \"base.toml\"]\n",
+    );
+    let cfg = load(&project, &NoPresets).unwrap();
+    assert_eq!(cfg.dependencies(), [project, outside, beside]);
+}
+
 #[test]
 fn a_refused_config_still_lists_its_files_and_the_extended_file_that_is_missing() {
     let fx = Fixture::new();
