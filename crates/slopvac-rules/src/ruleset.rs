@@ -14,9 +14,11 @@ use crate::matcher::{
     CompileError, CompileOptions, LexicalMatcher, Planned, depends_on_options, plan,
 };
 use crate::model::{
-    Category, LocalRuleId, Match, MatchKind, Pcre2Pattern, ProfileName, Rule, Scope, Weight,
+    Category, LocalRuleId, Match, MatchKind, PatternMatch, Pcre2Pattern, ProfileName, Rule, Scope,
+    Weight,
 };
 use crate::parse_error;
+use crate::pos::{PosCandidate, PosCondition};
 use crate::scan_cost::scan_refusal;
 
 /// The most bytes of one rule or category file. The largest shipped file is about 130 KiB, so
@@ -56,6 +58,8 @@ pub struct LoadedRule {
     category: CategoryId,
     rule: Rule,
     matcher: Option<LexicalMatcher>,
+    /// The capture group index of each `pos` entry of a pattern rule, in entry order.
+    pos_groups: Vec<usize>,
     file: PathBuf,
     line: Option<u32>,
 }
@@ -93,7 +97,9 @@ impl LoadedRule {
     }
 
     /// Byte ranges of every match of a lexical rule in `text`, or of the pattern a metric
-    /// counts. Other kinds have none.
+    /// counts. Other kinds have none. For a pattern rule with a `pos` list these are the
+    /// pattern's matches before the tags are tested; the engine reads
+    /// [`LoadedRule::find_pos_candidates`] instead.
     ///
     /// # Errors
     /// A match limit was exhausted.
@@ -127,6 +133,45 @@ impl LoadedRule {
         plan(&self.rule.match_, &options)?
             .map(|p| p.compile(false))
             .transpose()
+    }
+
+    /// The `pos` entries of a pattern rule, empty for any other rule.
+    #[must_use]
+    pub fn pos_conditions(&self) -> &[PosCondition] {
+        match &self.rule.match_ {
+            Match::Pattern(PatternMatch { pos: Some(pos), .. }) => pos,
+            _ => &[],
+        }
+    }
+
+    /// Every match of a pattern rule with a `pos` list in `text`, with the range of each
+    /// entry's group, for the engine to test the tags of. A rule without a `pos` list has
+    /// none.
+    ///
+    /// # Errors
+    /// A match limit was exhausted.
+    pub fn find_pos_candidates(&self, text: &str) -> Result<Vec<PosCandidate>, TextError> {
+        match &self.matcher {
+            Some(m) => self.find_pos_candidates_with(m, text),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// [`Self::find_pos_candidates`] through `words`, the rule's pattern from
+    /// [`Self::with_allowed_words`]. The words fill the placeholder with a noncapturing group, so
+    /// each entry's group keeps its index.
+    ///
+    /// # Errors
+    /// A match limit was exhausted.
+    pub fn find_pos_candidates_with(
+        &self,
+        words: &LexicalMatcher,
+        text: &str,
+    ) -> Result<Vec<PosCandidate>, TextError> {
+        if self.pos_groups.is_empty() {
+            return Ok(Vec::new());
+        }
+        words.find_all_with_groups(text, &self.pos_groups)
     }
 
     /// The file the rule was loaded from.
@@ -698,18 +743,14 @@ fn load_rules(
             .ok()
             .and_then(Option::as_ref)
             .map_or(0, Planned::source_len);
-        let compiled = match &planned {
-            Ok(Some(p)) => compile_within(p, jit, budget.as_deref_mut()).map(Some),
-            Ok(None) => Ok(None),
-            Err(e) => Err(e.clone()),
-        };
-        let matcher = match compiled {
-            Ok(m) => m,
-            Err(e) => {
-                errors.push(error(LoadErrorKind::Compile(e.to_string())));
-                continue;
-            }
-        };
+        let (matcher, pos_groups) =
+            match compile_with_pos_groups(&rule, &planned, jit, budget.as_deref_mut()) {
+                Ok(found) => found,
+                Err(kind) => {
+                    errors.push(error(kind));
+                    continue;
+                }
+            };
         // A pattern that compiles but scans a long run inside one counted step, or uses syntax
         // that check does not model, is refused, so a syntax error still reports as one.
         if !options.trusted_patterns
@@ -742,6 +783,7 @@ fn load_rules(
             category: category.clone(),
             rule,
             matcher,
+            pos_groups,
             file: file.to_path_buf(),
             line,
         });
@@ -751,6 +793,25 @@ fn load_rules(
 
 /// Compile `planned`, for the JIT when `jit` is set, and ask `budget` to admit its JIT code.
 /// A pattern whose JIT code it refuses compiles again for the interpreter.
+/// Compile `planned`, the pattern text of `rule`, within the budget, and find the index of the
+/// group each `pos` entry names. A `pos` entry names a group the pattern defines once, so the
+/// engine finds each entry's token.
+fn compile_with_pos_groups(
+    rule: &Rule,
+    planned: &Result<Option<Planned>, CompileError>,
+    jit: bool,
+    budget: Option<&mut (dyn CompileBudget + '_)>,
+) -> Result<(Option<LexicalMatcher>, Vec<usize>), LoadErrorKind> {
+    let compiled = match planned {
+        Ok(Some(p)) => compile_within(p, jit, budget).map(Some),
+        Ok(None) => Ok(None),
+        Err(e) => Err(e.clone()),
+    };
+    compiled
+        .map_err(|e| LoadErrorKind::Compile(e.to_string()))
+        .and_then(|m| pos_groups(rule, m.as_ref()).map(|groups| (m, groups)))
+}
+
 fn compile_within(
     planned: &Planned,
     jit: bool,
@@ -800,12 +861,37 @@ fn entry_count(m: &Match) -> usize {
     }
 }
 
+/// The capture group index of each `pos` entry of `rule`, or the refusal of the first group
+/// that the compiled pattern does not define exactly once.
+fn pos_groups(rule: &Rule, matcher: Option<&LexicalMatcher>) -> Result<Vec<usize>, LoadErrorKind> {
+    let Match::Pattern(PatternMatch { pos: Some(pos), .. }) = &rule.match_ else {
+        return Ok(Vec::new());
+    };
+    pos.iter()
+        .map(|entry| {
+            let name = entry.group.as_str();
+            matcher.and_then(|m| m.group_index(name)).ok_or_else(|| {
+                LoadErrorKind::PosGroupUnknown {
+                    group: name.to_owned(),
+                }
+            })
+        })
+        .collect()
+}
+
 /// Every `bad` example must match and every `good` one must not. A metric's examples are left to
-/// the case runner: a `good` text may hold a match and still measure under the threshold.
+/// the case runner: a `good` text may hold a match and still measure under the threshold. A
+/// pattern with a `pos` list reports a match only when the tags agree, which the load cannot
+/// test, so its `bad` texts must match the pattern and its `good` ones are left to the case
+/// runner.
 fn check_examples(rule: &Rule, matcher: &LexicalMatcher, mut report: impl FnMut(LoadErrorKind)) {
     if matches!(rule.match_, Match::Metric(_)) {
         return;
     }
+    let tagged = matches!(
+        &rule.match_,
+        Match::Pattern(PatternMatch { pos: Some(_), .. })
+    );
     for (index, example) in rule.examples().iter().enumerate() {
         match matcher.is_match(&example.bad) {
             Ok(true) => {}
@@ -815,7 +901,7 @@ fn check_examples(rule: &Rule, matcher: &LexicalMatcher, mut report: impl FnMut(
             }),
             Err(e) => report(LoadErrorKind::Match(e.to_string())),
         }
-        if let Some(good) = &example.good {
+        if let Some(good) = example.good.as_ref().filter(|_| !tagged) {
             match matcher.is_match(good) {
                 Ok(false) => {}
                 Ok(true) => report(LoadErrorKind::GoodExampleMatches {

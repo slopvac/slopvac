@@ -14,7 +14,7 @@ use std::ops::Range;
 
 use slopvac_model::Span;
 use slopvac_model::{CategoryName, Finding, GenreRef, Notice, NoticeLevel};
-use slopvac_pos::{Mask, Tagger};
+use slopvac_pos::Mask;
 use slopvac_rules::{LoadedRule, MatchKind, RuleSet, Scope};
 use slopvac_terms::{Blocklist, Pos};
 
@@ -179,7 +179,11 @@ impl Engine {
 /// puts in its place a run of `*` as wide as the span's text between the backticks, as Vale
 /// does, so the tags around it see the same word. `unit_span` maps a range of the prose
 /// to the source.
-fn masks(text: &str, source: &str, unit_span: impl Fn(Range<usize>) -> Span) -> Vec<Mask> {
+pub(crate) fn masks(
+    text: &str,
+    source: &str,
+    unit_span: impl Fn(Range<usize>) -> Span,
+) -> Vec<Mask> {
     text.match_indices('\0')
         .map(|(at, _)| {
             let span = unit_span(at..at + 1);
@@ -245,19 +249,17 @@ impl Run<'_> {
             self.front_matter,
             true,
         );
-        let tagger = Tagger::english();
-        for unit in prepared.units(Scope::Prose)? {
+        let document_tags = self.pos_tags()?;
+        for (index, unit) in prepared.units(Scope::Prose)?.into_iter().enumerate() {
             matcher_work::entered(MatchKind::Vocabulary);
-            let text = unit.text;
-            let masks = masks(text, self.input.source, |r| unit.span(&r));
-            for token in
-                tagger.tag_blocks_masked(text, std::slice::from_ref(&(0..text.len())), &masks)
-            {
-                let Some(pos) = refused(&engine.vocabulary.words, token.text, token.tag) else {
+            for token in document_tags.unit(index) {
+                let Some(tag) = token.tag else { continue };
+                let word = &unit.text[token.range.clone()];
+                let Some(pos) = refused(&engine.vocabulary.words, word, tag.as_str()) else {
                     continue;
                 };
-                let range: Range<usize> = token.span.clone();
-                let span = unit.span(&range);
+                let range: Range<usize> = token.range.clone();
+                let span = token.span;
                 if skip.hides(span)
                     || self.guarded_in(
                         tags,

@@ -149,6 +149,28 @@ pub(crate) enum RulesMessage {
     #[code("rules-metric-pattern-unread")]
     #[text("only the metric `pattern_per_1000_words` reads a `pattern`")]
     MetricPatternUnread,
+    /// A `pos` entry names a tag the English part-of-speech model never gives.
+    #[code("rules-pos-tag-unknown")]
+    #[text(
+        "unknown part-of-speech tag `{tag}`; use a Penn Treebank tag that the English tagger gives, such as `NN`, `VBZ` or `JJ`"
+    )]
+    PosTagUnknown { tag: String },
+    /// A `pos` entry names both of `tags` and `not_tags`, or neither.
+    #[code("rules-pos-test-count")]
+    #[text("a `pos` entry names exactly one of `tags` and `not_tags`")]
+    PosTestCount,
+    /// A `pos` entry sets `skip` without `token`.
+    #[code("rules-pos-skip-without-token")]
+    #[text(
+        "a `pos` entry that sets `skip` needs `token`: `skip` names the tags passed over on the way to the previous or next token"
+    )]
+    PosSkipWithoutToken,
+    /// A `pos` entry names a group that the rule's pattern does not define once.
+    #[code("rules-pos-group-unknown")]
+    #[message(
+        "a `pos` entry names the group `{group}`, which the pattern does not define exactly once; name the group in the pattern with `(?<{group}>...)`"
+    )]
+    PosGroupUnknown { group: String },
     /// A list built in code has fewer items than it needs.
     #[code("rules-list-too-short")]
     #[text("{count} items, at least {min} needed")]
@@ -229,6 +251,12 @@ pub(crate) fn unchecked_syntax(syntax: crate::UncheckedSyntax, offset: usize) ->
     RulesMessage::UncheckedSyntax {
         syntax: syntax.as_str().to_owned(),
         offset,
+    }
+}
+
+pub(crate) fn pos_group_unknown(group: &str) -> RulesMessage {
+    RulesMessage::PosGroupUnknown {
+        group: group.to_owned(),
     }
 }
 

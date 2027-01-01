@@ -200,6 +200,9 @@ def _convert_match_unchecked(rule: dict) -> dict:
         for key in ("ignore_case", "match_all_caps"):
             if key in rule:
                 match[key] = rule[key]
+    # 3.x only: the part-of-speech entries of a pattern rule.
+    if kind == "pattern" and "pos" in rule:
+        match["pos"] = rule["pos"]
     return match
 
 

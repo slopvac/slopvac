@@ -46,6 +46,7 @@ mod nearby_prose_work;
 mod negative_guarantee_nothing;
 mod only_verb_restriction;
 mod plugin_categories;
+mod pos_condition;
 mod preparsed;
 mod private_dir;
 mod restatement_skip_work;

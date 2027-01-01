@@ -20,6 +20,7 @@ mod matcher;
 mod messages;
 mod model;
 mod parse_error;
+mod pos;
 mod ruleset;
 mod scan_cost;
 mod schema;
@@ -30,6 +31,7 @@ pub use ext::{UniqueVec, ValueError};
 pub use matcher::{CompileError, CompileOptions, LexicalMatcher};
 pub use messages::message_entries;
 pub use model::*;
+pub use pos::{GroupName, PennTag, PosCandidate, PosCondition, PosNeighbour, PosTest};
 pub use ruleset::{
     BudgetHit, CompileBudget, LoadedCategory, LoadedRule, MAX_AUTHORED_PATTERN_BYTES,
     MAX_PLUGIN_BYTES, MAX_PLUGIN_ENTRIES, MAX_PLUGIN_FILES, MAX_RULE_ENTRIES, MAX_RULE_FILE_BYTES,

@@ -1,7 +1,8 @@
 //! `core:ai-tells-structure.only-verb-restriction` from the shipped core data: the decided
 //! edge cases of its matcher, one row each, and its level in each genre and legacy profile.
 //! The cases from the docs that prompted the rule are in
-//! `fixtures/contexts/only-verb-restriction.md`.
+//! `fixtures/contexts/only-verb-restriction.md`, and the 120 labelled `only <word>s` sites of
+//! the docs before their rewrite are in `fixtures/only-verb-sites.json`.
 #![allow(
     clippy::expect_used,
     clippy::panic,
@@ -73,10 +74,9 @@ fn matches(engine: &Engine, markdown: &str) -> Vec<String> {
 /// runs them all on one engine, and the rows that fire show that the rule is loaded, so a
 /// silent row fails only on its own exclusion.
 const EDGE_CASES: &[(&str, &[&str])] = &[
-    // A restrictive `only` before a verb in -s, -es or -ies fires after a subject pronoun. After
-    // a subject that opens the clause (a determiner and one or two words, a determiner phrase
-    // with `of`, or inline code) it also needs an object after the verb, or one of the verbs
-    // `contains`, `needs`, `requires` and `says`.
+    // A restrictive `only` before a word in -s, -es or -ies that the tagger reads as a verb
+    // (`VBZ`), when the token before `only` is no verb and the token after the word is no
+    // base, past or present verb or modal.
     (
         "With no other flag it only prints the plan.",
         &["only prints"],
@@ -87,7 +87,7 @@ const EDGE_CASES: &[(&str, &[&str])] = &[
     ("This workflow only reads.", &["only reads"]),
     (
         "It only reads the file and only reports the count.",
-        &["only reads"],
+        &["only reads", "only reports"],
     ),
     ("This only reads the record.", &["only reads"]),
     ("The status only shows the count.", &["only shows"]),
@@ -136,7 +136,6 @@ const EDGE_CASES: &[(&str, &[&str])] = &[
     ("The flag affects only class names.", &[]),
     ("It reads only status lines.", &[]),
     // An imperative or a base verb before `only`, which then scopes its object.
-    ("Use only folders below the root.", &[]),
     ("Keep only dates after 2020.", &[]),
     ("## Keep only folders", &[]),
     ("Select only files the user names.", &[]),
@@ -173,20 +172,37 @@ const EDGE_CASES: &[(&str, &[&str])] = &[
     ("Not only prints the plan.", &[]),
     ("If only reads were free.", &[]),
     ("Only runs created within ten minutes count.", &[]),
-    // Verb forms left to review: after a comma, `and` or `that` alone, before a preposition, a
-    // particle or `or`, and a bare object after a subject that opens the clause.
-    ("By default, only prints the plan.", &[]),
-    ("It counts the items and only prints the total.", &[]),
-    ("Make sure that only files the user owns are listed.", &[]),
-    ("The style only applies to Markdown.", &[]),
-    ("The card only lists or shows help.", &[]),
-    ("Run `check` first: `check` only reports drift.", &[]),
-    // A clause-initial adverbial or a head noun before `only` and a noun phrase.
+    // A verb after a comma or `and`, before a preposition or `or`, and with a bare object.
+    ("By default, only prints the plan.", &["only prints"]),
+    (
+        "It counts the items and only prints the total.",
+        &["only prints"],
+    ),
+    ("The style only applies to Markdown.", &["only applies"]),
+    ("The card only lists or shows help.", &["only lists"]),
+    (
+        "Run `check` first: `check` only reports drift.",
+        &["only reports"],
+    ),
+    // Known false positives: the tagger reads the plural noun as a verb.
+    ("Use only folders below the root.", &["only folders"]),
+    (
+        "Make sure that only files the user owns are listed.",
+        &["only files"],
+    ),
+    (
+        "This time only files the user owns are linted.",
+        &["only files"],
+    ),
+    (
+        "This way only files changed recently are read.",
+        &["only files"],
+    ),
+    // A clause-initial adverbial or a head noun before `only` and a noun phrase with a verb
+    // after it.
     ("This way only admins see the page.", &[]),
     ("These days only teams use it.", &[]),
     ("The reason only admins see it is policy.", &[]),
-    ("This time only files the user owns are linted.", &[]),
-    ("This way only files changed recently are read.", &[]),
     // A pronoun after a preposition or an auxiliary, where it is an object or opens a question.
     ("A mode in which only files on disk are scanned.", &[]),
     ("Is it only files on disk that count?", &[]),
@@ -210,6 +226,51 @@ fn edge_cases() {
         .filter(|(_, want, got)| got != want)
         .collect();
     assert!(wrong.is_empty(), "(input, want, got): {wrong:#?}");
+}
+
+/// The labelled sites of the docs before their rewrite: 48 restrictive verbs and 72 nouns or
+/// `-only` compounds, each the sentence that holds it. The fixture records whether the rule
+/// fires at each site, so a change of the tagger or the pattern shows as a diff there. Each
+/// sentence is its own paragraph, so no tag reads across sites.
+#[test]
+fn labelled_sites() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/only-verb-sites.json");
+    let sites: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let text = sites
+        .iter()
+        .map(|s| s["text"].as_str().unwrap())
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let doc = engine().lint(&Input::markdown("a.md", &text)).unwrap();
+    let fired: std::collections::BTreeSet<(usize, usize)> = doc
+        .findings
+        .iter()
+        .filter(|f| f.rule_id().as_str() == RULE)
+        .map(|f| (f.start().line(), f.start().column()))
+        .collect();
+    let count = |label: &str| {
+        sites
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s["label"] == label)
+            .filter(|(i, s)| {
+                let at = usize::try_from(s["at"].as_u64().unwrap()).unwrap();
+                fired.contains(&(2 * i + 1, at + 1))
+            })
+            .count()
+    };
+    assert_eq!((count("verb"), count("noun")), (42, 2));
+    let wrong: Vec<&str> = sites
+        .iter()
+        .enumerate()
+        .filter(|(i, s)| {
+            let at = usize::try_from(s["at"].as_u64().unwrap()).unwrap();
+            fired.contains(&(2 * i + 1, at + 1)) != s["fires"].as_bool().unwrap()
+        })
+        .map(|(_, s)| s["site"].as_str().unwrap())
+        .collect();
+    assert!(wrong.is_empty(), "{wrong:?}");
+    assert_eq!(fired.len(), 44, "a finding off the labelled sites");
 }
 
 /// The levels of the rule on `BODY` under `engine`, in a document of `genre`.

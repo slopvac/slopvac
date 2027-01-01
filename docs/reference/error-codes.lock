@@ -2649,6 +2649,10 @@ rules-pattern-invalid text
 rules-pattern-too-long error
 rules-pattern-unbounded-scan error
 rules-pattern-unchecked-syntax error
+rules-pos-group-unknown error
+rules-pos-skip-without-token text
+rules-pos-tag-unknown text
+rules-pos-test-count text
 rules-prose-check-scope error
 rules-read-failed text
 rules-restatement-field error

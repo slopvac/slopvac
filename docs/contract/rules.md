@@ -76,6 +76,53 @@ The `citation` note keeps only the source and the implementation detail.
 `ignore_case` defaults to true.
 `match_all_caps` defaults to false: a match written entirely in capitals is skipped unless the rule is about the capitals.
 
+### Part-of-speech conditions
+
+`pos` belongs to `pattern` alone. On any other kind it is an unknown key (`rules-unknown-key`).
+It lists one or more entries, and each entry tests the Penn Treebank tag of one token of a match.
+PCRE2 finds each match, and the engine reports it only when every entry passes.
+The finding keeps the span of the match, so `\K`, fixes and exceptions work as they do without `pos`.
+
+```json
+"match": {
+  "kind": "pattern",
+  "ignore_case": false,
+  "pattern": "\\b(?<only>only)\\s+(?<verb>[a-z]+s)\\b",
+  "pos": [
+    { "group": "verb", "tags": ["VBZ"] },
+    { "group": "only", "token": "previous", "not_tags": ["MD", "VB", "VBD", "VBG", "VBN", "VBP", "VBZ"] }
+  ]
+}
+```
+
+An entry has these keys:
+
+- `group` names a capture group of the pattern. The compiled pattern must define it exactly once: otherwise the rule fails to load with `rules-pos-group-unknown`.
+- `tags` passes a token whose tag is in the list, and `not_tags` passes a token whose tag is not.
+  An entry names exactly one of the two (`rules-pos-test-count`).
+- `token` is `previous` or `next`. Without it the entry tests the token of the group.
+  With it the entry tests the nearest token before or after that token, in the same prose block.
+- `skip` lists the tags passed over on the way to that token, such as `RB`, `RBR` and `RBS`.
+  The tagger tags `not` as `RB`. `skip` needs `token` (`rules-pos-skip-without-token`).
+
+The tags form a closed set, the schema's [`PennTag`](../../schemas/v3/rule.schema.json#/$defs/PennTag): the 51 tags the English model gives, punctuation tags included.
+A rule file that names another tag does not load (`rules-pos-tag-unknown`).
+
+An entry reads the token whose source span equals the span of its group.
+A group that covers part of a token, or more than one token, has no token, so its entry fails and the match is not reported.
+An optional group that took no part in the match passes its entry.
+When `token` finds no token, because the block starts or ends first or every token on the way is skipped, a `tags` entry fails and a `not_tags` entry passes.
+
+The engine tags the prose of a document as the vocabulary rules read it, each prose block on its own.
+It reads inline code as a run of `*` as wide as the code, and it leaves out code blocks, front matter and URLs.
+A group in text the tagger does not read has no token.
+The tagger runs at most once for each document, and only when a `pos` rule has a match in it or a vocabulary rule runs on it.
+The tags come from the model `crates/slopvac-pos/model/en.bin`, whose SHA-256 `crates/slopvac-pos/model/LICENSE-MODEL.md` records.
+A new model changes what `pos` rules report.
+
+The loader checks that each `bad` example of a `pos` rule matches its pattern.
+It cannot tag a `good` example, so the case runner checks those, as it does for a metric.
+
 A `metric` fires when the measured value stands in the stated `comparison` to `threshold`.
 The comparison defaults to `gt`.
 The 2.x engine measures these names: `sentence_words`, `clause_boundaries`, `paragraph_words`,

@@ -2461,6 +2461,14 @@
     },
     {
       "catalog": "slopvac-rules",
+      "code": "rules-pos-group-unknown",
+      "kind": "error",
+      "retired": false,
+      "source": "RulesMessage",
+      "summary": "A `pos` entry names a group that the rule's pattern does not define once."
+    },
+    {
+      "catalog": "slopvac-rules",
       "code": "rules-prose-check-scope",
       "kind": "error",
       "retired": false,

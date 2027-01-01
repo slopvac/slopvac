@@ -210,7 +210,7 @@ impl<T> Serialize for Extensions<T> {
 }
 
 /// A list with at least `MIN` items and no repeats.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct UniqueVec<T, const MIN: usize = 0>(Vec<T>);
 
 impl<T: Eq + Hash, const MIN: usize> UniqueVec<T, MIN> {

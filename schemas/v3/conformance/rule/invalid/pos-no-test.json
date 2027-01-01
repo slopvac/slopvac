@@ -1,0 +1,18 @@
+{
+  "schema_version": 3,
+  "id": "only-verb",
+  "name": "State the behaviour",
+  "message": "{match}",
+  "match": {
+    "kind": "pattern",
+    "pattern": "\\b(?<only>only)\\s+(?<verb>[a-z]+s)\\b",
+    "pos": [
+      {
+        "group": "verb"
+      }
+    ]
+  },
+  "citation": {
+    "source": "s"
+  }
+}
