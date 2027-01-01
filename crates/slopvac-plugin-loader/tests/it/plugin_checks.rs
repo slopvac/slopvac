@@ -145,6 +145,41 @@ fn a_parent_in_another_namespace_is_refused_as_foreign() {
     );
 }
 
+/// A plugin genre whose `styles` names a style of another namespace, core included, is foreign,
+/// and one that names a style no plugin supplies is refused at the `styles` key. A bare name names
+/// a style of the genre's own plugin.
+#[rstest]
+#[case::core("[core:docs]", Some("foreign"))]
+#[case::other_plugin("[nopack:s]", Some("foreign"))]
+#[case::missing("[gone]", Some("missing"))]
+#[case::qualified_missing("[acme:gone]", Some("missing"))]
+#[case::own_bare("[s]", None)]
+#[case::own_qualified("[acme:s]", None)]
+fn a_plugin_genre_may_activate_only_its_own_plugin_styles(
+    #[case] styles: &str,
+    #[case] refused: Option<&str>,
+) {
+    let genre = format!("schema_version: 3\nid: g\nstyles: {styles}\n");
+    let dir = plugin(
+        "acme",
+        "genres = [\"g.yaml\"]\nstyles = [\"s.toml\"]",
+        &[("g.yaml", &genre), ("s.toml", "schema_version = 3\n")],
+    );
+
+    let result = Plugins::new(vec![load(&dir, Source::Data).unwrap()], &[]);
+
+    let outcome = match result {
+        Ok(_) => None,
+        Err(PluginLoadError::PresetParentForeign { .. }) => Some("foreign"),
+        Err(PluginLoadError::MissingStyle { line, column, .. }) => {
+            assert_eq!((line, column), (Some(3), Some(1)));
+            Some("missing")
+        }
+        Err(_) => Some("other"),
+    };
+    assert_eq!(outcome, refused);
+}
+
 #[test]
 fn a_diamond_of_parents_is_not_a_cycle() {
     let plugins = plugins_with(&[("a", "b, c"), ("b", "d"), ("c", "d"), ("d", "")]).unwrap();

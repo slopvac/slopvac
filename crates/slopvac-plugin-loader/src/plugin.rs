@@ -6,7 +6,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use semver::Version;
-use slopvac_config::{Code as ConfigCode, PluginFile, PresetFailure, Presets, Setting};
+use slopvac_config::{
+    Code as ConfigCode, ConfigLayer, PluginFile, PresetFailure, Presets, Setting,
+};
 use slopvac_context::{
     BudgetStop, CompiledGenre, DeclarativeTagger, DocumentView, GenreRegistry, GenreSpec,
     PatternBudget, Tag, TagRegistry, TagSink, Tagger, TaggerSpec,
@@ -1058,7 +1060,9 @@ impl Plugins {
     /// [`PluginLoadError::MissingParent`] for a genre that extends one no plugin supplies,
     /// [`PluginLoadError::GenreCycle`] for a genre that extends itself through its parents,
     /// [`PluginLoadError::PresetParentForeign`] for a plugin genre or style that extends one another
-    /// plugin supplies, the core included,
+    /// plugin supplies, the core included, or a plugin genre whose `styles` names such a style,
+    /// [`PluginLoadError::MissingStyle`] for a plugin genre whose `styles` names a style no plugin
+    /// supplies,
     /// [`PluginLoadError::Style`] for a plugin style that does not load as a plugin style, and
     /// [`PluginLoadError::TaggerCollision`] (`plugin-tagger-collision`) for a plugin tagger that takes
     /// the id of another tagger or emits a tag that a built-in tagger, a built-in genre or
@@ -1119,6 +1123,7 @@ impl Plugins {
         }
         check_genre_graph(&genres)?;
         check_style_parents(&styles)?;
+        check_genre_styles(&genres, &styles)?;
         Ok(Self {
             loaded: plugins,
             genres,
@@ -1397,7 +1402,9 @@ impl Plugins {
         StylePresets(PluginStyles(&self.styles))
     }
 
-    /// The genre and its ancestors, lowest first, each once.
+    /// The genre and its ancestors, lowest first, each once. Each genre's `styles` come after
+    /// its parents and before its own settings, in order, in the genre layer (config.md,
+    /// sections 1.1 and 1.3.1). A bare style name names a style of the genre's plugin.
     fn chain(&self, name: &str, seen: &mut HashSet<String>, out: &mut Vec<Vec<Setting>>) {
         let Ok(entry) = self.genres.resolve(name) else {
             return;
@@ -1408,6 +1415,19 @@ impl Plugins {
         }
         for parent in &entry.value.spec.extends {
             self.chain(&parent_name(&p.plugin, parent), seen, out);
+        }
+        let styles: Vec<String> = entry
+            .value
+            .spec
+            .styles
+            .iter()
+            .map(|s| parent_name(&p.plugin, s))
+            .collect();
+        for mut layer in self.style_presets().style_layers(&styles) {
+            for setting in &mut layer {
+                setting.source.layer = ConfigLayer::Genre;
+            }
+            out.push(layer);
         }
         out.push(settings(&p.plugin, &p.file, &entry.value));
     }
@@ -1498,6 +1518,34 @@ fn check_style_parents(styles: &Registry<String>) -> Result<(), PluginLoadError>
 /// The namespace of a qualified name `<namespace>:<name>`.
 fn namespace(qualified: &str) -> &str {
     qualified.split_once(':').map_or(qualified, |(ns, _)| ns)
+}
+
+/// Refuse a plugin genre whose `styles` names a style of another plugin, the core included, or a
+/// style that no loaded plugin supplies. A bare name names a style of the genre's own plugin, as a
+/// bare `extends` parent does. The styles a plugin genre activates then set only its own plugin's
+/// keys, and their parents too ([`check_style_parents`]; threat-model.md, X6).
+fn check_genre_styles(
+    genres: &Registry<GenreFile>,
+    styles: &Registry<String>,
+) -> Result<(), PluginLoadError> {
+    for (_, entry) in genres.iter() {
+        if entry.provenance.source == Source::Core {
+            continue;
+        }
+        for style in &entry.value.spec.styles {
+            let qualified = parent_name(&entry.provenance.plugin, style);
+            check_parent_owner(&entry.provenance, namespace(&qualified))?;
+            if styles.resolve(&qualified).is_err() {
+                let (line, column) = entry.value.locate(&["styles"]);
+                return Err(PluginLoadError::MissingStyle {
+                    path: entry.provenance.file.clone(),
+                    line,
+                    column,
+                });
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Refuse a plugin genre or style, supplied as `child`, whose parent is in the namespace

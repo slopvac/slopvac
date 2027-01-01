@@ -250,10 +250,16 @@ impl Sandbox {
     /// it by its path, list it in the config, sync it (which uses it in place), and write
     /// `doc.md`, which holds [`WORD`].
     fn install_dir(&self, files: &[(&str, String)]) {
+        self.install_dir_with("categories = [\"categories/c.json\"]", files);
+    }
+
+    /// As [`Sandbox::install_dir`], with `provides` as the manifest's `[provides]` table.
+    fn install_dir_with(&self, provides: &str, files: &[(&str, String)]) {
         let dir = self.project().join("plugins/acme");
-        let manifest = "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
-             kind = \"data\"\n\n[provides]\ncategories = [\"categories/c.json\"]\n"
-            .to_owned();
+        let manifest = format!(
+            "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             kind = \"data\"\n\n[provides]\n{provides}\n"
+        );
         for (name, text) in std::iter::once(&("slopvac-plugin.toml", manifest)).chain(files) {
             let path = dir.join(name);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -4990,6 +4996,103 @@ fn a_placeholder_takes_the_allow_list_of_each_document() {
             hit("doc.md", "acme:c.place", "Acme blorpet"),
         ],
         "{report}"
+    );
+}
+
+/// A plugin genre's `styles` apply in the genre layer, in order, between the genres it extends and
+/// its own settings (config.md, sections 1.1 and 1.3.1). A core style that turns the genre layer
+/// off turns them off too, and a style the config lists still applies.
+/// PR-justified: a plugin sync and trust, then two lint runs. Only a plugin genre can list a
+/// plugin style, so the test must install one.
+#[test]
+fn a_plugin_genre_applies_its_styles_between_its_parents_and_its_own_settings() {
+    let rule = |id: &str, word: &str| {
+        format!(
+            r#"{{"id":"{id}","name":"N","message":"Found {{match}}.","severity":"warning","match":{{"kind":"tokens","tokens":["{word}"]}},"citation":{{"source":"s"}}}}"#
+        )
+    };
+    let category = format!(
+        r#"{{"schema_version":3,"id":"c","title":"T","description":"D","rules":[{},{},{}]}}"#,
+        rule("x", "xorp"),
+        rule("y", "yorp"),
+        rule("z", "zorp")
+    );
+    let sandbox = Sandbox::new();
+    sandbox.install_dir_with(
+        "categories = [\"categories/c.json\"]\ngenres = [\"genres/*.yaml\"]\n\
+         styles = [\"styles/*.toml\"]",
+        &[
+            ("categories/c.json", category),
+            (
+                "genres/base.yaml",
+                "schema_version: 3\nid: base\nrules: {c.z: suggestion}\n".to_owned(),
+            ),
+            (
+                "genres/memo.yaml",
+                "schema_version: 3\nid: memo\nextends: [base]\nstyles: [s1, s2]\n\
+                 rules: {c.x: warning}\n"
+                    .to_owned(),
+            ),
+            (
+                "styles/s1.toml",
+                "schema_version = 3\n[rules]\n\"c.x\" = \"error\"\n\"c.y\" = \"error\"\n\
+                 \"c.z\" = \"error\"\n"
+                    .to_owned(),
+            ),
+            (
+                "styles/s2.toml",
+                "schema_version = 3\n[rules]\n\"c.y\" = \"suggestion\"\n".to_owned(),
+            ),
+        ],
+    );
+    let config = sandbox.project().join("slopvac.toml");
+    let listed = fs::read_to_string(&config).unwrap();
+    let genre = "\n[[genres]]\ngenre = \"acme:memo\"\nfiles = [\"doc.md\"]\n";
+    fs::write(&config, format!("{listed}{genre}")).unwrap();
+    fs::write(
+        sandbox.project().join("doc.md"),
+        "We xorp, yorp and zorp.\n",
+    )
+    .unwrap();
+    let levels = || {
+        let (code, report, stderr) = sandbox.lint();
+        assert_ne!(code, Some(2), "{stderr}");
+        let mut out: Vec<(String, String)> = report["documents"][0]["findings"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|f| f["plugin"] == "acme")
+            .map(|f| {
+                let id = f["rule_id"].as_str().unwrap_or_default().to_owned();
+                (id, f["severity"].as_str().unwrap_or_default().to_owned())
+            })
+            .collect();
+        out.sort();
+        out
+    };
+    let level = |id: &str, severity: &str| (format!("acme:c.{id}"), severity.to_owned());
+
+    let by_genre = levels();
+    // A core style turns the genre layer off; the style the config lists still applies.
+    let off = "styles = [\"core:legacy-normal\", \"acme:s2\"]\n";
+    fs::write(&config, format!("{off}{listed}{genre}")).unwrap();
+    let layer_off = levels();
+
+    assert_eq!(
+        by_genre,
+        [
+            level("x", "warning"),
+            level("y", "suggestion"),
+            level("z", "error")
+        ]
+    );
+    assert_eq!(
+        layer_off,
+        [
+            level("x", "warning"),
+            level("y", "suggestion"),
+            level("z", "warning")
+        ]
     );
 }
 

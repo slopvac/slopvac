@@ -261,6 +261,17 @@ pub enum PluginLoadError {
         /// The one-based column of its `extends` key.
         column: Option<usize>,
     },
+    /// A plugin genre's `styles` names a style that no loaded plugin supplies. The style is not
+    /// repeated.
+    #[error("`{}`{}: the genre activates a style that no loaded plugin supplies", slopvac_sanitize::line(.path), at(*.line, *.column))]
+    MissingStyle {
+        /// The plugin-relative file of the genre.
+        path: String,
+        /// The one-based line of its `styles` key.
+        line: Option<usize>,
+        /// The one-based column of its `styles` key.
+        column: Option<usize>,
+    },
     /// A `provides` glob is over the limits of the loader (X3).
     #[error(
         "{}",
@@ -284,7 +295,8 @@ pub enum PluginLoadError {
         /// The colliding id without the plugin part: `<category>.<rule>`.
         rule: String,
     },
-    /// A plugin genre or style extends a genre or style that another plugin or the core supplies.
+    /// A plugin genre or style extends a genre or style that another plugin or the core supplies,
+    /// or a plugin genre activates such a style.
     /// The parent's settings would apply in the plugin's name, past the rule that a plugin's
     /// preset sets only its own plugin's keys (threat-model.md, X6). The message names the plugin
     /// and the file, never the parent. The load refuses the plugin whole.
