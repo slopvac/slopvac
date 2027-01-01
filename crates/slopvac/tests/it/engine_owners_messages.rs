@@ -215,7 +215,7 @@ fn an_incomplete_check_names_the_document_and_the_notice_code_before_the_notice_
     );
 }
 
-const RST_MISSING: &str = "RST target(s) skipped: rst2html or rst2html.py not found on PATH (a.rst); install with `pip install docutils`. slopvac 3.0 reads RST through a Python interpreter that can import docutils 0.21 or later (SLOPVAC_RST_CONVERTER is unusable: it is not an executable file). Set SLOPVAC_RST_CONVERTER to an absolute interpreter path to choose one.";
+const RST_MISSING: &str = "RST target(s) skipped (a.rst): no trusted Python interpreter can import docutils 0.21 or later (SLOPVAC_RST_CONVERTER is unusable: it is not an executable file). Install docutils 0.21 or later in a virtual environment outside the project, and set SLOPVAC_RST_CONVERTER to the absolute path of its Python interpreter.";
 const SUMMARY_ONE_FAIL: &str =
     "FAIL: 1 document, 0 errors, 0 warnings, 0 suggestions, 1 notice, 0 words\nscore 100.0, -\n";
 

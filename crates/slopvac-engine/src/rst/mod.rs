@@ -200,9 +200,6 @@ pub enum RstError {
 
 impl RstError {
     /// The incomplete-check message for `paths`.
-    ///
-    /// A missing converter keeps the first sentence of the 2.x text, so that scripts that
-    /// match it keep working, and adds the 3.0 requirement.
     #[must_use]
     pub fn message(&self, paths: &[&Path]) -> String {
         let list: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();

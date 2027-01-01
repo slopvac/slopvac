@@ -6,12 +6,21 @@
 //!
 //! - A relative or empty `PATH` entry is skipped.
 //! - An entry that resolves inside a project root (the repository being linted, or a
-//!   directory the user asked to lint) is skipped. So is an interpreter whose symlink
-//!   resolves there.
+//!   directory the user asked to lint) is skipped. So is an interpreter that the override
+//!   check below refuses as inside a project root, and one that no longer resolves.
 //! - A world-writable directory is skipped.
 //!
 //! The user can name an interpreter in `SLOPVAC_RST_CONVERTER`. It needs an absolute path
-//! outside every project root. Project files never set it.
+//! outside every project root. Project files never set it. A link inside a project root is
+//! under the repository's control, so the path is refused when the file it resolves to, a
+//! directory on the path as given, or any entry that resolving it looks up (each link and
+//! each directory on the way) lies inside a project root.
+//!
+//! Whichever way it was found, the interpreter runs by the path as named or found, on every
+//! platform, so a virtual environment finds its `pyvenv.cfg`. The check and the run are two
+//! steps: a link or directory on that path that is re-pointed between them changes the file
+//! that executes. The check finds every such entry outside every project root in the run; it
+//! does not check who can write to it.
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -156,20 +165,14 @@ pub fn discover(
     }
     for name in INTERPRETER_NAMES {
         for dir in &trusted {
-            let Some(candidate) = executable_in(dir, name) else {
-                continue;
+            let candidate = match candidate_in(dir, name, &roots) {
+                None => continue,
+                Some(Err(skipped)) => {
+                    found.skipped.push(skipped);
+                    continue;
+                }
+                Some(Ok(candidate)) => candidate,
             };
-            // A symlink can lead into the project even from a system directory.
-            if let Some(root) = std::fs::canonicalize(&candidate)
-                .ok()
-                .and_then(|real| inside(&real, &roots))
-            {
-                found.skipped.push(Skipped {
-                    path: candidate,
-                    reason: SkipReason::InsideProject(root),
-                });
-                continue;
-            }
             if usable(&candidate) {
                 found.interpreter = Some(candidate);
                 return found;
@@ -183,7 +186,29 @@ pub fn discover(
     found
 }
 
+/// `dir/name` when it is an executable file that passes the override's check, the reason it is
+/// passed over before a probe when it does not, and `None` when there is no such file.
+fn candidate_in(dir: &Path, name: &str, roots: &[PathBuf]) -> Option<Result<PathBuf, Skipped>> {
+    let candidate = executable_in(dir, name)?;
+    // A link can lead through the project or into it even from a system directory.
+    match root_on_the_way(&candidate, roots) {
+        // It no longer resolves: as for a file that is not there, nothing to report.
+        Err(_) => None,
+        Ok(Some(root)) => Some(Err(Skipped {
+            path: candidate,
+            reason: SkipReason::InsideProject(root),
+        })),
+        Ok(None) => Some(Ok(candidate)),
+    }
+}
+
 /// Check an interpreter the user named.
+///
+/// The path is refused when the file it resolves to lies inside a project root, when a
+/// directory on the path as given resolves inside one, and when resolving it looks up
+/// anything inside one: the named file, each link it leads to, and each directory on the way,
+/// relative targets and `..` included. It returns the path as named: the interpreter runs by
+/// that path, so a virtual environment finds its `pyvenv.cfg`.
 ///
 /// # Errors
 /// Returns the reason the path cannot be trusted.
@@ -191,15 +216,99 @@ pub fn check_override(path: &Path, project_roots: &[PathBuf]) -> Result<PathBuf,
     if !path.is_absolute() {
         return Err(OverrideError::NotAbsolute);
     }
-    if !is_executable(path) {
+    let real = std::fs::canonicalize(path).map_err(|_| OverrideError::NotExecutable)?;
+    if !is_executable(&real) {
         return Err(OverrideError::NotExecutable);
     }
     let roots = canonical_roots(project_roots);
-    let real = std::fs::canonicalize(path).map_err(|_| OverrideError::NotExecutable)?;
-    if let Some(root) = inside(&real, &roots) {
-        return Err(OverrideError::InsideProject(root));
+    match root_on_the_way(path, &roots) {
+        Err(_) => Err(OverrideError::NotExecutable),
+        Ok(Some(root)) => Err(OverrideError::InsideProject(root)),
+        Ok(None) => Ok(path.to_owned()),
     }
-    Ok(path.to_owned())
+}
+
+/// The first of the canonical `roots` that resolving `path` touches: the file it resolves to, a
+/// directory on the path as given, or an entry that [`resolution_lookups`] looks up.
+///
+/// # Errors
+/// Fails when any of them cannot be resolved, so a caller refuses the path.
+fn root_on_the_way(path: &Path, roots: &[PathBuf]) -> std::io::Result<Option<PathBuf>> {
+    let mut resolved = vec![std::fs::canonicalize(path)?];
+    for dir in path.ancestors().skip(1) {
+        resolved.push(std::fs::canonicalize(dir)?);
+    }
+    resolved.extend(resolution_lookups(path)?);
+    Ok(resolved.iter().find_map(|entry| inside(entry, roots)))
+}
+
+/// The most links [`resolution_lookups`] follows, as Linux's `MAXSYMLINKS`.
+const MAX_LINKS: usize = 40;
+
+/// One step of a path being resolved.
+enum Step {
+    /// The prefix and root of an absolute path.
+    Root(PathBuf),
+    Parent,
+    Name(std::ffi::OsString),
+}
+
+fn steps(path: &Path) -> Vec<Step> {
+    use std::path::Component;
+    let mut steps = Vec::new();
+    for component in path.components() {
+        match component {
+            Component::Prefix(_) | Component::RootDir => {
+                if let Some(Step::Root(root)) = steps.last_mut() {
+                    root.push(component);
+                } else {
+                    steps.push(Step::Root(PathBuf::from(component.as_os_str())));
+                }
+            }
+            Component::CurDir => {}
+            Component::ParentDir => steps.push(Step::Parent),
+            Component::Normal(name) => steps.push(Step::Name(name.to_owned())),
+        }
+    }
+    steps
+}
+
+/// Every entry that resolving `path` looks up, one component at a time as the kernel does,
+/// each in the canonical form of its directory: the directories and links of the path as
+/// given and of every link target it leads to.
+///
+/// # Errors
+/// Fails when a component does not exist, or after [`MAX_LINKS`] links (a loop).
+fn resolution_lookups(path: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let mut looked_up = Vec::new();
+    let mut links = 0;
+    // Holds no link: each link met is replaced by its target.
+    let mut resolved = PathBuf::new();
+    let mut pending = steps(path);
+    pending.reverse();
+    while let Some(step) = pending.pop() {
+        match step {
+            Step::Root(root) => resolved = root,
+            Step::Parent => {
+                resolved.pop();
+            }
+            Step::Name(name) => {
+                looked_up.push(std::fs::canonicalize(&resolved)?.join(&name));
+                let next = resolved.join(&name);
+                if !std::fs::symlink_metadata(&next)?.file_type().is_symlink() {
+                    resolved = next;
+                    continue;
+                }
+                if links == MAX_LINKS {
+                    return Err(std::io::Error::other("too many levels of links"));
+                }
+                links += 1;
+                // A relative target resolves against `resolved`, the link's directory.
+                pending.extend(steps(&std::fs::read_link(&next)?).into_iter().rev());
+            }
+        }
+    }
+    Ok(looked_up)
 }
 
 /// `dir/name` when it is an executable file.
