@@ -33,7 +33,7 @@
     "crates/slopvac-config/src/directives.rs::step_markup": 19,
     "crates/slopvac-config/src/flatten.rs::rename_rules": 20,
     "crates/slopvac-config/src/frontmatter.rs::json_top_level_keys": 16,
-    "crates/slopvac-config/src/load.rs::extend": 22,
+    "crates/slopvac-config/src/load.rs::extend": 21,
     "crates/slopvac-config/src/resolve.rs::explain_grouped": 20,
     "crates/slopvac-config/src/schema.rs::check": 24,
     "crates/slopvac-config/src/validate.rs::collect": 21,

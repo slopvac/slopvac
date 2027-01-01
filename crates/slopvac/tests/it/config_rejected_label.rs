@@ -113,7 +113,8 @@ fn a_rejected_config_above_the_working_directory_shows_as_the_project_places_it(
 /// climbs out of it inside the repository, also below a directory that is missing;
 /// `<external>/<file name>` above the working directory when no repository holds it. A missing
 /// file behind `away`, a link out of the repository, or behind `dangling`, a link to nothing,
-/// cannot be placed inside and stays external.
+/// cannot be placed inside and stays external. So does one that `..` reaches through `away`,
+/// which opens beside the link's target, or through `missing`, which cannot be opened at all.
 #[rstest::rstest]
 #[case::from_the_repository_root(true, "", "../nope.toml", "`nope.toml`", "pkg/slopvac.toml")]
 #[case::from_the_config_directory(true, "pkg", "../nope.toml", "`../nope.toml`", "slopvac.toml")]
@@ -146,6 +147,20 @@ fn a_rejected_config_above_the_working_directory_shows_as_the_project_places_it(
     "`<external>/base.toml`",
     "slopvac.toml"
 )]
+#[case::through_a_link_then_dotdot(
+    true,
+    "pkg",
+    "../away/../shared/base.toml",
+    "`<external>/base.toml`",
+    "slopvac.toml"
+)]
+#[case::through_a_missing_directory_then_dotdot(
+    true,
+    "pkg",
+    "../missing/../shared/base.toml",
+    "`<external>/base.toml`",
+    "slopvac.toml"
+)]
 fn a_missing_extends_target_shows_as_the_project_places_it(
     #[case] git: bool,
     #[case] cwd: &str,
@@ -160,7 +175,8 @@ fn a_missing_extends_target_shows_as_the_project_places_it(
         fs::create_dir(root.join(".git")).unwrap();
     }
     fs::create_dir(root.join("pkg")).unwrap();
-    symlink(away.path(), root.join("away")).unwrap();
+    fs::create_dir(away.path().join("nested")).unwrap();
+    symlink(away.path().join("nested"), root.join("away")).unwrap();
     symlink(root.join("nothing"), root.join("dangling")).unwrap();
     fs::write(
         root.join("pkg/slopvac.toml"),

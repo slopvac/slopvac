@@ -718,6 +718,56 @@ fn normalise(path: &Path) -> PathBuf {
     slopvac_fs::lexical_normalize(path)
 }
 
+/// The file an `extends` entry `name` names from the directory `base`, as opening the path
+/// reaches it.
+#[derive(Debug)]
+struct ExtendsPath {
+    /// The path with `.` dropped and each `..` applied as opening the path applies it: after a
+    /// link, to the directory the link resolves to. A path without a link before a `..` is
+    /// the lexical fold, so a watcher compares it as it compares the path of any other file.
+    key: PathBuf,
+    /// The path to read and to name in an error. It is `key`, unless a `..` follows a name
+    /// that is not a directory, such as a missing one: opening such a path fails, and no fold
+    /// places it. Then it is the path as the entry spells it.
+    opened: PathBuf,
+}
+
+impl ExtendsPath {
+    fn join(base: &Path, name: &str) -> Self {
+        let joined = base.join(name);
+        let mut key = PathBuf::new();
+        let mut placed = true;
+        for component in joined.components() {
+            match component {
+                Component::CurDir => {}
+                Component::ParentDir => {
+                    placed = placed && resolve_before_parent(&mut key);
+                    key.pop();
+                }
+                other => key.push(other),
+            }
+        }
+        let opened = if placed { key.clone() } else { joined };
+        Self { key, opened }
+    }
+}
+
+/// Make `dir` ready for a `..` as opening a path does: a link becomes the directory it
+/// resolves to. Returns false when `dir` is not a directory, as when it is missing: opening a
+/// path fails there.
+fn resolve_before_parent(dir: &mut PathBuf) -> bool {
+    let Ok(real) = fs::canonicalize(&*dir) else {
+        return false;
+    };
+    if !real.is_dir() {
+        return false;
+    }
+    if fs::symlink_metadata(&*dir).is_ok_and(|meta| meta.file_type().is_symlink()) {
+        *dir = real;
+    }
+    true
+}
+
 /// Whether two path components name the same place. A verbatim prefix (`\\?\C:`) and its plain
 /// form (`C:`) are the same drive, and `Path` equality treats them as different.
 fn same_component(a: Component<'_>, b: Component<'_>) -> bool {
@@ -1252,9 +1302,9 @@ impl Loader<'_, '_> {
         self.over_budget(key, display, ConfigBudget::ExtendsAppliedBytes)
     }
 
-    /// Read the extended file `target`, which the entry `name` names.
-    fn read_extended(&mut self, target: &Key, name: &str) -> Result<String, Refusal> {
-        let Key::Path(p) = target else {
+    /// Read the extended file at `opened`, which the entry `name` names.
+    fn read_extended(&mut self, opened: Option<&Path>, name: &str) -> Result<String, Refusal> {
+        let Some(p) = opened else {
             return Ok(String::new());
         };
         let text = match self.read.as_deref_mut() {
@@ -1362,7 +1412,7 @@ impl Loader<'_, '_> {
                     }],
                 }))
             };
-            let (target, shown, body) = if is_plugin_ref(name) {
+            let (target, shown, body, opened) = if is_plugin_ref(name) {
                 let Some(file) = self.presets.plugin_config(name) else {
                     return Err(fail(Refusal::new(
                         Code::ExtendsMissing,
@@ -1373,17 +1423,25 @@ impl Loader<'_, '_> {
                         None,
                     )));
                 };
-                (Key::Plugin(name.to_owned()), file.display, Some(file.text))
+                (
+                    Key::Plugin(name.to_owned()),
+                    file.display,
+                    Some(file.text),
+                    None,
+                )
             } else {
                 let base = match key {
                     Key::Path(p) => p.parent().map_or_default(Path::to_path_buf),
                     Key::Plugin(_) => self.root.to_path_buf(),
                 };
-                let joined = normalise(&base.join(name));
-                let shown = relative_display(&joined, self.root);
-                (Key::Path(joined), shown, None)
+                let path = ExtendsPath::join(&base, name);
+                let shown = relative_display(&path.key, self.root);
+                (Key::Path(path.key), shown, None, Some(path.opened))
             };
-            if let Some(at) = self.stack.iter().position(|(k, _)| *k == target) {
+            // A path that opening cannot place reaches no file that is loading or loaded, even
+            // when its key matches one.
+            let placed = opened == key_path(&target);
+            if placed && let Some(at) = self.stack.iter().position(|(k, _)| *k == target) {
                 let mut chain: Vec<String> = self.stack[at..]
                     .iter()
                     .map(|(k, d)| self.error_label(k, d))
@@ -1398,8 +1456,9 @@ impl Loader<'_, '_> {
                     Some(ConfigPhrase::HelpBreakLoop.text()),
                 )));
             }
-            let pushed = self.record(&target);
-            if self.apply_cached(&target, key, display).map_err(fail)? {
+            // An error names the file as the load opened it, which the key may spell otherwise.
+            let pushed = self.record(&target).and(opened.clone());
+            if placed && self.apply_cached(&target, key, display).map_err(fail)? {
                 continue;
             }
             // From here on a refusal leaves the target recorded but not loaded.
@@ -1407,7 +1466,7 @@ impl Loader<'_, '_> {
             self.check_fresh(key, display).map_err(fail)?;
             let body = match body {
                 Some(b) => b,
-                None => self.read_extended(&target, name).map_err(fail)?,
+                None => self.read_extended(opened.as_deref(), name).map_err(fail)?,
             };
             self.reads += 1;
             self.bytes += body.len() as u64;
@@ -1442,9 +1501,13 @@ fn unloaded(mut err: ConfigError, target: Option<&PathBuf>) -> ConfigError {
 
 /// A path for a message: relative to the project root when it sits under it, else
 /// `<external>/<file name>`. Unlike [`relative_display`] it never shows the directories
-/// above or beside the root.
+/// above or beside the root. A path that still holds `..` was not placed, so it is external:
+/// its spelling does not show where it leads.
 fn safe_display(path: &Path, root: &Path) -> String {
-    if let Ok(rel) = path.strip_prefix(root) {
+    let unplaced = path.components().any(|c| c == Component::ParentDir);
+    if let Ok(rel) = path.strip_prefix(root)
+        && !unplaced
+    {
         return rel
             .components()
             .map(|c| c.as_os_str().to_string_lossy().into_owned())
