@@ -12,9 +12,9 @@ expression: document
     },
     "weak": {
       "errors": 0,
-      "findings": 3,
-      "per_100_words": 2.83,
-      "warnings": 0
+      "findings": 4,
+      "per_100_words": 3.774,
+      "warnings": 1
     }
   },
   "categories": [
@@ -46,13 +46,13 @@ expression: document
       "budget": 0.4,
       "category": "ai-tells-content-shape",
       "errors": 0,
-      "findings": 0,
-      "gating_per_100_words": -0.0,
-      "over_budget": false,
-      "per_100_words": 0.0,
-      "score": 100.0,
+      "findings": 1,
+      "gating_per_100_words": 0.472,
+      "over_budget": true,
+      "per_100_words": 0.943,
+      "score": 65.8,
       "suggestions": 0,
-      "warnings": 0
+      "warnings": 1
     },
     {
       "budget": 0.8,
@@ -384,6 +384,22 @@ expression: document
       }
     },
     {
+      "ai_signal": "weak",
+      "category": "ai-tells-content-shape",
+      "column": 49,
+      "end_column": 57,
+      "end_line": 5,
+      "line": 5,
+      "matched_text": ", taking",
+      "message": "superficial -ing analysis: , taking -- it claims significance with no fact. State the fact, or delete the clause.",
+      "rule_id": "core:ai-tells-content-shape.superficial-ing-analysis",
+      "severity": "warning",
+      "span": {
+        "end": 167,
+        "start": 159
+      }
+    },
+    {
       "ai_signal": "none",
       "category": "prose-scope",
       "column": 58,
@@ -595,14 +611,15 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "3.30 severity-weighted findings per 100 words, budget 3.0",
-      "score 52.7, minimum 70.0",
+      "3.77 severity-weighted findings per 100 words, budget 3.0",
+      "score 49.0, minimum 70.0",
+      "ai-tells-content-shape at 0.47 severity-weighted findings per 100 words, budget 0.4",
       "prose-scope at 3.30 severity-weighted findings per 100 words, budget 0.6"
     ]
   },
   "paragraphs": 16,
   "path": "rule-examples-prose-scope.md",
-  "per_100_words": 14.151,
+  "per_100_words": 15.094,
   "profile": "normal",
   "prose": {
     "errors": 0,
@@ -610,11 +627,11 @@ expression: document
     "per_100_words": 11.321,
     "warnings": 7
   },
-  "score": 52.7,
+  "score": 49.0,
   "sentences": 17,
   "suggestions": 8,
-  "total_findings": 15,
+  "total_findings": 16,
   "unchecked": [],
-  "warnings": 7,
+  "warnings": 8,
   "words": 106
 }

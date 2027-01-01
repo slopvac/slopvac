@@ -432,6 +432,15 @@
             "pattern": "^[A-Z][A-Z0-9_]*(?![\\s\\S])"
           },
           "type": "object"
+        },
+        "pos": {
+          "description": "Part-of-speech tests on the tokens of each match. A match is reported only when every entry passes. The engine tags the prose with the English Penn Treebank model at most once for each document, and only when a rule with this key has a match in it or a vocabulary rule runs on it.",
+          "items": {
+            "$ref": "#/$defs/PosCondition"
+          },
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
         }
       },
       "required": [
@@ -447,6 +456,131 @@
         "pattern": "^(?:[^\\\\]|\\\\[^uU])*\\\\[uU]"
       },
       "type": "string"
+    },
+    "PennTag": {
+      "description": "A Penn Treebank tag that the English part-of-speech model gives a token.",
+      "enum": [
+        "$",
+        "''",
+        ",",
+        "-",
+        "-LRB-",
+        "-NONE-",
+        "-RRB-",
+        ".",
+        ":",
+        "ADD",
+        "AFX",
+        "CC",
+        "CD",
+        "DT",
+        "EX",
+        "FW",
+        "GW",
+        "HYPH",
+        "IN",
+        "JJ",
+        "JJR",
+        "JJS",
+        "LS",
+        "MD",
+        "NFP",
+        "NN",
+        "NNP",
+        "NNPS",
+        "NNS",
+        "PDT",
+        "POS",
+        "PRP",
+        "PRP$",
+        "RB",
+        "RBR",
+        "RBS",
+        "RP",
+        "SYM",
+        "TO",
+        "UH",
+        "VB",
+        "VBD",
+        "VBG",
+        "VBN",
+        "VBP",
+        "VBZ",
+        "WDT",
+        "WP",
+        "WP$",
+        "WRB",
+        "``"
+      ]
+    },
+    "PosCondition": {
+      "additionalProperties": false,
+      "dependentRequired": {
+        "skip": [
+          "token"
+        ]
+      },
+      "description": "A test of the part-of-speech tag of one token of a match. It names exactly one of `tags` and `not_tags`.",
+      "oneOf": [
+        {
+          "required": [
+            "tags"
+          ]
+        },
+        {
+          "required": [
+            "not_tags"
+          ]
+        }
+      ],
+      "patternProperties": {
+        "^x-": true
+      },
+      "properties": {
+        "group": {
+          "description": "The named capture group of the pattern whose token the entry reads. The group must span exactly one token, or the entry fails. An unset optional group passes.",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}(?![\\s\\S])",
+          "type": "string"
+        },
+        "not_tags": {
+          "description": "The token passes when its tag is none of these.",
+          "items": {
+            "$ref": "#/$defs/PennTag"
+          },
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "skip": {
+          "description": "Tags passed over on the way to the previous or next token, such as the adverbs `RB`, `RBR` and `RBS`, which include `not`. Needs `token`.",
+          "items": {
+            "$ref": "#/$defs/PennTag"
+          },
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "tags": {
+          "description": "The token passes when its tag is one of these.",
+          "items": {
+            "$ref": "#/$defs/PennTag"
+          },
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "token": {
+          "description": "Which token a `pos` entry tests, when not the token of its group.",
+          "enum": [
+            "previous",
+            "next"
+          ]
+        }
+      },
+      "required": [
+        "group"
+      ],
+      "type": "object"
     },
     "Rule": {
       "additionalProperties": false,

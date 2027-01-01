@@ -1150,6 +1150,14 @@
     },
     {
       "catalog": "slopvac-plugin-loader",
+      "code": "plugin-api-too-low",
+      "kind": "error",
+      "retired": false,
+      "source": "PackMessage",
+      "summary": "A plugin's rule uses a key that an extension API later than the manifest's added: the `pos` list of a pattern rule."
+    },
+    {
+      "catalog": "slopvac-plugin-loader",
       "code": "plugin-api-unsupported",
       "kind": "error",
       "retired": false,
@@ -2458,6 +2466,14 @@
       "retired": false,
       "source": "RulesMessage",
       "summary": "An authored plugin pattern uses syntax that the scan check does not model."
+    },
+    {
+      "catalog": "slopvac-rules",
+      "code": "rules-pos-group-unknown",
+      "kind": "error",
+      "retired": false,
+      "source": "RulesMessage",
+      "summary": "A `pos` entry names a group that the rule's pattern does not define once."
     },
     {
       "catalog": "slopvac-rules",

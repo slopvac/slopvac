@@ -415,7 +415,7 @@ In 3.0 the defaults in the table apply, and the config sets no timeout. A plugin
   - Under `SLOPVAC_LOG` it logs each line at debug level, under the logging rules of policies.md section 1.7.
   - After a plugin fails, it shows the last 4 KiB in the error and replaces control characters other than newline and tab.
 - A plugin that receives a variable that the project config allows can echo it. For that plugin the host keeps no byte of standard error. The debug log shows each line by its length only. An error after a failure says that standard error was withheld only when the plugin wrote to it; when it wrote nothing there, the error has no stderr line (H15).
-- A plugin must not write document text, finding text or secrets to standard error. The host cannot redact free text, so the rule rests on the plugin.
+- A plugin must not write the text of a document or a finding, or a secret, to standard error. The host cannot redact free text, so the rule rests on the plugin.
 
 ## 8. Paths and files
 
@@ -666,7 +666,7 @@ A host passes when it satisfies all H tests against a scripted fake plugin. A pl
 | H3 | Stray text on plugin standard output before a frame. | Framing error and kill. |
 | H4 | Plugin stays silent after `initialize`. | Kill after 10 s, `plugin-timeout`. |
 | H5 | Plugin returns a version outside the host range. | Not loaded, both ranges printed. (V4) |
-| H6 | Plugin requires an unknown feature, or lists an unknown `x-` feature as optional. | The first stops the load, naming it. The second loads. (V4) |
+| H6 | Plugin requires an unknown feature, or lists an unknown `x-` feature as optional. | The first stops the load with an error that names it. The second loads. (V4) |
 | H7 | Plugin declares a hook kind the host does not know. | Ignored. The known hooks work. |
 | H8 | The config names a hook the plugin did not declare. | The host reports the config error and skips the hook. |
 | H9 | Result with unknown fields and `x-` keys at every depth. | Accepted, extras ignored. (V3) |

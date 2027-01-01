@@ -62,7 +62,7 @@
     "crates/slopvac-engine/src/directives.rs::scan_lines": 42,
     "crates/slopvac-engine/src/fix.rs::fix_document_with": 23,
     "crates/slopvac-engine/src/lint.rs::diagrams": 31,
-    "crates/slopvac-engine/src/lint.rs::lexical": 29,
+    "crates/slopvac-engine/src/lint.rs::lexical": 26,
     "crates/slopvac-engine/src/lint.rs::resolve": 64,
     "crates/slopvac-engine/src/lint.rs::structure": 20,
     "crates/slopvac-engine/src/lint/casing.rs::term_casing": 28,

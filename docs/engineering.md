@@ -1381,7 +1381,7 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - `slopvac-fs` has no handle-relative create, reopen or delete.
   - The store resolves its root once when it takes the store lock.
   - It opens the lock file from that root handle.
-  - Once the lock is held, it opens `blobs`, `refs`, `trees` and the staging area from the same handle, refusing a link at each, and checks that each opened directory is private to the user.
+  - Once the lock is held, it opens `blobs`, `refs`, `trees` and the staging area from the same handle. It refuses a link at each and checks that each opened directory is private to the user.
   - A root replaced while the sync waits for the lock, or after it took the lock, therefore cannot split the lock from the blobs, refs, trees or staging area.
   - The handles live in the `StoreLock` guard.
   - Every blob read, blob commit, blob removal, ref read and write, and copy of the holder goes through them, so a second sync that prepares the store cannot redirect them.

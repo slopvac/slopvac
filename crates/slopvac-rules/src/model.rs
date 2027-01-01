@@ -399,6 +399,16 @@ pub struct PatternMatch {
     #[serde(default, skip_serializing_if = "is_false")]
     #[schemars(extend("default" = false))]
     pub match_all_caps: bool,
+    /// Part-of-speech tests on the tokens of each match. A match is reported only when every
+    /// entry passes. The engine tags the prose with the English Penn Treebank model at most
+    /// once for each document, and only when a rule with this key has a match in it or a
+    /// vocabulary rule runs on it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::pos::pos_conditions"
+    )]
+    pub pos: Option<UniqueVec<crate::pos::PosCondition, 1>>,
     #[serde(flatten)]
     #[schemars(skip)]
     ext: Extensions<PatternMatch>,
@@ -429,11 +439,16 @@ fn check_placeholders(map: &BTreeMap<PlaceholderName, PlaceholderSource>) -> Res
 }
 
 impl PatternMatch {
-    /// The check a file's `placeholders` map passes on read: it names at least one.
+    /// The checks a file's `placeholders` map and `pos` list pass on read: the map names at
+    /// least one placeholder, and each `pos` entry passes its own check.
     fn check(&self) -> Result<(), String> {
         self.placeholders
             .as_ref()
-            .map_or(Ok(()), check_placeholders)
+            .map_or(Ok(()), check_placeholders)?;
+        self.pos
+            .iter()
+            .flat_map(|list| list.iter())
+            .try_for_each(crate::pos::PosCondition::check)
     }
 }
 

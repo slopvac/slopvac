@@ -284,6 +284,10 @@ impl MatchError {
     }
 }
 
+/// One match of [`Regex::find_all_with_groups`]: its range, and the range of each group the
+/// caller asked for, in the order asked.
+pub type GroupMatch = (Range<usize>, Vec<Option<Range<usize>>>);
+
 /// Capture groups of one match: group 0 is the whole match.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Captures(Vec<Option<Range<usize>>>);
@@ -435,6 +439,37 @@ impl Regex {
         Ok(matches)
     }
 
+    /// The index of the capture group that `name` names, for [`Captures::get`] and
+    /// [`Regex::find_all_with_groups`], or `None` when no group has that name or several groups
+    /// share it.
+    #[must_use]
+    pub fn group_index(&self, name: &str) -> Option<usize> {
+        self.code
+            .group_number(name)
+            .and_then(|n| usize::try_from(n).ok())
+    }
+
+    /// Every non-overlapping match left to right, as [`Regex::find_all`] finds them, each with
+    /// the range of each group of `groups`, by index: `None` for an unset group or an index
+    /// past the pattern's groups. Only group 0 and `groups` are read out of each match, so a
+    /// pattern's other groups cost no memory however many matches the subject has.
+    pub fn find_all_with_groups(
+        &self,
+        subject: &str,
+        groups: &[usize],
+    ) -> Result<Vec<GroupMatch>, MatchError> {
+        let mut matches = Vec::new();
+        self.scan(subject, |data, found| {
+            let ranges = groups
+                .iter()
+                .map(|&index| span(subject, data.group(index)))
+                .collect::<Result<Vec<_>, _>>()?;
+            matches.push((found, ranges));
+            Ok(())
+        })?;
+        Ok(matches)
+    }
+
     /// Hand each non-overlapping match, left to right with Python `re.finditer` semantics, to
     /// `f` as it is found, so a caller that counts the matches keeps none of them. The scan
     /// holds this thread's contexts while `f` runs, so `f` must not search.
@@ -442,6 +477,19 @@ impl Regex {
         &self,
         subject: &str,
         mut f: impl FnMut(Range<usize>),
+    ) -> Result<(), MatchError> {
+        self.scan(subject, |_, found| {
+            f(found);
+            Ok(())
+        })
+    }
+
+    /// Hand the match data and group 0 of each non-overlapping match, left to right with
+    /// Python `re.finditer` semantics, to `f`. `f` must not search.
+    fn scan(
+        &self,
+        subject: &str,
+        mut f: impl FnMut(&MatchData, Range<usize>) -> Result<(), MatchError>,
     ) -> Result<(), MatchError> {
         self.run(|re, data, contexts| {
             let mut position = 0;
@@ -458,7 +506,7 @@ impl Regex {
                 }
                 position = found.end;
                 not_empty = found.is_empty();
-                f(found);
+                f(data, found)?;
             }
             Ok(())
         })
@@ -856,6 +904,7 @@ fn span(
     subject: &str,
     offsets: Option<(usize, usize)>,
 ) -> Result<Option<Range<usize>>, MatchError> {
+    count_group_read();
     let Some((start, end)) = offsets else {
         return Ok(None);
     };
@@ -865,6 +914,30 @@ fn span(
         Err(MatchError::InvalidOffsets)
     }
 }
+
+#[cfg(feature = "test-support")]
+thread_local! {
+    /// Capture-group ranges read out of match data on this thread.
+    static GROUP_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The capture-group ranges, group 0 included, read out of match data on this thread so far.
+/// A test searches and reads the difference to see that a search copies only the groups its
+/// caller asked for. A test seam: it exists only with the `test-support` feature.
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+#[must_use]
+pub fn group_reads() -> usize {
+    GROUP_READS.get()
+}
+
+#[cfg(feature = "test-support")]
+fn count_group_read() {
+    GROUP_READS.set(GROUP_READS.get() + 1);
+}
+
+#[cfg(not(feature = "test-support"))]
+const fn count_group_read() {}
 
 /// Compile through `compile`, which takes the bounds and whether to JIT. Without the JIT this
 /// is one compile under `bounds`. With the JIT, the first compile sets the

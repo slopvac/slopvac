@@ -4,6 +4,9 @@ expression: out
 ---
 4095	core:ai-tells-structure.negative-guarantee-core	212..230	"Agents never trust"
 4151	core:ai-tells-structure.negative-guarantee-nothing	224..237	"files nothing"
+4160	core:ai-tells-structure.only-verb-restriction	25..35	"only words"
+4252	core:ai-tells-structure.only-verb-restriction	179..190	"only raises"
+4274	core:ai-tells-structure.only-verb-restriction	40..53	"only switches"
 4285	core:ai-tells-structure.negative-guarantee-core	4232..4251	"The form never sets"
 4285	core:ai-tells-structure.negative-guarantee-nothing	7922..7937	"creates nothing"
 4285	core:ai-tells-structure.negative-guarantee-nothing	9048..9061	"files nothing"

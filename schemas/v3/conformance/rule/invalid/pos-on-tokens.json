@@ -1,0 +1,23 @@
+{
+  "schema_version": 3,
+  "id": "only-verb",
+  "name": "State the behaviour",
+  "message": "{match}",
+  "match": {
+    "kind": "tokens",
+    "tokens": [
+      "only"
+    ],
+    "pos": [
+      {
+        "group": "verb",
+        "tags": [
+          "VBZ"
+        ]
+      }
+    ]
+  },
+  "citation": {
+    "source": "s"
+  }
+}

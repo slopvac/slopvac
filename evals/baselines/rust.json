@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "commit": "bdcffff66e2671d8b772671fe2c9fdf5166a4bb5",
+  "commit": "66c4fae490f4a10a90f5286b005bce4e8d8ea9e2",
   "manifest_sha256": "0546711beca9aa4386c2dfedd841064d22ca535ce90f8871cf7aa4f3379dbd07",
   "human_words": 395045,
   "rules": {
@@ -44,7 +44,7 @@
         "hits": 0,
         "n": 1
       },
-      "human_findings": 12
+      "human_findings": 168
     },
     "core:ai-tells-figurative.colloquial-assessment": {
       "recall": {
@@ -410,7 +410,7 @@
       "human_findings": 4
     },
     "core:ai-tells-structure.only-verb-restriction": {
-      "human_findings": 8
+      "human_findings": 35
     },
     "core:ai-tells-structure.rhetorical-question-transition": {
       "human_findings": 37
@@ -481,7 +481,7 @@
       "human_findings": 7
     },
     "core:docs-discipline.no-longer-change": {
-      "human_findings": 16
+      "human_findings": 3
     },
     "core:docs-discipline.status-language": {
       "recall": {

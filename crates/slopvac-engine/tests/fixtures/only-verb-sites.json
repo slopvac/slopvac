@@ -1,0 +1,842 @@
+[
+ {
+  "site": "docs/ci/github-action.md:26",
+  "label": "verb",
+  "text": "This workflow only reads.",
+  "at": 14,
+  "fires": true
+ },
+ {
+  "site": "docs/ci/github-action.md:88",
+  "label": "verb",
+  "text": "A reviewdog install or post failure only warns, as does a failed SARIF or artifact upload, so the slopvac exit code stays the gate.",
+  "at": 36,
+  "fires": true
+ },
+ {
+  "site": "docs/contract/compat/matrix.md:55",
+  "label": "verb",
+  "text": "`behavior:reference-check` | preserve | reference --write FILE --check only compares FILE with the reference: exit 0 when it matches, 1 when it is missing or differs, 2 without --write FILE.",
+  "at": 71,
+  "fires": true
+ },
+ {
+  "site": "docs/contract/config.md:134",
+  "label": "verb",
+  "text": "A table only sets `options`: the hook runs only when `reporters` or `recipes` lists it.",
+  "at": 8,
+  "fires": true
+ },
+ {
+  "site": "docs/contract/config.md:153",
+  "label": "verb",
+  "text": "A named file that the scope drops, a directory that the run only validates and an operand whose discovery failed do not make their config count.",
+  "at": 60,
+  "fires": true
+ },
+ {
+  "site": "docs/contract/config.md:210",
+  "label": "noun",
+  "text": "That message follows the same two rules: it quotes no absolute path, and a URL in it keeps only its scheme, host and port.",
+  "at": 91,
+  "fires": false
+ },
+ {
+  "site": "docs/contract/config.md:210",
+  "label": "noun",
+  "text": "A URL with no authority, such as `file:/etc/x`, keeps only its scheme and shows as `<scheme>:/...`.",
+  "at": 54,
+  "fires": false
+ },
+ {
+  "site": "docs/contract/config.md:312",
+  "label": "noun",
+  "text": "The version-control directories `.git`, `.hg`, `.svn` and `.jj` are the only ones that every walk leaves out, whatever the config says.",
+  "at": 72,
+  "fires": false
+ },
+ {
+  "site": "docs/contract/lint-report.md:45",
+  "label": "noun",
+  "text": "Slopvac writes only reports",
+  "at": 15,
+  "fires": false
+ },
+ {
+  "site": "docs/contract/lint-report.md:123",
+  "label": "noun",
+  "text": "A report carries only fixes that `--fix` would apply one at a time.",
+  "at": 17,
+  "fires": false
+ },
+ {
+  "site": "docs/contract/plugin-index.md:149",
+  "label": "verb",
+  "text": "A search result only lists a plugin: the plugin store and every configuration file stay as they were.",
+  "at": 16,
+  "fires": true
+ },
+ {
+  "site": "docs/contract/plugin-protocol.md:151",
+  "label": "verb",
+  "text": "**A recipe only returns a plan.** The host checks each path, shows the plan, and applies it only when the command allows writes (section 8.2).",
+  "at": 11,
+  "fires": true
+ },
+ {
+  "site": "docs/contract/plugin-protocol.md:176",
+  "label": "noun",
+  "text": "Both are host-only codes in section 10 with no numeric code, and the two never share a meaning.",
+  "at": 14,
+  "fires": false
+ },
+ {
+  "site": "docs/contract/plugin-protocol.md:186",
+  "label": "noun",
+  "text": "A hook may declare only ids from this list.",
+  "at": 19,
+  "fires": false
+ },
+ {
+  "site": "docs/contract/plugin-protocol.md:194",
+  "label": "noun",
+  "text": "Discovery selects only files of the listed formats, so it skips EPUB, PDF and every other format slopvac does not read.",
+  "at": 18,
+  "fires": false
+ },
+ {
+  "site": "docs/contract/plugin-protocol.md:244",
+  "label": "noun",
+  "text": "A plain `.png` is a binary input only when the user names it, because only its bytes say whether it holds a source.",
+  "at": 70,
+  "fires": false
+ },
+ {
+  "site": "docs/contract/plugin-protocol.md:609",
+  "label": "noun",
+  "text": "When no such entry exists, the directory holds only files setup did not write, so its record is dropped and the directory stays.",
+  "at": 47,
+  "fires": false
+ },
+ {
+  "site": "docs/contract/plugin-protocol.md:701",
+  "label": "noun",
+  "text": "H46 | A run whose only documents are a docx file with one skipped embedded object, rendered in every output format, and the same file opened in the language server, as in [`binary-render-surfaces.json`](../../schemas/v3/conformance/plugin-protocol/binary-render-surfaces.json).",
+  "at": 18,
+  "fires": false
+ },
+ {
+  "site": "docs/contract/plugins.md:193",
+  "label": "verb",
+  "text": "The load only reads the record: it takes no write guard and accepts no flag, and it leaves the record and the state directory as they were.",
+  "at": 9,
+  "fires": true
+ },
+ {
+  "site": "docs/contract/plugins.md:261",
+  "label": "noun",
+  "text": "That file is a `minisign.pub` file, or a file that holds only its Base64 line, of at most 4 KiB.",
+  "at": 57,
+  "fires": false
+ },
+ {
+  "site": "docs/contract/plugins.md:316",
+  "label": "noun",
+  "text": "A plugin with no rule, such as a data plugin that provides only terms files, has no case to run.",
+  "at": 59,
+  "fires": false
+ },
+ {
+  "site": "docs/contract/plugins.md:515",
+  "label": "noun",
+  "text": "Runs for different versions can run at the same time, because each push writes only its own version tag.",
+  "at": 79,
+  "fires": false
+ },
+ {
+  "site": "docs/contract/policies.md:59",
+  "label": "noun",
+  "text": "The environment variables above are the only switches in 2.x.",
+  "at": 40,
+  "fires": false
+ },
+ {
+  "site": "docs/contract/policies.md:373",
+  "label": "verb",
+  "text": "Words carry every signal, and color only reinforces them.",
+  "at": 36,
+  "fires": true
+ },
+ {
+  "site": "docs/contract/policies.md:613",
+  "label": "noun",
+  "text": "`plugin-test-no-rules` | info | `plugins test` found no rule in the plugin, such as a data plugin that provides only terms files, so no rule ran and no test case was checked.",
+  "at": 112,
+  "fires": false
+ },
+ {
+  "site": "docs/contract/policies.md:753",
+  "label": "noun",
+  "text": "The output-only findings are the exception when the same definition changed on both sides.",
+  "at": 11,
+  "fires": false
+ },
+ {
+  "site": "docs/contract/profiles.md:23",
+  "label": "noun",
+  "text": "The styles name only categories that own at least one rule.",
+  "at": 16,
+  "fires": true
+ },
+ {
+  "site": "docs/contract/rules.md:34",
+  "label": "noun",
+  "text": "The three levels are the only ones in 3.0.",
+  "at": 25,
+  "fires": false
+ },
+ {
+  "site": "docs/contract/rules.md:235",
+  "label": "noun",
+  "text": "An unregistered tag is still a tag: it affects only rules that name it.",
+  "at": 47,
+  "fires": false
+ },
+ {
+  "site": "docs/contract/rules.md:253",
+  "label": "verb",
+  "text": "Without `detector`, the exception only legitimizes an annotation.",
+  "at": 34,
+  "fires": true
+ },
+ {
+  "site": "docs/contract/rules.md:261",
+  "label": "verb",
+  "text": "A detector only removes a finding.",
+  "at": 11,
+  "fires": true
+ },
+ {
+  "site": "docs/contract/rules.md:275",
+  "label": "verb",
+  "text": "A match that only overlaps a recorded span stays.",
+  "at": 13,
+  "fires": true
+ },
+ {
+  "site": "docs/contract/threat-model.md:174",
+  "label": "verb",
+  "text": "The load only reads the record: it takes no write guard and no flag, and it leaves the record and the state directory as they were.",
+  "at": 9,
+  "fires": true
+ },
+ {
+  "site": "docs/contract/threat-model.md:226",
+  "label": "noun",
+  "text": "`setup` starts one plugin, whose caps are each below the run budget, so only its own cap can be crossed there.",
+  "at": 72,
+  "fires": false
+ },
+ {
+  "site": "docs/contract/threat-model.md:417",
+  "label": "verb",
+  "text": "A search result only lists a plugin.",
+  "at": 16,
+  "fires": true
+ },
+ {
+  "site": "docs/contract/threat-model.md:785",
+  "label": "verb",
+  "text": "The design only raises the cost.",
+  "at": 11,
+  "fires": true
+ },
+ {
+  "site": "docs/contract/threat-model.md:788",
+  "label": "verb",
+  "text": "The host only cuts the paths from provider output to edits and verdicts.",
+  "at": 9,
+  "fires": true
+ },
+ {
+  "site": "docs/contract/threat-model.md:797",
+  "label": "verb",
+  "text": "A listing only shows a plugin: `plugins add` installs it, and only `plugins trust` records trust.",
+  "at": 10,
+  "fires": true
+ },
+ {
+  "site": "docs/contract/threat-model.md:798",
+  "label": "verb",
+  "text": "The label, the fence and the order make the notes data, but nothing technically stops an agent from acting on them. | Slopvac only prints text; any action on it comes from the agent that reads it.",
+  "at": 126,
+  "fires": false
+ },
+ {
+  "site": "docs/contract/threat-model.md:805",
+  "label": "noun",
+  "text": "The host passes only its baseline of constants (`PATH` and `LANG` on Unix) and the variables that the manifest names and the project config allows, and their names and values are in the trust hash.",
+  "at": 16,
+  "fires": false
+ },
+ {
+  "site": "docs/design/0001-slopvac-3-architecture.md:314",
+  "label": "verb",
+  "text": "Dependabot only raises alerts, and its version updates and automated security fixes stay off.",
+  "at": 11,
+  "fires": true
+ },
+ {
+  "site": "docs/design/0003-release-validation.md:101",
+  "label": "verb",
+  "text": "`python -m evals label sample <results> --dry-run` prints the count of new items for each rule and in total, and only prints (`evals/__main__.py:283-288`).",
+  "at": 113,
+  "fires": false
+ },
+ {
+  "site": "docs/design/0003-release-validation.md:114",
+  "label": "noun",
+  "text": "Items keep their ids across rounds, so a later round labels only findings that the earlier rounds did not sample.",
+  "at": 60,
+  "fires": false
+ },
+ {
+  "site": "docs/design/0003-release-validation.md:197",
+  "label": "noun",
+  "text": "Each round then labels only findings that no earlier pass sampled.",
+  "at": 23,
+  "fires": false
+ },
+ {
+  "site": "docs/design/0003-release-validation.md:226",
+  "label": "verb",
+  "text": "The table only estimates them.",
+  "at": 10,
+  "fires": true
+ },
+ {
+  "site": "docs/design/0003-release-validation.md:266",
+  "label": "noun",
+  "text": "A journey passes when its run has `result: pass`: every step passed, and only steps listed under Known gaps, with the maintainer's confirmation, are skipped.",
+  "at": 73,
+  "fires": false
+ },
+ {
+  "site": "docs/design/0003-release-validation.md:351",
+  "label": "verb",
+  "text": "The maintainer's laptop is shared and load-constrained, so it only reproduces and minimises findings, one job at a time with `CARGO_BUILD_JOBS=4`.",
+  "at": 62,
+  "fires": true
+ },
+ {
+  "site": "docs/design/slopvac-3.md:35",
+  "label": "noun",
+  "text": "#257 title case: count only words that start with one capital, then lower case.",
+  "at": 23,
+  "fires": false
+ },
+ {
+  "site": "docs/engineering.md:28",
+  "label": "noun",
+  "text": "Text that only contributors see is exempt.",
+  "at": 10,
+  "fires": false
+ },
+ {
+  "site": "docs/engineering.md:47",
+  "label": "noun",
+  "text": "`slopvac-pcre2` wraps the PCRE2 C library, and `slopvac-plugin-node` is the Node-API addon of the TypeScript SDK; each sets `unsafe_code = \"deny\"`, and only its `src/ffi.rs` opts in.",
+  "at": 152,
+  "fires": false
+ },
+ {
+  "site": "docs/engineering.md:54",
+  "label": "noun",
+  "text": "Each of the three repeats the workspace lints with `unsafe_code = \"deny\"`, so only its FFI module can opt in; the `slopvac-fs` exception, for `src/acl/ffi.rs`, is the one the owner approved on 2026-12-25 (see the approved departures).",
+  "at": 78,
+  "fires": false
+ },
+ {
+  "site": "docs/engineering.md:244",
+  "label": "noun",
+  "text": "With the feature on, the crate also depends on `rustix` with `stdio`, which points descriptor 1 at standard error so that only frames reach the host (P14).",
+  "at": 122,
+  "fires": false
+ },
+ {
+  "site": "docs/engineering.md:377",
+  "label": "noun",
+  "text": "The crate `slopvac-context` keeps `CategorySettings` as its own domain type and re-exports the `Level` enum of `slopvac-config` as `RuleLevel`, and `wire.rs` holds the schema-only copies of both.",
+  "at": 175,
+  "fires": false
+ },
+ {
+  "site": "docs/engineering.md:494",
+  "label": "noun",
+  "text": "A failure whose text can carry what the plugin sent shows only its code, because the plugin's text can quote the document.",
+  "at": 58,
+  "fires": false
+ },
+ {
+  "site": "docs/engineering.md:656",
+  "label": "verb",
+  "text": "Do not write a test that only checks code is gone.",
+  "at": 25,
+  "fires": true
+ },
+ {
+  "site": "docs/engineering.md:680",
+  "label": "noun",
+  "text": "Only the dispatch-only jobs `heavy` and `codeql` need the fast jobs, and they run only when none of them failed.",
+  "at": 18,
+  "fires": false
+ },
+ {
+  "site": "docs/engineering.md:806",
+  "label": "noun",
+  "text": "`Project::resolve` refuses the last two by policy, and `Project::retained_identity` sees only files that exist.",
+  "at": 89,
+  "fires": false
+ },
+ {
+  "site": "docs/engineering.md:807",
+  "label": "verb",
+  "text": "It only reads link metadata and link text.",
+  "at": 3,
+  "fires": true
+ },
+ {
+  "site": "docs/engineering.md:962",
+  "label": "noun",
+  "text": "A failure to create a temporary file keeps only its kind: `tempfile` 3 wraps it in the same way and does not expose the underlying `io` error.",
+  "at": 43,
+  "fires": false
+ },
+ {
+  "site": "docs/engineering.md:1025",
+  "label": "noun",
+  "text": "Departure: `SyncError::ManifestNoKind` in `slopvac-plugins` drops the TOML error and keeps only its `NoKind` reason.",
+  "at": 91,
+  "fires": false
+ },
+ {
+  "site": "docs/engineering.md:1269",
+  "label": "noun",
+  "text": "Each expected failure is a fixed message, and any other exception ends in one line that names only its type.",
+  "at": 94,
+  "fires": false
+ },
+ {
+  "site": "docs/engineering.md:1573",
+  "label": "noun",
+  "text": "The schema comes from Rust: `slopvac-schemas` reads the schema-only twins `BinaryDocument` and `BinaryExtractParams` in `protocol/schema.rs`, so no generated Rust type exists to use.",
+  "at": 63,
+  "fires": false
+ },
+ {
+  "site": "docs/engineering.md:1635",
+  "label": "noun",
+  "text": "Departure: The plugin index and lockfile schemas come from schema-only types in `slopvac-schemas::plugin_files`, and the readers in `slopvac-plugins` keep their own parsers",
+  "at": 66,
+  "fires": false
+ },
+ {
+  "site": "docs/engineering.md:1642",
+  "label": "noun",
+  "text": "Deserialize into the schema-only types and drop the parsers, which loses the pointers and the caps.",
+  "at": 28,
+  "fires": false
+ },
+ {
+  "site": "docs/guides/agent-setup.md:16",
+  "label": "verb",
+  "text": "A listed recipe that claims `pi` wins: the bare `slopvac setup pi` then plans through the recipe and, by default, only prints the plan.",
+  "at": 114,
+  "fires": true
+ },
+ {
+  "site": "docs/guides/agent-setup.md:20",
+  "label": "verb",
+  "text": "When you only want to see whether the files are current, run it with `--check` first, which only reports whether the managed files are current.",
+  "at": 92,
+  "fires": true
+ },
+ {
+  "site": "docs/guides/agent-setup.md:35",
+  "label": "verb",
+  "text": "With no other flag it only prints the plan, so you can read it before step 3 applies it with `--apply`.",
+  "at": 22,
+  "fires": true
+ },
+ {
+  "site": "docs/guides/binary-inputs.md:79",
+  "label": "noun",
+  "text": "A chart that holds only titles and cell references gets no notice, but only when each reference has a formula (`c:f`) with text in it.",
+  "at": 19,
+  "fires": false
+ },
+ {
+  "site": "docs/guides/binary-inputs.md:124",
+  "label": "noun",
+  "text": "A walk does not pick a `.png` that has no `.drawio` or `.excalidraw` part in its name, because only its bytes say whether it holds a source.",
+  "at": 95,
+  "fires": false
+ },
+ {
+  "site": "docs/guides/choosing-review-models.md:109",
+  "label": "noun",
+  "text": "`gpt-6.1-sol` ranks first there, but only its lead over `gpt-6-luna` is clear of noise.",
+  "at": 37,
+  "fires": false
+ },
+ {
+  "site": "docs/guides/ci.md:8",
+  "label": "verb",
+  "text": "A reporter that cannot post only adds a warning, but a report that cannot be written fails the job.",
+  "at": 28,
+  "fires": false
+ },
+ {
+  "site": "docs/guides/ci.md:30",
+  "label": "noun",
+  "text": "Whichever setup you choose, give the lint job read-only permissions and no secrets, because it runs on text that the pull request author controls.",
+  "at": 51,
+  "fires": false
+ },
+ {
+  "site": "docs/guides/eval-results.md:59",
+  "label": "noun",
+  "text": "The rewrite rows rank `gpt-6.1-sol` first, but on 11 tasks only its lead over `gpt-6-luna` is clear of noise.",
+  "at": 59,
+  "fires": false
+ },
+ {
+  "site": "docs/guides/reviewdog-setup.md:21",
+  "label": "verb",
+  "text": "A failure to post only adds a warning, so a review that cannot be posted does not turn a failing job into a passing one.",
+  "at": 18,
+  "fires": false
+ },
+ {
+  "site": "docs/guides/reviewdog-setup.md:32",
+  "label": "verb",
+  "text": "Do not give the workflow token `pull-requests: write` instead: that would break the [engineering.md](../engineering.md) rule that `GITHUB_TOKEN` only reads.",
+  "at": 145,
+  "fires": true
+ },
+ {
+  "site": "docs/guides/reviewdog-setup.md:38",
+  "label": "noun",
+  "text": "The first workflow runs on `pull_request` with read-only permissions.",
+  "at": 52,
+  "fires": false
+ },
+ {
+  "site": "docs/journeys/FORMAT.md:139",
+  "label": "noun",
+  "text": "It holds only entries newer",
+  "at": 9,
+  "fires": false
+ },
+ {
+  "site": "docs/journeys/J04-explain-rules-genre-validate/journey.md:205",
+  "label": "noun",
+  "text": "**Trace:** `docs/reference/cli.md` (`--genre`: only rules in categories recommended for this genre or a genre it extends), `docs/contract/rules.md` (a genre inherits the recommendations of the genres it extends).",
+  "at": 47,
+  "fires": false
+ },
+ {
+  "site": "docs/journeys/J06-init-doctor/journey.md:20",
+  "label": "verb",
+  "text": "Steps make the project directories under `$JROOT/work/j06` (`p1`, `p2`) that later steps reuse, so this block only creates the parent:",
+  "at": 110,
+  "fires": true
+ },
+ {
+  "site": "docs/journeys/J07-terms/journey.md:276",
+  "label": "noun",
+  "text": "**Do:** in a project whose only terms are in `.slopvac/terms.toml`, lint a document that misspells a term that is not built in.",
+  "at": 27,
+  "fires": false
+ },
+ {
+  "site": "docs/journeys/J08-plugins/journey.md:41",
+  "label": "verb",
+  "text": "No journey step signs a list, and none sets a release key: the candidate only trusts the key compiled into it.",
+  "at": 73,
+  "fires": true
+ },
+ {
+  "site": "docs/journeys/J09-lsp/journey.md:417",
+  "label": "noun",
+  "text": "Both header-only runs print `exit=0` (the client reports the server's exit).",
+  "at": 12,
+  "fires": false
+ },
+ {
+  "site": "docs/journeys/J10-agent-flows/journey.md:590",
+  "label": "verb",
+  "text": "G8: A listed recipe that claims `pi` takes the bare name `slopvac setup pi`: the command then plans through the recipe and, by default, only prints the plan, and `slopvac setup agents` selects the built-in files.",
+  "at": 136,
+  "fires": true
+ },
+ {
+  "site": "docs/journeys/J13-binary-office-inputs/journey.md:324",
+  "label": "noun",
+  "text": "Each Open XML package is the plain fixture with only its main content type changed, and each OpenDocument template carries the `-template` mimetype.",
+  "at": 48,
+  "fires": false
+ },
+ {
+  "site": "docs/journeys/J13-binary-office-inputs/journey.md:393",
+  "label": "noun",
+  "text": "`parts.xlsx` prints no notice for `xl/charts/chart1.xml`, because the chart holds only titles.",
+  "at": 82,
+  "fires": false
+ },
+ {
+  "site": "docs/journeys/J17-reference/journey.md:344",
+  "label": "noun",
+  "text": "G4: S7 records that `--color always` changes the layout of `lint --format pretty`, not only its escapes.",
+  "at": 87,
+  "fires": false
+ },
+ {
+  "site": "docs/journeys/J19-docs-site/journey.md:353",
+  "label": "noun",
+  "text": "Then `<n> True True`: the table rows of the validation plugin page are exactly the Python and data-only packs of `examples/validation-plugins/index.toml`, with no Rust or TypeScript pack, and a paragraph says that those two SDKs are not published yet.",
+  "at": 99,
+  "fires": false
+ },
+ {
+  "site": "docs/journeys/J19-docs-site/journey.md:420",
+  "label": "noun",
+  "text": "Its table rows are exactly the Python and data-only packs of the index.",
+  "at": 47,
+  "fires": false
+ },
+ {
+  "site": "docs/migrate-2-to-3.md:54",
+  "label": "noun",
+  "text": "A write or a restore can fail after it changed some files, or after it finished and only its summary could not be printed.",
+  "at": 84,
+  "fires": false
+ },
+ {
+  "site": "docs/reference/cli.md:473",
+  "label": "verb",
+  "text": "`--apply` | Write the plan of a plugin recipe; without it, setup only shows the plan |",
+  "at": 65,
+  "fires": false
+ },
+ {
+  "site": "docs/reference/cli.md:725",
+  "label": "noun",
+  "text": "`--key` | The publisher's minisign.pub file, or a file with only its base64 line.",
+  "at": 60,
+  "fires": false
+ },
+ {
+  "site": "docs/reference/rules.md:913",
+  "label": "verb",
+  "text": "**Why.** Text that only walks through the labels repeats what the diagram already shows, and the reader gets no reasons, limits or numbers.",
+  "at": 19,
+  "fires": true
+ },
+ {
+  "site": "docs/reference/rules.md:914",
+  "label": "verb",
+  "text": "**Fix.** If the text only walks through the diagram, say what the diagram cannot show instead: reasons, limits, numbers and failure modes.",
+  "at": 21,
+  "fires": true
+ },
+ {
+  "site": "docs/reference/rules.md:2580",
+  "label": "noun",
+  "text": "**Why.** The project keeps a list of words it refuses, so every reader meets only words the project has chosen.",
+  "at": 77,
+  "fires": false
+ },
+ {
+  "site": "docs/reference/rules.md:2751",
+  "label": "verb",
+  "text": "Flag a clause that only defends an implementation or narrates its journey when the behavior and current contract remain unchanged without it.",
+  "at": 19,
+  "fires": true
+ },
+ {
+  "site": "docs/reference/rules.md:3150",
+  "label": "verb",
+  "text": "Flag it when it only announces the document's route, sequence, or implementation journey.",
+  "at": 16,
+  "fires": true
+ },
+ {
+  "site": "docs/reference/rules.md:3285",
+  "label": "verb",
+  "text": "Judge whether the text only walks through the diagram",
+  "at": 23,
+  "fires": true
+ },
+ {
+  "site": "docs/release/candidates.md:18",
+  "label": "verb",
+  "text": "On a candidate the release gate only reports its status, because the release build's own `heavy` run tests the release commit.",
+  "at": 32,
+  "fires": true
+ },
+ {
+  "site": "docs/release/candidates.md:43",
+  "label": "noun",
+  "text": "A plugin's release PR moves only its own key of the manifest, so it runs no CLI release build.",
+  "at": 28,
+  "fires": false
+ },
+ {
+  "site": "docs/release/candidates.md:46",
+  "label": "noun",
+  "text": "`release-gate` runs the release gate's command items (`release_gate.py --commands-only`, see [the readiness gate](readiness-gate.md#command-items-in-the-release-jobs)) for that tag on Linux, with read-only permissions and no secrets, with the axe-core and TypeScript SDK referee jobs.",
+  "at": 201,
+  "fires": false
+ },
+ {
+  "site": "docs/release/candidates.md:46",
+  "label": "verb",
+  "text": "On a candidate that item only reports: a red or unreadable nightly shows in its evidence and does not fail the gate.",
+  "at": 25,
+  "fires": true
+ },
+ {
+  "site": "docs/release/distribution.md:69",
+  "label": "noun",
+  "text": "A package with no release tag yet reads only commits after it.",
+  "at": 40,
+  "fires": false
+ },
+ {
+  "site": "docs/release/distribution.md:74",
+  "label": "noun",
+  "text": "In a second PR, cut the first plugin release with a commit that changes only files in `plugins/<name>/`, for example its `CHANGELOG.md`.",
+  "at": 72,
+  "fires": false
+ },
+ {
+  "site": "docs/release/distribution.md:78",
+  "label": "noun",
+  "text": "A later plugin change stays out of the root package when its commit changes only files in `plugins/<name>/`.",
+  "at": 76,
+  "fires": false
+ },
+ {
+  "site": "docs/release/distribution.md:147",
+  "label": "noun",
+  "text": "Source-only and documentation-only changes skip it.",
+  "at": 30,
+  "fires": false
+ },
+ {
+  "site": "docs/release/distribution.md:155",
+  "label": "noun",
+  "text": "It is required: the 2.x publish job accepts only releases authored by `github-actions[bot]` or `<slug>[bot]`, and stops otherwise.",
+  "at": 44,
+  "fires": true
+ },
+ {
+  "site": "docs/release/distribution.md:160",
+  "label": "noun",
+  "text": "A pushed version tag starts the workflow, so only maintainers tag.",
+  "at": 45,
+  "fires": false
+ },
+ {
+  "site": "docs/release/distribution.md:238",
+  "label": "noun",
+  "text": "The job holds read-only permissions and no secret.",
+  "at": 19,
+  "fires": false
+ },
+ {
+  "site": "docs/release/maintainer-setup.md:64",
+  "label": "noun",
+  "text": "The [protect version tags](distribution.md#protect-version-tags) setup covers only updates and deletion, so it does not replace the `v*` creation ruleset.",
+  "at": 78,
+  "fires": false
+ },
+ {
+  "site": "docs/release/maintainer-setup.md:180",
+  "label": "noun",
+  "text": "They are the only jobs that read the plugins key outside `plugins-signing-code`.",
+  "at": 13,
+  "fires": false
+ },
+ {
+  "site": "docs/release/maintainer-setup.md:230",
+  "label": "noun",
+  "text": "Delete only versions whose `1.0.<n>` tag is below the one that `latest` names, because readers fetch only `latest`.",
+  "at": 7,
+  "fires": false
+ },
+ {
+  "site": "docs/release/readiness-gate.md:33",
+  "label": "verb",
+  "text": "On a release candidate the item only reports: a failed or incomplete result passes with its status and evidence, because the release build's own `heavy` run tests that commit.",
+  "at": 32,
+  "fires": true
+ },
+ {
+  "site": "docs/release/readiness-gate.md:68",
+  "label": "verb",
+  "text": "A `heavy_` or `nightly_` prefix on a name segment only picks the test's tier in `.config/nextest.toml`, so a test renamed that way still counts for its suite.",
+  "at": 50,
+  "fires": true
+ },
+ {
+  "site": "docs/release/readiness-gate.md:145",
+  "label": "verb",
+  "text": "On the other platforms it only records the numbers.",
+  "at": 26,
+  "fires": true
+ },
+ {
+  "site": "docs/release/walkthrough-cards.md:40",
+  "label": "verb",
+  "text": "`inventory:<full path>` | The card only lists or shows help for that command.",
+  "at": 35,
+  "fires": true
+ },
+ {
+  "site": "docs/site.md:45",
+  "label": "noun",
+  "text": "It has one table per SDK language that is `true` under `[sdk]`, then a data-only packs section, and it names each other language as not published yet.",
+  "at": 76,
+  "fires": false
+ },
+ {
+  "site": "docs/site.md:67",
+  "label": "verb",
+  "text": "A TCP and DNS probe only corroborates them.",
+  "at": 20,
+  "fires": false
+ },
+ {
+  "site": "docs/testing-rust.md:45",
+  "label": "noun",
+  "text": "`fix_file` holds macOS-only cases; the FIFO refusal of `diagram_eval_example` failed on macOS only.",
+  "at": 23,
+  "fires": false
+ },
+ {
+  "site": "docs/testing-rust.md:60",
+  "label": "verb",
+  "text": "Read and dropped: `cfg(unix)` code that calls the same POSIX interface on Linux and macOS (`slopvac-agents` apart from that test, `slopvac-styles`, `slopvac-plugin`, `slopvac-plugin-loader`, `slopvac-migrate`'s symlinks), `slopvac-lsp` (one Linux-only test of non-UTF-8 names), Windows-only code (`slopvac-config`, `slopvac-update`'s Windows paths; 3.0 has no Windows leg), and tests that a `target_os` condition only turns off.",
+  "at": 413,
+  "fires": true
+ },
+ {
+  "site": "docs/testing-rust.md:73",
+  "label": "verb",
+  "text": "`Rust macOS cross-check` and `Rust musl build` still build the affected crates for those targets on each Rust change (`RUST_AFFECTED`: the whole workspace when the scope is all, as in the merge queue), because a change to a crate can break code that only builds there.",
+  "at": 250,
+  "fires": true
+ }
+]

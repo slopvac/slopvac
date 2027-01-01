@@ -76,6 +76,68 @@ The `citation` note keeps only the source and the implementation detail.
 `ignore_case` defaults to true.
 `match_all_caps` defaults to false: a match written entirely in capitals is skipped unless the rule is about the capitals.
 
+### Part-of-speech conditions
+
+`pos` belongs to `pattern` alone. On any other kind it is an unknown key (the core loader's `rules-unknown-key`).
+It lists one or more entries, and each entry tests the Penn Treebank tag of one token of a match.
+PCRE2 finds each match, and the engine reports it only when every entry passes.
+The finding keeps the span of the match, so `\K`, fixes and exceptions work as they do without `pos`.
+
+```json
+"match": {
+  "kind": "pattern",
+  "ignore_case": false,
+  "pattern": "\\b(?<only>only)\\s+(?<verb>[a-z]+s)\\b",
+  "pos": [
+    { "group": "verb", "tags": ["VBZ"] },
+    { "group": "only", "token": "previous", "not_tags": ["MD", "VB", "VBD", "VBG", "VBN", "VBP", "VBZ"] }
+  ]
+}
+```
+
+An entry has these keys:
+
+- `group` names a capture group of the pattern. The compiled pattern must define it exactly once: otherwise the rule fails to load with `rules-pos-group-unknown`.
+- `tags` passes a token whose tag is in the list, and `not_tags` passes a token whose tag is not.
+  An entry names exactly one of the two (the core loader's `rules-pos-test-count`).
+- `token` is `previous` or `next`. Without it the entry tests the token of the group.
+  With it the entry tests the nearest token before or after that token, in the same prose block.
+- `skip` lists the tags passed over on the way to that token, such as `RB`, `RBR` and `RBS`.
+  The tagger tags `not` as `RB`. `skip` needs `token` (the core loader's `rules-pos-skip-without-token`).
+
+The tags form a closed set, the schema's [`PennTag`](../../schemas/v3/rule.schema.json#/$defs/PennTag): the 51 tags the English model gives, punctuation tags included.
+A rule file that names another tag does not load (the core loader's `rules-pos-tag-unknown`).
+
+`rules-pos-group-unknown` is a code in every loader.
+The other ids above are texts of the core loader's messages, which name the key, group or tag as written.
+A plugin pack never shows the text of its files (policies.md, section 1.7).
+So `plugins validate`, `plugins test` and `lint` report each case for a plugin rule this way, and exit as for any plugin that does not load:
+
+| Case | Code | Where | Reason |
+| --- | --- | --- | --- |
+| The pattern does not define the group exactly once | `rules-pos-group-unknown` | The line of the rule's `id` | a `pos` entry names a group that the pattern does not define exactly once |
+| Both or neither of `tags` and `not_tags` | `plugin-invalid` | The line and column of the rule's `pos` key | a `pos` entry names both or neither of `tags` and `not_tags`; name exactly one |
+| `skip` without `token` | `plugin-invalid` | The line and column of the rule's `pos` key | a `pos` entry sets `skip` without `token` |
+| A tag outside the set | `plugin-invalid` | The line and column of the rule's `pos` key | a `pos` entry names a tag that the English tagger never gives; use a Penn Treebank tag such as `NN`, `VBZ` or `JJ` |
+| `pos` on another kind | `plugin-invalid` | The line and column of the `pos` key | a key is not one the schema defines |
+
+Extension API 2 added `pos`. A plugin whose rules set it declares `slopvac_api = 2` or later; at API 1 the plugin does not load (`plugin-api-too-low`, plugins.md, section 2).
+
+An entry reads the token whose source span equals the span of its group.
+A group that covers part of a token, or more than one token, has no token, so its entry fails and the match is not reported.
+An optional group that took no part in the match passes its entry.
+When `token` finds no token, because the block starts or ends first or every token on the way is skipped, a `tags` entry fails and a `not_tags` entry passes.
+
+The engine tags the prose of a document as the vocabulary rules read it, each prose block on its own.
+It reads inline code as a run of `*` as wide as the code, and it leaves out code blocks, front matter and URLs.
+A group in text the tagger does not read has no token.
+The tagger runs at most once for each document, and only when a `pos` rule has a match in it or a vocabulary rule runs on it.
+The tags come from the model `crates/slopvac-pos/model/en.bin`, whose SHA-256 `crates/slopvac-pos/model/LICENSE-MODEL.md` records.
+A new model changes what `pos` rules report.
+
+The loader checks that each `bad` example of a `pos` rule matches its pattern.
+It cannot tag a `good` example, so the case runner checks those, as it does for a metric.
+
 A `metric` fires when the measured value stands in the stated `comparison` to `threshold`.
 The comparison defaults to `gt`.
 The 2.x engine measures these names: `sentence_words`, `clause_boundaries`, `paragraph_words`,
@@ -359,7 +421,7 @@ A match that starts in the sentence before, for example at its closing period, i
 
   The tagger reads the sentence text of the projection, which masks inline code. In Markdown only the flag and path forms of a negated literal therefore match.
 - `enforced-invariant` tags a sentence that says how a guarantee is enforced. It has an enforcement verb that neither of the two words before it negates: a form of `reject`, `refuse`, `deny`, `block`, `validate`, `enforce`, `prevent`, `require`, `drop`, `ignore`, `fail` or `error`, or `returns an error`. The negating words are `never`, `not`, `no`, `without`, `cannot`, `neither`, `nor` and any word that ends in `n't`. `error`, `errors`, `deny`, `block`, `blocks` and `drop` count only right after `will`, `would`, `can`, `could`, `may`, `might`, `must`, `shall`, `should`, `do`, `does`, `did`, `also`, `always` or `still`, so `will block path traversal` counts, and `the error message`, `a deny`, `error-prone` and `the firewall blocks the port` do not. Or it has a mechanism clause: `because`, `since`, `so that`, or `so` after a comma or a semicolon.
-  A sentence also counts when the next sentence of the same paragraph has one of these and is about the same guarantee. A heading counts only when a sentence of the first paragraph of its section has one and is about the heading. A sentence is about the guarantee when it shares a content word with it (four letters or more, ignoring plural and tense endings, so `edits` and `edit` match) or refers back to it with a pronoun: `It` or `They` at its start, or `it` or `them` anywhere. A leading `This`, `That`, `These` or `Those` refers back only when it stands alone. The word after it is then an enforcement verb (not one of the noun forms above) or one of `is`, `are`, `was`, `were`, `will`, `can`, `also` and `always`. `This is rejected by a hook.` and `That fails the build.` point to an earlier noun. Before a new noun it is a determiner, so `This validator rejects malformed themes.` is about the validator. Enforcement of something else does not count: the second sentence of `The agent never edits the lockfile. The UI validates theme names.` does not cover the first.
+  A sentence also counts when the next sentence of the same paragraph has one of these and is about the same guarantee. A heading counts only when a sentence of the first paragraph of its section has one and is about the heading. A sentence is about the guarantee when it shares a content word with it (four letters or more, with plural and tense endings ignored, so `edits` and `edit` match) or refers back to it with a pronoun: `It` or `They` at its start, or `it` or `them` anywhere. A leading `This`, `That`, `These` or `Those` refers back only when it stands alone. The word after it is then an enforcement verb (not one of the noun forms above) or one of `is`, `are`, `was`, `were`, `will`, `can`, `also` and `always`. `This is rejected by a hook.` and `That fails the build.` point to an earlier noun. Before a new noun it is a determiner, so `This validator rejects malformed themes.` is about the validator. Enforcement of something else does not count: the second sentence of `The agent never edits the lockfile. The UI validates theme names.` does not cover the first.
 - `expectation` is the second tag of the `requirement` tagger. It tags every sentence of a block under an `Expect` label, `**Expect:**` or `**Expect (negative):**`, because a negative claim is the point of that line. It is a separate tag so that a rule names it on purpose: `negative-guarantee-core` skips it, and a rule that skips only `requirement` still reports there.
 
 The core also registers one structural tagger for this use, `table-pointer`, which emits a tag of the same name.
@@ -456,8 +518,8 @@ The mapping:
 - A null `good` in an example is dropped.
 - A judgement rule gets severity `suggestion`, as the 2.x loader forced.
 - A missing `severity` becomes `warning`, and a missing `scope` becomes `prose`.
-- The converter fails, naming the rule id, on a `\u` or `\U` escape and on an unbounded
-  lookbehind. It does not rewrite either. The shipped 2.x data has neither.
+- The converter fails on a `\u` or `\U` escape and on an unbounded lookbehind, and names
+  the rule id. It does not rewrite either. The shipped 2.x data has neither.
 - The `title-case-heading` pattern gets `match.placeholders` for `ALLOWED_WORDS`. No other rule is checked, because 2.x substitutes the placeholder for that rule alone.
 - A null member of `provenance` is dropped from `citation`.
 - A category id outside `[a-z][a-z0-9-]*` is rejected before any output path is built.

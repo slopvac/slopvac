@@ -745,6 +745,39 @@ def test_a_fields_override_sets_whole_rule_keys_and_keeps_the_rest(
     assert out["match"] == rule["match"]
 
 
+def test_a_severity_override_sets_the_3x_level_of_a_2x_rule(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source, rule = _synthetic_override(
+        monkeypatch,
+        fields={
+            "severity": {
+                "source_sha256": convert._value_sha256("warning"),
+                "value": "error",
+            }
+        },
+    )
+    # The synthetic 2.x rule names no severity, so it converts at the default, warning.
+    assert rule["severity"] == "warning"
+    assert convert.apply_rule_override("cat", source, rule)["severity"] == "error"
+
+
+def test_a_severity_override_of_a_drifted_level_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source, rule = _synthetic_override(
+        monkeypatch,
+        fields={
+            "severity": {
+                "source_sha256": convert._value_sha256("error"),
+                "value": "warning",
+            }
+        },
+    )
+    with pytest.raises(convert.ConversionError, match="no longer matches"):
+        convert.apply_rule_override("cat", source, rule)
+
+
 def test_a_match_fields_override_replaces_the_substitutions(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -951,9 +984,9 @@ def test_a_field_override_cannot_set_an_undeclared_key(
     source, rule = _synthetic_override(
         monkeypatch,
         fields={
-            "severity": {
-                "source_sha256": convert._value_sha256("warning"),
-                "value": "error",
+            "scope": {
+                "source_sha256": convert._value_sha256("prose"),
+                "value": "document",
             }
         },
     )

@@ -30,7 +30,7 @@ use pcre2_sys::{
     pcre2_match_context_free_8, pcre2_match_data_8, pcre2_match_data_create_from_pattern_8,
     pcre2_match_data_free_8, pcre2_pattern_info_8, pcre2_set_depth_limit_8, pcre2_set_heap_limit_8,
     pcre2_set_match_limit_8, pcre2_set_max_pattern_length_8, pcre2_set_max_varlookbehind_8,
-    pcre2_set_parens_nest_limit_8,
+    pcre2_set_parens_nest_limit_8, pcre2_substring_number_from_name_8,
 };
 
 use crate::{CallMeter, Limits};
@@ -285,6 +285,18 @@ impl Code {
             )
         };
         rc != 0 || flag != 0
+    }
+
+    /// The number of the capture group that `name` names, or `None` when no group has that
+    /// name, several groups share it, or `name` holds a NUL.
+    pub(crate) fn group_number(&self, name: &str) -> Option<u32> {
+        let name = std::ffi::CString::new(name).ok()?;
+        // SAFETY: `self.ptr` is a live compiled pattern, and `name` is a NUL-terminated string
+        // that outlives the call. PCRE2 only reads both.
+        let rc = unsafe {
+            pcre2_substring_number_from_name_8(self.ptr.as_ptr(), name.as_ptr().cast::<u8>())
+        };
+        u32::try_from(rc).ok().filter(|n| *n > 0)
     }
 
     /// The number of capture groups of the pattern, group 0 not counted, or zero if PCRE2 does

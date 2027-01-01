@@ -6344,15 +6344,124 @@
     }
   },
   "ai-tells-content-shape.superficial-ing-analysis": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 149) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 149) sets the rule text, which the frozen 2.x YAML does not carry. The owner approved the tag condition (slopvac-2jwf.2): a finite or base verb before the comma in the same sentence, optional adverbs, then a token the tagger reads as VBG, in place of the 2.x list of -ing verbs. The owner set the 3.x severity to warning, where 2.x had error (slopvac-2jwf.2). The legacy styles keep the 2.x levels.",
+    "pattern": "(?<!example)(?<!instance)(?<!e\\.g\\.)(?<!i\\.e\\.)(?<comma>,)\\s+(?:(?:[a-z]{1,30}ly|thus|thereby)\\s+){0,3}(?!(?:including|regarding|according|depending|assuming|excluding|trailing|leading(?!\\s{1,8}to(?![\\w'-]))|string|thing|nothing|something|anything|everything|during|morning|evening|ceiling|spring|ring|king|wing)s?(?![\\w'-]))(?<ing>(?-i:[a-z])[a-z]{0,39}ing)(?![\\w'-])(?!\\s{0,8},|\\s{1,8}(?:or|and|nor)(?![\\w'-]))(?=(?:(?:\\s{1,8}[\\w'`./\\x00-]{1,40}){0,5}?(?:\\s{0,8},\\s{1,8}(?:(?:or|and)\\s{1,8})?|\\s{1,8}(?:or|and)\\s{1,8})(?<list>[a-z]{1,40}ing)(?![\\w'-]))?)",
+    "source_pattern_sha256": "74c7ef951dbfd4be5b45db870424d5474f3ccc550835a28db0f1d62c6f561386",
+    "match_fields": {
+      "pos": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": [
+          {
+            "group": "comma",
+            "token": "previous",
+            "skip": [
+              "$",
+              "''",
+              ",",
+              "-",
+              "-LRB-",
+              "-NONE-",
+              "-RRB-",
+              "ADD",
+              "AFX",
+              "CC",
+              "CD",
+              "DT",
+              "EX",
+              "FW",
+              "GW",
+              "HYPH",
+              "IN",
+              "JJ",
+              "JJR",
+              "JJS",
+              "LS",
+              "NFP",
+              "NN",
+              "NNP",
+              "NNPS",
+              "NNS",
+              "PDT",
+              "POS",
+              "PRP",
+              "PRP$",
+              "RB",
+              "RBR",
+              "RBS",
+              "RP",
+              "SYM",
+              "TO",
+              "UH",
+              "VBG",
+              "VBN",
+              "WDT",
+              "WP",
+              "WP$",
+              "WRB",
+              "``"
+            ],
+            "tags": [
+              "MD",
+              "VB",
+              "VBD",
+              "VBP",
+              "VBZ"
+            ]
+          },
+          {
+            "group": "ing",
+            "tags": [
+              "VBG"
+            ]
+          },
+          {
+            "group": "ing",
+            "token": "next",
+            "skip": [
+              "RB",
+              "RBR",
+              "RBS"
+            ],
+            "not_tags": [
+              "MD",
+              "VBD",
+              "VBP",
+              "VBZ"
+            ]
+          },
+          {
+            "group": "ing",
+            "token": "previous",
+            "skip": [
+              "RB",
+              "RBR",
+              "RBS"
+            ],
+            "tags": [
+              ","
+            ]
+          },
+          {
+            "group": "list",
+            "not_tags": [
+              "VBG"
+            ]
+          }
+        ]
+      }
+    },
     "fields": {
+      "severity": {
+        "source_sha256": "4d01709fcd599118652e3b27bd0ca97c802f832183d01f76a034755f2bc62fa3",
+        "value": "warning"
+      },
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Flags a trailing clause that claims significance and states no fact."
+        "value": "Flags a trailing `-ing` clause after a comma, such as `, ensuring reliability` or `, keeping the cache warm`, when a verb comes before the comma in the same sentence."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "A trailing `-ing` clause such as `ensuring reliability` claims significance without stating a fact the reader can check."
+        "value": "A trailing `-ing` clause tacks a claim onto the sentence. Often it claims significance, as `ensuring reliability` does, and states no fact the reader can check. When the clause does hold a fact, the fact reads better as a sentence of its own."
       },
       "message": {
         "source_sha256": "7fa2af69aabaa3d44c53372573629cd399933f5c387e70376ae167846c6aec52",
@@ -6370,8 +6479,8 @@
             "good": "The release adds retries."
           },
           {
-            "bad": "The cache sits on shared storage, allowing for faster builds.",
-            "good": "The cache sits on shared storage, so a second build reuses the first build's objects."
+            "bad": "The cache is on shared storage, allowing for faster builds.",
+            "good": "The cache is on shared storage, so a second build reuses the first build's objects."
           },
           {
             "bad": "The retry limit is three, demonstrating how cautious the defaults are.",
@@ -6379,7 +6488,9 @@
           }
         ]
       }
-    }
+    },
+    "source_note_sha256": "c208c9ac5314adadc1add418ba5193326566b11238fbb4aa882a9b536ced9d0e",
+    "note": "Fully mechanizable as a tagged trailing-participle frame, so no judgement partner: the catalog's own test -- \"either the analysis is a fact (state it as one) or it is air\" -- is answered by making the writer promote the clause to a sentence. 3.x tag condition (slopvac-2jwf.2), in place of the 2.x list of -ing verbs: the nearest token before the comma that is a verb or a sentence end is a finite or base verb (MD, VB, VBD, VBP, VBZ), then optional adverbs, then a token tagged VBG; silent when the -ing word heads a list of -ing words or nouns, follows `for example`, is a preposition such as `including`, is capitalised, or is the subject of the next verb. Measured against the 2.x list on the eval corpus: human 11 to 153 findings (0.047 to 0.65 per 1,000 words), stated-LLM 9 to 77 (0.41 to 3.5 per 1,000 words); every 2.x finding is still reported. One labeller read 20 new findings per side: 18 of 20 true in each. Known false positives: a gerund subject after a fronted clause when the tagger misses the next verb (`When the path is absolute, parsing causes a loss`), and adjectival participles before a noun in a list (`rejects duplicate names, overlapping entries and ...`). Upstream ai-tells.ParticipialPadding covers this and stays enabled."
   },
   "ai-tells-content-shape.durable-vocabulary-habits": {
     "why": "3.x only: the owner's rule review (2026-12-24, rule 150) sets the rule text, which the frozen 2.x YAML does not carry. Bead slopvac-sc49.32 withholds every fix: each replacement names two choices or a placeholder, because \"offers\" to \"has\" and \"acts as\" to \"is\" change what the sentence says (crates/slopvac-engine/tests/fixtures/withheld-fixes.json).",

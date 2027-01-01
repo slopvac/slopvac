@@ -4,7 +4,7 @@
 schema_version = 3
 id = "core"
 version = "0.0.0"
-slopvac_api = 1
+slopvac_api = 2
 kind = "data"
 description = "The rules, styles, genres and taggers built into slopvac."
 license = "Apache-2.0"

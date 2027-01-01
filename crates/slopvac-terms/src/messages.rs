@@ -427,7 +427,7 @@ pub(crate) enum TermsPhrase {
     ListAbout,
     /// Command help for `terms search`.
     #[code("terms-search-about")]
-    #[text("Find terms by substring, ignoring case")]
+    #[text("Find terms by a substring, in any letter case")]
     SearchAbout,
     /// Command help for `terms add`.
     #[code("terms-add-about")]

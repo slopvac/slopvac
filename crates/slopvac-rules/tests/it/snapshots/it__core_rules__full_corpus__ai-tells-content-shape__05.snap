@@ -1,0 +1,7 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+5766	core:ai-tells-content-shape.superficial-ing-analysis	5671..5680	", writing"
+5823	core:ai-tells-content-shape.superficial-ing-analysis	5734..5743	", writing"
+5903	core:ai-tells-content-shape.superficial-ing-analysis	3063..3074	", following"

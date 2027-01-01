@@ -15,7 +15,7 @@ python3 scripts/generated.py --write --only compat-matrix
 `uv run python scripts/contract/compat_matrix.py --check` exits 1 when the committed files are stale. `tests/contract/test_compat_matrix.py` makes the same comparison. It also fails on rows without a disposition or owner, and on keys with no matching source row.
 
 Dispositions are `preserve`, `migrate`, and `remove`. `migrate` means `slopvac migrate` rewrites
-the item (config keys, directive IDs, steering blocks). 3.0 has no compatibility mode: removed
+the item (steering blocks, config keys, directive IDs). 3.0 has no compatibility mode: removed
 options error, and 2.x configs are rejected with a pointer to `slopvac migrate`.
 
 The `test` column of a preserve row lists the tests that prove it, or reads `pending` when none

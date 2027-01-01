@@ -12,8 +12,8 @@ expression: document
     },
     "weak": {
       "errors": 0,
-      "findings": 0,
-      "per_100_words": 0.0,
+      "findings": 1,
+      "per_100_words": 0.943,
       "warnings": 0
     }
   },
@@ -46,12 +46,12 @@ expression: document
       "budget": 1.0,
       "category": "ai-tells-content-shape",
       "errors": 0,
-      "findings": 0,
+      "findings": 1,
       "gating_per_100_words": -0.0,
       "over_budget": false,
-      "per_100_words": 0.0,
-      "score": 100.0,
-      "suggestions": 0,
+      "per_100_words": 0.943,
+      "score": 97.6,
+      "suggestions": 1,
       "warnings": 0
     },
     {
@@ -356,14 +356,31 @@ expression: document
     }
   ],
   "errors": 0,
-  "findings": [],
+  "findings": [
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-content-shape",
+      "column": 49,
+      "end_column": 57,
+      "end_line": 5,
+      "line": 5,
+      "matched_text": ", taking",
+      "message": "superficial -ing analysis: , taking -- it claims significance with no fact. State the fact, or delete the clause.",
+      "rule_id": "core:ai-tells-content-shape.superficial-ing-analysis",
+      "severity": "suggestion",
+      "span": {
+        "end": 167,
+        "start": 159
+      }
+    }
+  ],
   "gate": {
     "passed": true,
     "reasons": []
   },
   "paragraphs": 16,
   "path": "rule-examples-prose-scope.md",
-  "per_100_words": 0.0,
+  "per_100_words": 0.943,
   "profile": "relaxed",
   "prose": {
     "errors": 0,
@@ -371,10 +388,10 @@ expression: document
     "per_100_words": 0.0,
     "warnings": 0
   },
-  "score": 100.0,
+  "score": 97.6,
   "sentences": 17,
-  "suggestions": 0,
-  "total_findings": 0,
+  "suggestions": 1,
+  "total_findings": 1,
   "unchecked": [],
   "warnings": 0,
   "words": 106

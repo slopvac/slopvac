@@ -9,6 +9,7 @@ mod jit_scope;
 mod load_errors;
 mod omitted_that;
 mod pattern_cap;
+mod pos_condition;
 mod token_spans;
 mod typed_categories;
 mod unbounded_scan;

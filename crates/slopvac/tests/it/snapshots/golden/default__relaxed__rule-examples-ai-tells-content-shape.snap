@@ -11,10 +11,10 @@ expression: document
       "warnings": 0
     },
     "weak": {
-      "errors": 5,
+      "errors": 4,
       "findings": 12,
       "per_100_words": 8.333,
-      "warnings": 7
+      "warnings": 8
     }
   },
   "categories": [
@@ -45,14 +45,14 @@ expression: document
     {
       "budget": null,
       "category": "ai-tells-content-shape",
-      "errors": 5,
+      "errors": 4,
       "findings": 12,
-      "gating_per_100_words": 5.903,
+      "gating_per_100_words": 5.556,
       "over_budget": false,
       "per_100_words": 8.333,
-      "score": 41.0,
+      "score": 44.4,
       "suggestions": 0,
-      "warnings": 7
+      "warnings": 8
     },
     {
       "budget": null,
@@ -355,7 +355,7 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 5,
+  "errors": 4,
   "findings": [
     {
       "ai_signal": "weak",
@@ -431,7 +431,7 @@ expression: document
       "matched_text": ", ensuring",
       "message": "superficial -ing analysis: , ensuring -- it claims significance with no fact. State the fact, or delete the clause.",
       "rule_id": "core:ai-tells-content-shape.superficial-ing-analysis",
-      "severity": "error",
+      "severity": "warning",
       "span": {
         "end": 274,
         "start": 264
@@ -596,11 +596,11 @@ expression: document
     "per_100_words": 1.389,
     "warnings": 2
   },
-  "score": 75.3,
+  "score": 76.6,
   "sentences": 25,
   "suggestions": 0,
   "total_findings": 14,
   "unchecked": [],
-  "warnings": 9,
+  "warnings": 10,
   "words": 144
 }

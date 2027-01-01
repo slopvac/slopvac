@@ -184,6 +184,14 @@ fn rule_category(renames: &RenameTable, qid: &str, judgement: bool) -> Result<Op
     Ok(Some(category))
 }
 
+/// Rules whose legacy-style level 3.x changed on purpose, as `(2.x id, 2.x level, 3.x level)`
+/// (docs/contract/profiles.md, section 1).
+const LEVEL_CHANGED_IN_3: [(&str, &str, &str); 1] = [(
+    "ai-tells-content-shape.superficial-ing-analysis",
+    "error",
+    "warning",
+)];
+
 /// Where `resolved` differs from the measured 2.x state of one file: the rule levels and the
 /// category budgets and weights of `base` with the file's own differences in `want`. Each line
 /// starts with `label`.
@@ -205,7 +213,12 @@ fn differences(
         let got = resolved
             .level(&id, category.as_deref())
             .map(|l| l.level.as_str());
-        if got != level.as_str() {
+        let want = LEVEL_CHANGED_IN_3
+            .iter()
+            .find(|(rule, was, _)| *rule == qid && level.as_str() == Some(was))
+            .map(|(_, _, now)| *now)
+            .or_else(|| level.as_str());
+        if got != want {
             wrong.push(format!("{label} {qid}: {got:?}, 2.x {level}"));
         }
     }

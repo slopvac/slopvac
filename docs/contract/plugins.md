@@ -37,6 +37,7 @@ The `prime` snippets are not lint content. `slopvac prime` reads them through th
 ## 2. Manifest
 
 - `slopvac_api` is the extension API the plugin targets, apart from `schema_version`. It is an integer from 1 to 4294967295, as in the lockfile and the index. A host that implements an earlier API exits 2 and does not load the plugin.
+- This slopvac implements APIs 1 and 2. API 2 adds the `pos` list of a pattern rule (rules.md, "Part-of-speech conditions"). A plugin whose rules set `pos` declares `slopvac_api = 2`, so a host that implements only API 1 refuses it with `plugin-api-unsupported` instead of failing to parse the rule. A load of a plugin that declares API 1 and sets `pos` in a rule refuses the plugin with `plugin-api-too-low`, at the file and line of each such rule. `plugins new` writes the highest API this slopvac implements.
 - The reader refuses a manifest over 256 KiB. The schema cannot state that cap, because JSON Schema bounds no document size, so an otherwise schema-valid manifest over the cap still fails the reader.
 - The `provides` glob limits in policies.md, section 1.9, apply when the host loads the plugin, not when it reads the manifest. An otherwise schema-valid manifest whose globs are too complex fails the load with `plugin-glob-too-complex`.
 - `kind` is `data` or `code`. `kind = "data"` forbids the `[plugin]` table. `kind = "code"` requires it. The lockfile, `slopvac plugins status` and the doctor report use the same two values.

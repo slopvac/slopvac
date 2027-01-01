@@ -1107,6 +1107,7 @@ migrate-note-renamed-dotfile text
 migrate-note-restated-blocks text
 migrate-note-set-rule-level text
 migrate-note-set-rule-level-applied text
+migrate-note-superficial-ing-lowered text
 migrate-out-by-rule text
 migrate-out-incomplete text
 migrate-out-kept text
@@ -1285,6 +1286,7 @@ parse-mdx-syntax text
 parse-mdx-unplaced text
 parse-parser-failed text
 parse-segments-disordered text
+plugin-api-too-low error
 plugin-api-unsupported error
 plugin-artifact-schema text
 plugin-artifact-schema-at text
@@ -1341,6 +1343,10 @@ plugin-revoked error
 plugin-rule-id-collision error
 plugin-rule-key-unknown text
 plugin-rule-key-unknown-nearest text
+plugin-rule-pos-group-unknown text
+plugin-rule-pos-skip-without-token text
+plugin-rule-pos-tag-unknown text
+plugin-rule-pos-test-count text
 plugin-setting-ignored notice
 plugin-spawn-failed error
 plugin-store-unreadable error
@@ -2649,6 +2655,10 @@ rules-pattern-invalid text
 rules-pattern-too-long error
 rules-pattern-unbounded-scan error
 rules-pattern-unchecked-syntax error
+rules-pos-group-unknown error
+rules-pos-skip-without-token text
+rules-pos-tag-unknown text
+rules-pos-test-count text
 rules-prose-check-scope error
 rules-read-failed text
 rules-restatement-field error

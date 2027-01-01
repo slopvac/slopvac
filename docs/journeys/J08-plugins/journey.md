@@ -79,7 +79,7 @@ sv_run test o.txt "$SLOPVAC" plugins test plug/demo-data
 test -e .slopvac && echo "DIR CREATED" || echo "no .slopvac"
 ```
 
-- **Expect:** `new exit=0`, and the plugin holds exactly three files: `./CHANGELOG.md`, `./categories/words.json` and `./slopvac-plugin.toml`. The manifest line is `demo-data 0.1.0 data 1 ['categories/*.json']`: API 1 is the highest API of this build. `validate exit=0` and `test exit=0`. The last line is `no .slopvac`.
+- **Expect:** `new exit=0`, and the plugin holds exactly three files: `./CHANGELOG.md`, `./categories/words.json` and `./slopvac-plugin.toml`. The manifest line is `demo-data 0.1.0 data 2 ['categories/*.json']`: API 2 is the highest API of this build. `validate exit=0` and `test exit=0`. The last line is `no .slopvac`.
 - **Expect (negative):** the authoring commands create no `.slopvac` directory and read no lock, store or trust store, though the project has a `slopvac.toml`.
 - **Trace:** `docs/contract/plugins.md` section 8 (`plugins new`, `validate`, `test`: the three files; no lockfile, store or project config).
 

@@ -1,0 +1,38 @@
+{
+  "schema_version": 3,
+  "id": "only-verb",
+  "name": "State the behaviour",
+  "message": "{match}",
+  "match": {
+    "kind": "pattern",
+    "pattern": "\\b(?<only>only)\\s+(?<verb>[a-z]+s)\\b",
+    "ignore_case": false,
+    "pos": [
+      {
+        "group": "verb",
+        "tags": [
+          "VBZ"
+        ]
+      },
+      {
+        "group": "only",
+        "token": "previous",
+        "skip": [
+          "RB"
+        ],
+        "not_tags": [
+          "MD",
+          "VB",
+          "VBD",
+          "VBG",
+          "VBN",
+          "VBP",
+          "VBZ"
+        ]
+      }
+    ]
+  },
+  "citation": {
+    "source": "s"
+  }
+}

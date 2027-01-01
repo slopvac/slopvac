@@ -293,7 +293,24 @@ fn locate(
     missing: Option<Missing>,
     reason: String,
 ) -> Located {
+    // A `pos` entry that breaks its schema is reported at the rule's `pos` key, which is a
+    // member of the `match` table at the parser's position.
+    let pos_refusal = unknown
+        .is_none()
+        .then(|| crate::PosEntryRefusal::of(&reason))
+        .flatten();
     let (offset, unknown) = match (unknown, missing, anchor) {
+        (None, _, Some(at)) if pos_refusal.is_some() => {
+            // `serde_json` stops on the brace of the `match` table, or on the brace right after
+            // it when `match` is the last member of its rule.
+            let pos_key = |at: usize| {
+                find(&|name| name == "pos", at)
+                    .and_then(|tables| tables.into_iter().next()?.into_iter().next())
+                    .map(|member| member.at)
+            };
+            let found = pos_key(at).or_else(|| at.checked_sub(1).and_then(pos_key));
+            (found.or(anchor), None)
+        }
         (Some(u), _, Some(at)) => {
             let found = find(&|name| name == u.key, at)
                 .and_then(|tables| tables.into_iter().next()?.into_iter().next())
@@ -324,7 +341,11 @@ fn locate(
         }
         None => fallback.map_or((None, None), |(line, column)| (Some(line), column)),
     };
-    let kind = unknown.map_or(LoadErrorKind::Parse(reason), Unknown::into_kind);
+    let kind = match (unknown, pos_refusal) {
+        (Some(u), _) => u.into_kind(),
+        (None, Some(refusal)) => LoadErrorKind::PosEntry { refusal, reason },
+        (None, None) => LoadErrorKind::Parse(reason),
+    };
     Located { line, column, kind }
 }
 

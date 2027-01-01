@@ -21,7 +21,7 @@
         "ste-practices.latin-abbreviation": "off",
         "ste-practices.unclear-pronoun": "off"
       },
-      "rule_entries": 127,
+      "rule_entries": 128,
       "severity_shift": 0,
       "style": "core:legacy-normal",
       "thresholds": {
@@ -64,7 +64,7 @@
         "ste-practices.latin-abbreviation": "off",
         "ste-practices.unclear-pronoun": "off"
       },
-      "rule_entries": 98,
+      "rule_entries": 99,
       "severity_shift": 0,
       "style": "core:legacy-strict",
       "thresholds": {

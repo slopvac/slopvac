@@ -85,6 +85,13 @@ pub(crate) enum PackMessage {
         api: u64,
         supported: String,
     },
+    /// A plugin's rule uses a key that an extension API later than the manifest's added: the
+    /// `pos` list of a pattern rule.
+    #[code("plugin-api-too-low")]
+    #[message(
+        "the rule sets `pos`, which extension API {needed} added, but the manifest declares `slopvac_api = {declared}`; declare `slopvac_api = {needed}`"
+    )]
+    PosNeedsApi { declared: u32, needed: u32 },
     /// The installed manifest disagrees with the lock entry.
     #[code("plugin-manifest-mismatch")]
     #[message("plugin `{id}`: the installed manifest has another {field} than the lock")]
@@ -168,6 +175,26 @@ pub(crate) enum PackMessage {
     #[code("plugin-rule-key-unknown-nearest")]
     #[text("a key is not one the schema defines; the nearest valid key is `{nearest}`")]
     RuleKeyUnknownNearest { nearest: String },
+    /// A rule's `pos` entry names a group that its pattern does not define exactly once. The
+    /// group name is file text, so the sentence leaves it out.
+    #[code("plugin-rule-pos-group-unknown")]
+    #[text("a `pos` entry names a group that the pattern does not define exactly once")]
+    RulePosGroupUnknown,
+    /// A rule's `pos` entry names a tag that the English tagger never gives. The tag is file
+    /// text, so the sentence leaves it out.
+    #[code("plugin-rule-pos-tag-unknown")]
+    #[text(
+        "a `pos` entry names a tag that the English tagger never gives; use a Penn Treebank tag such as `NN`, `VBZ` or `JJ`"
+    )]
+    RulePosTagUnknown,
+    /// A rule's `pos` entry names both of `tags` and `not_tags`, or neither.
+    #[code("plugin-rule-pos-test-count")]
+    #[text("a `pos` entry names both or neither of `tags` and `not_tags`; name exactly one")]
+    RulePosTestCount,
+    /// A rule's `pos` entry sets `skip` without `token`.
+    #[code("plugin-rule-pos-skip-without-token")]
+    #[text("a `pos` entry sets `skip` without `token`")]
+    RulePosSkipWithoutToken,
     /// A plugin directory holds a link, which a plugin may not contain.
     #[code("plugin-file-link")]
     #[message("the plugin holds a link at `{path}`, which is not allowed")]
@@ -290,6 +317,18 @@ pub(crate) fn rule_key_unknown(nearest: Option<&str>) -> PackMessage {
             nearest: nearest.to_owned(),
         },
         None => PackMessage::RuleKeyUnknown,
+    }
+}
+
+/// The sentence for a `pos` entry that breaks the schema of an entry, or `None` for a refusal
+/// this loader does not know, which keeps the reason of a file that does not parse.
+pub(crate) fn rule_pos_entry(refusal: slopvac_rules::PosEntryRefusal) -> Option<PackMessage> {
+    use slopvac_rules::PosEntryRefusal as R;
+    match refusal {
+        R::TagUnknown => Some(PackMessage::RulePosTagUnknown),
+        R::TestCount => Some(PackMessage::RulePosTestCount),
+        R::SkipWithoutToken => Some(PackMessage::RulePosSkipWithoutToken),
+        _ => None,
     }
 }
 

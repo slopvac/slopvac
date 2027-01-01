@@ -179,12 +179,31 @@ pub enum LoadErrorKind {
     /// stable code ([`crate::ScopeRefusal::code`]). Its line is the line where the rule starts.
     #[error("{}", messages::scope_refusal(*.0))]
     Scope(crate::ScopeRefusal),
+    /// A `pos` entry of a pattern rule names a capture group that the compiled pattern does
+    /// not define, or defines more than once. The loader refuses the rule. Its stable code is
+    /// `rules-pos-group-unknown`. Its line is the line where the rule starts.
+    #[error("{}", messages::pos_group_unknown(.group))]
+    PosGroupUnknown {
+        /// The group name as the entry writes it.
+        group: String,
+    },
+    /// A `pos` entry breaks the schema of an entry, so the file does not parse. The message is
+    /// the parser's, as for [`LoadErrorKind::Parse`], and has no code of its own. The error's
+    /// line and column are those of the rule's `pos` key when the loader finds it in the text,
+    /// and otherwise the parser's.
+    #[error("{}", messages::parse_failed(.reason))]
+    PosEntry {
+        /// What is wrong with the entry.
+        refusal: crate::PosEntryRefusal,
+        /// The parser's message, which can quote the entry.
+        reason: String,
+    },
 }
 
 impl LoadErrorKind {
     /// The stable code of a refusal that has one of its own: a file over the size cap, a
-    /// pattern that scans without a bound or uses syntax the scan check does not read, or a
-    /// rule whose scope does not fit its check.
+    /// pattern that scans without a bound or uses syntax the scan check does not read, a rule
+    /// whose scope does not fit its check, or a `pos` entry whose group the pattern lacks.
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
         use slopvac_messages::Catalog as _;
@@ -200,6 +219,7 @@ impl LoadErrorKind {
                 Some(messages::unchecked_syntax(*syntax, *offset).code())
             }
             Self::Scope(refusal) => Some(refusal.code()),
+            Self::PosGroupUnknown { group } => Some(messages::pos_group_unknown(group).code()),
             _ => None,
         }
     }

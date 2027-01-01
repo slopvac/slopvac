@@ -12,9 +12,9 @@ expression: document
     },
     "weak": {
       "errors": 0,
-      "findings": 3,
-      "per_100_words": 2.83,
-      "warnings": 3
+      "findings": 4,
+      "per_100_words": 3.774,
+      "warnings": 4
     }
   },
   "categories": [
@@ -46,13 +46,13 @@ expression: document
       "budget": null,
       "category": "ai-tells-content-shape",
       "errors": 0,
-      "findings": 0,
-      "gating_per_100_words": -0.0,
+      "findings": 1,
+      "gating_per_100_words": 0.472,
       "over_budget": false,
-      "per_100_words": 0.0,
-      "score": 100.0,
+      "per_100_words": 0.943,
+      "score": 95.3,
       "suggestions": 0,
-      "warnings": 0
+      "warnings": 1
     },
     {
       "budget": null,
@@ -384,6 +384,22 @@ expression: document
       }
     },
     {
+      "ai_signal": "weak",
+      "category": "ai-tells-content-shape",
+      "column": 49,
+      "end_column": 57,
+      "end_line": 5,
+      "line": 5,
+      "matched_text": ", taking",
+      "message": "superficial -ing analysis: , taking -- it claims significance with no fact. State the fact, or delete the clause.",
+      "rule_id": "core:ai-tells-content-shape.superficial-ing-analysis",
+      "severity": "warning",
+      "span": {
+        "end": 167,
+        "start": 159
+      }
+    },
+    {
       "ai_signal": "none",
       "category": "prose-scope",
       "column": 58,
@@ -563,12 +579,12 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "8.02 severity-weighted findings per 100 words, budget 8.0"
+      "8.49 severity-weighted findings per 100 words, budget 8.0"
     ]
   },
   "paragraphs": 16,
   "path": "rule-examples-prose-scope.md",
-  "per_100_words": 12.264,
+  "per_100_words": 13.208,
   "profile": "relaxed",
   "prose": {
     "errors": 4,
@@ -576,11 +592,11 @@ expression: document
     "per_100_words": 9.434,
     "warnings": 6
   },
-  "score": 69.9,
+  "score": 68.6,
   "sentences": 17,
   "suggestions": 0,
-  "total_findings": 13,
+  "total_findings": 14,
   "unchecked": [],
-  "warnings": 9,
+  "warnings": 10,
   "words": 106
 }

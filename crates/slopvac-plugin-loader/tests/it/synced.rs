@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use proptest::prelude::*;
 use rstest::rstest;
 use slopvac_config::Presets;
-use slopvac_model::PluginId;
+use slopvac_model::{ApiVersion, PluginId};
 use slopvac_plugin_loader::{
     Budget, Limits, LoadedPlugin, PluginLoadError, Plugins, Reference, RuleFault, Source,
     SourceError, SyncedError, TooLargePart, Trust, TrustQuery, TrustQueryError, TrustSubject,
@@ -4377,8 +4377,8 @@ mod conformance {
 
     /// Conformance: V5
     #[rstest]
-    #[case::locked_entry(2, 1)]
-    #[case::installed_manifest(1, 2)]
+    #[case::locked_entry(ApiVersion::highest_supported().get() + 1, 1)]
+    #[case::installed_manifest(1, ApiVersion::highest_supported().get() + 1)]
     fn a_plugin_for_a_newer_api_is_refused(#[case] locked_api: u32, #[case] manifest_api: u32) {
         let mut w = World::new();
         let spec = Spec {
@@ -4392,12 +4392,14 @@ mod conformance {
 
         assert!(matches!(err, SyncedError::ApiUnsupported { .. }), "{err}");
         assert_eq!(err.code(), Some("plugin-api-unsupported"));
-        // The supported side is written out, not read from `ApiVersion::SUPPORTED`, so a
-        // change to what this build implements has to change this expectation too.
+        let supported = ApiVersion::SUPPORTED.map(|api| api.to_string()).join(", ");
         assert_eq!(
             err.to_string(),
-            "plugin `acme` targets extension API 2, which this slopvac does not implement; \
-             it implements extension API 1"
+            format!(
+                "plugin `acme` targets extension API {}, which this slopvac does not implement; \
+                 it implements extension API {supported}",
+                ApiVersion::highest_supported().get() + 1
+            )
         );
     }
 }

@@ -95,6 +95,14 @@ impl Tagger {
         })
     }
 
+    /// Every Penn Treebank tag this tagger can give a token, sorted, each once: the classes
+    /// of its model and the tags it gives without the model (`-`, `-NONE-`, `-LRB-`, `-RRB-`
+    /// and `NN` for a mention).
+    #[must_use]
+    pub fn tagset(&self) -> Vec<&str> {
+        self.model.tagset()
+    }
+
     /// Builds a tagger from a model in prose's flat format (`PROSETAG`).
     pub fn from_model_bytes(data: &[u8]) -> Result<Self, ModelError> {
         Ok(Self {

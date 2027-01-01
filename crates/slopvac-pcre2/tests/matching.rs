@@ -62,6 +62,41 @@ fn captures_of_a_missing_match_is_none() {
     assert_eq!(regex("(a)").captures("xyz").unwrap(), None);
 }
 
+#[rstest]
+fn find_all_with_groups_reads_the_asked_groups_of_each_match_find_all_finds(
+    #[values(false, true)] jit: bool,
+) {
+    // `é` is two bytes, so every offset after it is past a multibyte character.
+    let re = Regex::new(r"(?<w>[^\s\d])(?<d>\d)?", Options::new().jit(jit)).unwrap();
+    // `d` first, then `w`, then an index past the pattern's groups.
+    let all = re.find_all_with_groups("é1 b", &[2, 1, 9]).unwrap();
+    assert_eq!(
+        all,
+        [
+            (0..3, vec![Some(2..3), Some(0..2), None]),
+            (4..5, vec![None, Some(4..5), None]),
+        ]
+    );
+    assert_eq!(
+        all.into_iter().map(|(range, _)| range).collect::<Vec<_>>(),
+        re.find_all("é1 b").unwrap()
+    );
+}
+
+#[rstest]
+#[case(r"(?<w>a)(?<d>b)", "d", Some(2))]
+#[case(r"(?<w>a)", "missing", None)]
+// Two groups share the name, so it names no single group.
+#[case(r"(?J)(?<w>a)|(?<w>b)", "w", None)]
+#[case(r"(?<w>a)", "w\0", None)]
+fn group_index_names_one_group(
+    #[case] pattern: &str,
+    #[case] name: &str,
+    #[case] want: Option<usize>,
+) {
+    assert_eq!(regex(pattern).group_index(name), want);
+}
+
 #[test]
 fn ucp_changes_what_a_word_character_is() {
     let plain = Regex::new(r"\w+", Options::new()).unwrap();

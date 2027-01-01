@@ -1,0 +1,9 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+6216	core:ai-tells-content-shape.superficial-ing-analysis	6583..6593	", changing"
+6216	core:ai-tells-content-shape.superficial-ing-analysis	6600..6612	", tightening"
+6221	core:ai-tells-content-shape.superficial-ing-analysis	30..40	", allowing"
+6223	core:ai-tells-content-shape.superficial-ing-analysis	6583..6593	", changing"
+6223	core:ai-tells-content-shape.superficial-ing-analysis	6600..6612	", tightening"

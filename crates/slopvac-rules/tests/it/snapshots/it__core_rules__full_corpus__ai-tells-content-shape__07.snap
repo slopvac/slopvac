@@ -1,0 +1,9 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+6133	core:ai-tells-content-shape.superficial-ing-analysis	5430..5439	", writing"
+6138	core:ai-tells-content-shape.superficial-ing-analysis	1479..1488	", keeping"
+6167	core:ai-tells-content-shape.superficial-ing-analysis	996..1005	", signing"
+6169	core:ai-tells-content-shape.superficial-ing-analysis	5690..5700	", ignoring"
+6169	core:ai-tells-content-shape.superficial-ing-analysis	8724..8733	", keeping"

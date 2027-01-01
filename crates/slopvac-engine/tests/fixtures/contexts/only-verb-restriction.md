@@ -30,7 +30,8 @@ A table only sets `options`: the hook runs only when `reporters` or `recipes` li
 <!-- matches: only prints -->
 With no other flag it only prints the plan, so you can read it before step 3 applies it with `--apply`.
 
-<!-- silent: a verb after a comma, left to review (docs/journeys/J10-agent-flows/journey.md) -->
+<!-- fires: a verb after a comma, which the tags read as a verb (docs/journeys/J10-agent-flows/journey.md) -->
+<!-- matches: only prints -->
 The command then plans through the recipe and, by default, only prints the plan.
 
 <!-- fires: only means merely (docs/contract/rules.md) -->

@@ -160,10 +160,11 @@ Give the number or drop the quantifier
 State the analysis as a fact or delete it
 
 - **Kind.** pattern (a regular expression)
-- **Ships as.** error
+- **Part of speech.** The token before the `comma` group, past tokens tagged `$`, `''`, `,`, `-`, `-LRB-`, `-NONE-`, `-RRB-`, `ADD`, `AFX`, `CC`, `CD`, `DT`, `EX`, `FW`, `GW`, `HYPH`, `IN`, `JJ`, `JJR`, `JJS`, `LS`, `NFP`, `NN`, `NNP`, `NNPS`, `NNS`, `PDT`, `POS`, `PRP`, `PRP$`, `RB`, `RBR`, `RBS`, `RP`, `SYM`, `TO`, `UH`, `VBG`, `VBN`, `WDT`, `WP`, `WP$`, `WRB` or ``` `` ```, is tagged `MD`, `VB`, `VBD`, `VBP` or `VBZ`; the `ing` group is tagged `VBG`; the token after the `ing` group, past tokens tagged `RB`, `RBR` or `RBS`, is not tagged `MD`, `VBD`, `VBP` or `VBZ`; the token before the `ing` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `,`; the `list` group is not tagged `VBG`. An entry whose group takes no part in the match passes.
+- **Ships as.** warning
 - **Scope.** prose
-- **What.** Flags a trailing clause that claims significance and states no fact.
-- **Why.** A trailing `-ing` clause such as `ensuring reliability` claims significance without stating a fact the reader can check.
+- **What.** Flags a trailing `-ing` clause after a comma, such as `, ensuring reliability` or `, keeping the cache warm`, when a verb comes before the comma in the same sentence.
+- **Why.** A trailing `-ing` clause tacks a claim onto the sentence. Often it claims significance, as `ensuring reliability` does, and states no fact the reader can check. When the clause does hold a fact, the fact reads better as a sentence of its own.
 - **Fix.** If the clause hides a fact, state the fact. If it does not, delete the clause.
 - **Examples.** <https://slopvac.dev/v3/rules/ai-tells-content-shape/superficial-ing-analysis/>
 - **AI register signal.** `weak` (catalog)
@@ -781,6 +782,7 @@ Cut low-value negative inventory
 State the full behaviour, not a restriction
 
 - **Kind.** pattern (a regular expression)
+- **Part of speech.** The `verb` group is tagged `VBZ`; the token before the `only` group is not tagged `MD`, `VB`, `VBD`, `VBG`, `VBN`, `VBP` or `VBZ`; the token after the `verb` group is not tagged `MD`, `VB`, `VBD` or `VBP`. An entry whose group takes no part in the match passes.
 - **Ships as.** warning
 - **Genre levels.** suggestion in `informal`.
 - **Scope.** prose

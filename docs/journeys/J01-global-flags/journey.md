@@ -85,7 +85,7 @@ sv_run "online" rc.out "$SLOPVAC" --online doctor; "$VENV/bin/python" "$JREP" co
 
 ### S5 -- Choose color with --color on a pipe {#S5}
 
-- **Do:** run a failing lint with `--format pretty` and each `--color` value, counting the output lines that hold an escape byte. Then run it with `--color always` and no format, and compare it with `--format text`. Then give an unknown value.
+- **Do:** run a failing lint with `--format pretty` and each `--color` value, and count the output lines that hold an escape byte. Then run it with `--color always` and no format, and compare it with `--format text`. Then give an unknown value.
 
 ```sh
 . "$JLIB"

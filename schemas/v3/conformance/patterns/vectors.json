@@ -1874,6 +1874,24 @@
       "input": "https://example.org./",
       "python": false,
       "rust": false
+    },
+    {
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}(?![\\s\\S])",
+      "input": "verb",
+      "python": true,
+      "rust": true
+    },
+    {
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}(?![\\s\\S])",
+      "input": "verb\n",
+      "python": false,
+      "rust": false
+    },
+    {
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}(?![\\s\\S])",
+      "input": "1verb",
+      "python": false,
+      "rust": false
     }
   ]
 }

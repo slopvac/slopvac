@@ -200,7 +200,13 @@ def _convert_match_unchecked(rule: dict) -> dict:
         for key in ("ignore_case", "match_all_caps"):
             if key in rule:
                 match[key] = rule[key]
+    match.update(_pos_fields(kind, rule))
     return match
+
+
+def _pos_fields(kind: str, rule: dict) -> dict:
+    """3.x only: the part-of-speech entries of a pattern rule."""
+    return {"pos": rule["pos"]} if kind == "pattern" and "pos" in rule else {}
 
 
 def _convert_exception(name: str) -> dict:
@@ -1123,6 +1129,7 @@ OVERRIDE_RULE_FIELDS = frozenset(
         "what",
         "why",
         "exclude_blocks",
+        "severity",
     }
 )
 # The 3.x-only rule keys that the 2.x YAML never has: an override adds them, guarded by the
@@ -1135,6 +1142,8 @@ OVERRIDE_MATCH_FIELDS = {
     "tokens": "tokens",
     "metric": "metric",
     "pattern": "metric",
+    # 3.x only: the part-of-speech entries of a pattern rule, added under an absent value.
+    "pos": "pattern",
 }
 
 
@@ -1142,6 +1151,12 @@ def _match_value_is_wellformed(name: str, value: object) -> bool:
     """Whether ``value`` has the shape the schema gives the match field ``name``."""
     if name in ("metric", "pattern"):
         return isinstance(value, str) and bool(value)
+    if name == "pos":
+        return (
+            isinstance(value, list)
+            and bool(value)
+            and all(isinstance(entry, dict) and isinstance(entry.get("group"), str) for entry in value)
+        )
     if name == "tokens":
         return (
             isinstance(value, list)
