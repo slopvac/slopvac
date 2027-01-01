@@ -30,6 +30,7 @@ To compare two versions, give both `record` runs the same checkout and the same 
 from __future__ import annotations
 
 import argparse
+import datetime
 import hashlib
 import json
 import os
@@ -42,11 +43,10 @@ import tomllib
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
-from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, validators
 from referencing import Registry, Resource
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -65,7 +65,7 @@ TEXT_LIMIT = 300
 CODE_COMMENT_GAPS = frozenset({"comment-rules-not-run", "comment-rule-named-not-run"})
 MAX_SAMPLE = 1000
 MAX_RECORD_BYTES = 128 * 1024 * 1024
-# The rules that rc.19's part-of-speech work changes and that are off by default. Both
+# The rules that the part-of-speech work changes and that are off by default. Both
 # configs turn them on, so each has a hit rate and a sample; no other rule's findings change.
 OPT_IN_RULES = (
     "core:ste-nouns.multiword-noun-too-long",
@@ -382,31 +382,34 @@ def compare_markdown(result: Mapping[str, Any]) -> str:
 # --- collect -----------------------------------------------------------------------------
 
 
+def _toml(value: Any) -> str:
+    """A `tomllib` value as one inline TOML value; no TOML writer is locked in uv.lock."""
+    if isinstance(value, dict):
+        pairs = (f"{_toml(key)} = {_toml(item)}" for key, item in value.items())
+        return "{" + ", ".join(pairs) + "}"
+    if isinstance(value, list):
+        return "[" + ", ".join(map(_toml, value)) + "]"
+    if isinstance(value, str):
+        # A JSON string is a TOML basic string, except that TOML also escapes DEL.
+        return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (datetime.date, datetime.time)):
+        return value.isoformat()
+    return repr(value)
+
+
 def _opt_in_config(base: str) -> str:
-    """`base` with the opt-in rules at `warning`, merged into its own [rules] table."""
-    levels = "".join(f'"{rule}" = "warning"\n' for rule in OPT_IN_RULES)
-    header = re.search(r"^\[rules\][ \t]*(#.*)?\n", base, re.MULTILINE)
-    if header is None:
-        merged = f"{base}\n[rules]\n{levels}"
-    else:
-        rest = base[header.end() :]
-        next_table = re.search(r"^\[", rest, re.MULTILINE)
-        end = next_table.start() if next_table else len(rest)
-        keys = "|".join(map(re.escape, OPT_IN_RULES))
-        own = re.sub(
-            rf"^[ \t]*[\"']({keys})[\"'][ \t]*=.*\n?",
-            "",
-            rest[:end],
-            flags=re.MULTILINE,
-        )
-        merged = base[: header.end()] + levels + own + rest[end:]
+    """The settings of `base` with the opt-in rules at `warning`."""
     try:
-        rules = tomllib.loads(merged)["rules"]
-    except (tomllib.TOMLDecodeError, KeyError) as exc:
+        config = tomllib.loads(base)
+    except tomllib.TOMLDecodeError as exc:
         raise BaselineError(f"cannot turn the opt-in rules on: {exc}") from exc
-    if any(rules.get(rule) != "warning" for rule in OPT_IN_RULES):
-        raise BaselineError("cannot turn the opt-in rules on in this [rules] table")
-    return merged
+    rules = config.get("rules", {})
+    if not isinstance(rules, dict):
+        raise BaselineError("cannot turn the opt-in rules on: `rules` is not a table")
+    config["rules"] = rules | dict.fromkeys(OPT_IN_RULES, "warning")
+    return "".join(f"{_toml(key)} = {_toml(item)}\n" for key, item in config.items())
 
 
 def _isolate(scratch: Path) -> None:
@@ -438,6 +441,15 @@ def _is_corpus(doc: Mapping[str, Any]) -> bool:
     return bool(doc.get("committed")) and doc["origin"] in CORPUS_ORIGINS
 
 
+# JSON Schema reads 1.0 as an integer, but a count or a slice bound here must be an int.
+_Validator = validators.extend(
+    Draft202012Validator,
+    type_checker=Draft202012Validator.TYPE_CHECKER.redefine(
+        "integer", lambda _, value: type(value) is int
+    ),
+)
+
+
 def _validator(schema: Mapping[str, Any]) -> Draft202012Validator:
     published = [
         json.loads(path.read_text(encoding="utf-8"))
@@ -446,7 +458,7 @@ def _validator(schema: Mapping[str, Any]) -> Draft202012Validator:
     registry = Registry().with_resources(
         (s["$id"], Resource.from_contents(s)) for s in published
     )
-    return Draft202012Validator(schema, registry=registry)
+    return _Validator(schema, registry=registry)
 
 
 def _validate(data: Any, schema: Mapping[str, Any], what: str) -> None:
@@ -600,16 +612,29 @@ def prose_targets() -> list[str]:
     return found[0].split()
 
 
-def _lintable(tree: Path, targets: list[str]) -> set[str]:
-    """The Markdown files that lint of `targets` must report: all but the excluded ones."""
-    config = tomllib.loads(_read(tree / "slopvac.toml"))
+def _markdown(tree: Path, targets: list[str]) -> list[str]:
+    """Every Markdown file of `targets`, excluded or not."""
     files: set[str] = set()
     for target in targets:
         path = tree / target
         found = [path] if path.is_file() else path.rglob("*.md")
         files.update(p.relative_to(tree).as_posix() for p in found)
-    excluded = config.get("exclude", [])
-    return {f for f in files if not any(fnmatchcase(f, glob) for glob in excluded)}
+    return sorted(files)
+
+
+def _lint_docs(
+    engine: runner.Engine, tree: Path, paths: list[str]
+) -> list[dict[str, Any]]:
+    """The documents of one complete lint of `paths` in `tree`."""
+    report, status = replace(engine, cwd=tree).lint_run([Path(p) for p in paths])
+    # 1 is a failed gate, which still reports every finding; 2 is an incomplete run.
+    unchecked = [d["path"] for d in report["documents"] if d["unchecked"]]
+    if status not in (0, 1) or unchecked:
+        raise BaselineError(
+            f"lint of the repo docs was incomplete: exit {status}, "
+            f"{len(unchecked)} documents with unchecked entries"
+        )
+    return report["documents"]
 
 
 def repo_side(engine: runner.Engine, tree: Path) -> list[dict[str, Any]]:
@@ -618,16 +643,12 @@ def repo_side(engine: runner.Engine, tree: Path) -> list[dict[str, Any]]:
     targets = [t for t in prose_targets() if (tree / t).exists()]
     if not targets:
         raise BaselineError("the docs revision holds none of the prose targets")
-    report, status = replace(engine, cwd=tree).lint_run([Path(t) for t in targets])
-    # 1 is a failed gate, which still reports every finding; 2 is an incomplete run.
-    unchecked = [d["path"] for d in report["documents"] if d["unchecked"]]
-    if status not in (0, 1) or unchecked:
-        raise BaselineError(
-            f"lint of the repo docs was incomplete: exit {status}, "
-            f"{len(unchecked)} documents with unchecked entries"
-        )
-    reported = [entry["path"] for entry in report["documents"]]
-    missing = sorted(_lintable(tree, targets) - set(reported))
+    documents = _lint_docs(engine, tree, targets)
+    reported = [entry["path"] for entry in documents]
+    # slopvac applies `exclude` to a named file too, so naming every file gives the set
+    # that the lint of the targets must report, by slopvac's own rules.
+    named = _lint_docs(engine, tree, _markdown(tree, targets))
+    missing = sorted({entry["path"] for entry in named} - set(reported))
     if missing or len(reported) != len(set(reported)):
         raise BaselineError(
             f"lint of the repo docs reported {len(reported)} documents and left out "
@@ -639,7 +660,7 @@ def repo_side(engine: runner.Engine, tree: Path) -> list[dict[str, Any]]:
             _read(tree / entry["path"]),
             [_slim(f, "matched_text") for f in entry["findings"]],
         )
-        for entry in report["documents"]
+        for entry in documents
     ]
 
 

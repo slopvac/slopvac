@@ -437,7 +437,7 @@ uv run python scripts/evals/rule_baseline.py compare before/baseline.json after/
 
 `--slopvac` names the installed binary itself, not a version manager's shim. With mise, pass the path that `mise which slopvac` prints. `--out` names a directory that is new or empty, and a run publishes both of its files there or neither.
 
-Give both `record` runs the same checkout and the same `--docs-ref`. `compare` warns when the documents of a side differ.
+Give both `record` runs the same checkout and the same `--docs-ref`. `compare.md` opens with a warning when the documents of a side differ.
 
 `record` exits 2 and writes nothing when a run is not complete. Each lint report and the rule list must match the schemas in `schemas/v3` of the checkout, and the repo lint must report each Markdown target that the config does not exclude. The one permitted gap is the comment rules that cannot run on the code-comments documents. An older release that leaves any other document partly unchecked gets no record.
 

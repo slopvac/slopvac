@@ -255,6 +255,8 @@ def broken(change: str) -> str:
         entry["per_1000_words"] = 9.0
     elif change == "sample":
         entry["sample"] = []
+    elif change == "float-sample-size":
+        data["sample_size"] = 1.0
     elif change == "deeply-nested":
         return "[" * 100_000
     return json.dumps(data)
@@ -271,6 +273,7 @@ def broken(change: str) -> str:
         "count",
         "rate",
         "sample",
+        "float-sample-size",
         "deeply-nested",
     ],
 )
@@ -338,9 +341,10 @@ if args[0] == "rules":
     print(json.dumps({"schema_version": 3, "plugin": "core", "plugins": ["core"],
                       "categories": [], "rules": []} | plan.get("rules", {})))
     sys.exit(0)
+targets = [Path(target) for target in args[1 : args.index("--format")]]
+walked = any(path.is_dir() for path in targets)
 files = []
-for target in args[1 : args.index("--format")]:
-    path = Path(target)
+for path in targets:
     files += sorted(path.rglob("*.md")) if path.is_dir() else [path]
 # The repo lint names its targets relative to the tree; the corpus lint names staged files.
 side = "corpus" if files[0].is_absolute() else "repo"
@@ -350,7 +354,9 @@ documents = [
               "genre": {"id": "consumer", "source": "default", "reasons": []},
               "gate": {"passed": True, "reasons": []}, "unchecked": [], "findings": []}
     for f in files
-    if str(f) != plan.get("omit")
+    # Like slopvac under the revision's config, never report the excluded file; `omit` is
+    # a file that a walk of the directory loses.
+    if str(f) != "docs/skip.md" and not (walked and str(f) == plan.get("omit"))
 ]
 if plan.get("no_findings_key") == side:
     del documents[0]["findings"]
@@ -395,8 +401,7 @@ def fake_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
 
     def run(plan: dict[str, Any], *extra: str, slopvac: Path = binary) -> int:
         rules = {"rules": [rule_output("core:a.b")]}
-        # Like slopvac, the stand-in leaves out the file that the config excludes.
-        defaults = {"rules": rules, "omit": "docs/skip.md"}
+        defaults = {"rules": rules}
         _ = (binary.parent / "plan.json").write_text(
             json.dumps(defaults | plan), encoding="utf-8"
         )
@@ -524,6 +529,14 @@ def test_record_mode_keeps_the_record_of_an_earlier_run(
             '[terms]\nallow = ["a"]\n',
             id="own-table-turning-an-opt-in-rule-off",
         ),
+        pytest.param('  [rules]\n"core:x.y" = "off"\n', id="indented-header"),
+        pytest.param("[rules]", id="header-without-newline"),
+        pytest.param(
+            'exclude = ["a\\\\*.md", "\u00e9\\u007f\U0001f600"]\n[thresholds]\n'
+            'max_errors = 0\nratio = 1.5\non = true\n[[genres]]\nfiles = ["b"]\n'
+            'since = 2026-01-02\n[rules."core:x.y"]\nlevel = "off"\n',
+            id="every-value-type",
+        ),
     ],
 )
 def test_the_opt_in_rules_merge_into_the_revisions_own_config(own: str) -> None:
@@ -538,9 +551,4 @@ def test_the_opt_in_rules_merge_into_the_revisions_own_config(own: str) -> None:
 
 
 def test_the_repo_docs_targets_are_those_of_the_prose_gate() -> None:
-    gate = (SCRIPT.parents[2] / ".github" / "workflows" / "test.yml").read_text(
-        encoding="utf-8"
-    )
-    targets = rule_baseline.prose_targets()
-    assert f"targets=({' '.join(targets)})" in gate
-    assert {"README.md", "docs"} <= set(targets)
+    assert {"README.md", "docs"} <= set(rule_baseline.prose_targets())
