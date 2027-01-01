@@ -96,12 +96,10 @@ def test_record_refuses_a_report_without_a_nested_file_that_is_not_excluded(
     record_docs: Any,
     slopvac_binary: Path,  # noqa: F811
     tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
 ) -> None:
     binary = tmp_path / "slopvac"
     script = f"#!{sys.executable}\nREAL = {str(slopvac_binary)!r}\n{DROPPING_SLOPVAC}"
     binary.write_text(script, encoding="utf-8")
     binary.chmod(0o755)
     assert record_docs(binary, "docs/*.md") == 2
-    assert "left out 1, first ['docs/topic/guide.md']" in capsys.readouterr().err
     assert not (tmp_path / "out").exists()

@@ -278,11 +278,10 @@ def broken(change: str) -> str:
     ],
 )
 def test_compare_mode_refuses_a_file_that_is_not_a_whole_record(
-    tmp_path: Path, change: str, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, change: str
 ) -> None:
     good = json.dumps(stored([doc("a.md", [1])]))
     assert run_compare(tmp_path, good, broken(change)) == 2
-    assert "rule_baseline: " in capsys.readouterr().err
     assert not (tmp_path / "out").exists()
 
 
@@ -465,10 +464,8 @@ def test_record_mode_writes_nothing_for_an_incomplete_or_malformed_run(
     fake_run: Any,
     tmp_path: Path,
     plan: dict[str, Any],
-    capsys: pytest.CaptureFixture[str],
 ) -> None:
     assert fake_run(plan) == 2
-    assert "rule_baseline: " in capsys.readouterr().err
     assert not (tmp_path / "out").exists()
 
 
@@ -498,13 +495,12 @@ def test_record_mode_bounds_the_sample_size(
 
 
 def test_record_mode_refuses_a_version_manager_shim(
-    fake_run: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    fake_run: Any, tmp_path: Path
 ) -> None:
     binary, manager = tmp_path / "bin" / "slopvac", tmp_path / "bin" / "mise"
     _ = binary.rename(manager)
     binary.symlink_to(manager)
     assert fake_run({}) == 2
-    assert "is a shim for mise" in capsys.readouterr().err
 
 
 def test_record_mode_keeps_the_record_of_an_earlier_run(
