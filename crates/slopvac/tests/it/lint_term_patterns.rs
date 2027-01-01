@@ -228,6 +228,68 @@ fn the_byte_budget_holds_for_each_settings_group_and_an_earlier_group_keeps_its_
     assert_eq!(read("b.md"), fixable, "the refused group writes nothing");
 }
 
+/// A settings group whose `terms.allow` list would make the allowed-words placeholder of
+/// `title-case-heading` longer than the PCRE2 pattern cap leaves its documents unchecked, and the
+/// other groups keep their results. `--fix` writes `a.md` and the report holds it; `b.md` is
+/// refused, is left as it is, and the run exits 2.
+/// PR-justified: one binary run. The refusal of one group is routed to a document only at the
+/// binary boundary.
+#[test]
+fn an_allow_list_over_the_pattern_cap_leaves_only_its_group_unchecked() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    // 14,000 distinct four-letter words make a group of about 70,000 bytes.
+    let words: Vec<String> = (0..14_000_u32)
+        .map(|i| {
+            let letters: String = [i / 17576, i / 676 % 26, i / 26 % 26, i % 26]
+                .iter()
+                .map(|&d| char::from(b'a' + u8::try_from(d).expect("a letter")))
+                .collect();
+            format!("\"{letters}\"")
+        })
+        .collect();
+    fs::write(
+        dir.path().join("slopvac.toml"),
+        format!(
+            "schema_version = 3\n\n[[overrides]]\nfiles = [\"b.md\"]\n\n[overrides.terms]\nallow = [{}]\n",
+            words.join(", ")
+        ),
+    )
+    .expect("config");
+    let fixable = "We will utilize the tool in order to leverage it.\n";
+    for doc in ["a.md", "b.md"] {
+        fs::write(dir.path().join(doc), fixable).expect("doc");
+    }
+    let out = Command::new(cargo_bin!("slopvac"))
+        .env("NO_COLOR", "1")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .env_remove("SLOPVAC_LOG")
+        .current_dir(dir.path())
+        .args(["lint", "--fix", "--format", "json", "a.md", "b.md"])
+        .assert()
+        .code(2)
+        .get_output()
+        .stdout
+        .clone();
+    let report: serde_json::Value = serde_json::from_slice(&out).expect("a lint report");
+    let paths: Vec<&str> = report["documents"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|d| d["path"].as_str())
+        .collect();
+    let refused: Vec<(&str, &str)> = report["notices"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|n| Some((n["code"].as_str()?, n["path"].as_str()?)))
+        .collect();
+    let read = |doc: &str| fs::read_to_string(dir.path().join(doc)).expect("doc");
+    assert_eq!(paths, ["a.md"], "{report}");
+    assert_eq!(refused, [("lint-failed", "b.md")], "{report}");
+    assert_ne!(read("a.md"), fixable, "the other group's fix is written");
+    assert_eq!(read("b.md"), fixable, "the refused group writes nothing");
+}
+
 /// The byte budget holds for the run, not for each settings group, and a terms file that two
 /// groups read is charged for each. Both groups read one light file and three heavy files,
 /// about 9 MiB of compiled patterns, and differ in their profile. A lint of either document
