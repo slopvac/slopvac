@@ -25,7 +25,7 @@ It prints a diff and the finding count of each rule that changed, from the 3.0 e
 
 The before side can be approximate. When the command cannot reproduce the 2.x settings of a config, it prints a warning for that config and the line `Findings: the comparison is incomplete for <configs>`, and the JSON lists those configs in `incomplete`. An empty `by_rule`, or no counts at all, then does not show that nothing changed. Check the warnings and `incomplete` before you read the counts.
 
-To verify the write later, save the JSON preview first:
+To check the write later, save the JSON preview first. Pass the same path and migration flags that you pass to `--write`, such as `--preserve-behavior`, because the counts describe the migration that those flags make. A preview without `--preserve-behavior` does not describe a `--preserve-behavior` write.
 
 ```sh
 slopvac migrate --format=json > migrate-preview.json
@@ -104,7 +104,11 @@ Lint the project after the write:
 slopvac lint . --format json > lint-after.json
 ```
 
+Exit status 2 means that the lint is incomplete: some documents or checks did not run, so the counts are partial. Fix what its notices and `unchecked` entries name, and lint again before you compare. Compare only a run that exits 0 or 1.
+
 For each rule in the `by_rule` list of `migrate-preview.json`, count the findings with that rule id in `documents[].findings[]` of `lint-after.json`, over the Markdown and MDX documents. Each count should equal the rule's `after` value. `lint .` also lints other file kinds, and the preview lists only the rules whose count changed, so compare those rules and those documents only. A config listed in `incomplete` has no reliable `before`.
+
+Matching counts are a spot check, not proof that the write made the previewed change. They cover only the rules whose count changed, and a finding can move to another line or document without changing a count. Read the diff of the preview for the full change.
 
 To undo a write, run `slopvac migrate --restore`. It uses the backup of the last write, restores backed-up files, removes created files and deletes the backup. It keeps a `.slopvac/` directory you had before. Without `--force`, a file changed since stops it with `migrate-file-changed`. A write that still has changes to make stops until you restore or remove that backup. To keep the migration, remove the backup directory. A second `slopvac migrate` finds nothing to change.
 

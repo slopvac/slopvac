@@ -1133,46 +1133,163 @@ fn a_macro_variant_is_read_as_plain_parts(#[case] name: &str, #[case] macro_part
 
 // --- C11: the notice in every machine format (TM-78) ---
 
-/// TM-78, the formats half: one docx with an unread part carries `extract-unsupported` and
-/// the part name in the JSON, SARIF, rdjsonl, `CodeClimate`, `JUnit`, Checkstyle, Markdown and
-/// HTML output, and the run exits 0 in each. The language-server half is not implemented:
-/// the server publishes `lsp-binary-unchecked` for a container and reads none.
-#[rstest]
-#[case::json("json")]
-#[case::sarif("sarif")]
-#[case::rdjsonl("rdjsonl")]
-#[case::codeclimate("codeclimate")]
-#[case::junit("junit")]
-#[case::checkstyle("checkstyle")]
-#[case::markdown("markdown")]
-#[case::html("html")]
-fn an_unread_part_is_named_in_each_machine_format(#[case] format: &str) {
+/// TM-78, the formats half, replays `binary-render-surfaces.json` (host row H46): a docx at the
+/// vector's path with the vector's skipped embedded object, linted into each of its
+/// `output_formats`. Each output carries `extract-unsupported` and the part name, and the run
+/// exits as the vector says. Each format in `path_formats` anchors the notice at the docx, and
+/// every other format gives it no path. The language-server half is
+/// `opening_a_binary_container_publishes_one_diagnostic_and_offers_no_action` in
+/// `crates/slopvac-lsp/tests/server.rs`.
+#[test]
+fn an_unread_part_is_named_in_each_machine_format() {
+    let vector = read_json(
+        &PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../schemas/v3/conformance/plugin-protocol/binary-render-surfaces.json"),
+    );
+    let path = vector["document"]["path"].as_str().expect("path");
+    let part = vector["notice"]["part"].as_str().expect("part");
+    let code = vector["notice"]["code"].as_str().expect("code");
+    let embedded = part.strip_prefix("word/").expect("a Word part");
+    let ole = "application/vnd.openxmlformats-officedocument.oleObject";
     let docx = Docx::new(&p("Plain words.")).related(
-        "glossaryDocument",
-        "glossary/document.xml",
-        Some(&glossary_type()),
-        b"<w:glossaryDocument/>",
+        "oleObject",
+        embedded,
+        Some(ole),
+        b"\xD0\xCF\x11\xE0",
     );
     let dir = tempfile::tempdir().expect("temp dir");
-    fs::write(dir.path().join("report.docx"), docx.build()).expect("write");
-    let run = run_in(dir.path(), format, &["report.docx"]);
-    assert_eq!(
-        run.code,
-        Some(0),
-        "{format}: {}\n{}",
-        run.stdout,
-        run.stderr
-    );
-    assert!(
-        run.stdout.contains("extract-unsupported"),
-        "{format}: {}",
-        run.stdout
-    );
-    assert!(
-        run.stdout.contains("word/glossary/document.xml"),
-        "{format}: {}",
-        run.stdout
-    );
+    let file = dir.path().join(path);
+    fs::create_dir_all(file.parent().expect("parent")).expect("dir");
+    fs::write(&file, docx.build()).expect("write");
+    let listed = |key: &str| -> Vec<&str> {
+        vector[key]
+            .as_array()
+            .expect(key)
+            .iter()
+            .map(|f| f.as_str().expect("format"))
+            .collect()
+    };
+    let path_formats = listed("path_formats");
+
+    for format in listed("output_formats") {
+        let run = run_in(dir.path(), format, &[path]);
+
+        let out = &run.stdout;
+        assert_eq!(
+            run.code.map(i64::from),
+            vector["exit"].as_i64(),
+            "{format}: {out}\n{}",
+            run.stderr
+        );
+        assert!(out.contains(code), "{format}: {out}");
+        assert!(out.contains(part), "{format}: {out}");
+        let anchored = path_formats.contains(&format).then_some(path);
+        assert_eq!(
+            notice_path(format, code, out).as_deref(),
+            anchored,
+            "{format}: {out}"
+        );
+        if format == "json" {
+            assert_eq!(
+                run.unchecked(path),
+                vector["unchecked"].as_array().expect("unchecked").clone()
+            );
+            let notice = run
+                .notices()
+                .into_iter()
+                .find(|n| n["code"] == code)
+                .expect("notice");
+            assert_eq!(notice["level"], vector["notice"]["level"], "{notice}");
+        }
+        if format == "github" {
+            let annotation = out.lines().find(|l| l.contains(code)).expect("annotation");
+            assert_eq!(
+                annotation,
+                format!(
+                    "::notice file={path},line=1,title={code}::the part {part} holds content \
+                     that no extractor reads, so it was skipped"
+                ),
+                "{out}"
+            );
+        }
+    }
+}
+
+/// The path at which `format` anchors the notice with `code` in `out`, or `None` when the
+/// format gives the notice no path: SARIF writes a tool notification with no location, and
+/// `markdown` and `html` write a line in the notices list.
+fn notice_path(format: &str, code: &str, out: &str) -> Option<String> {
+    let text = |v: &Value| v.as_str().map(str::to_owned);
+    match format {
+        "json" => {
+            let report: Value = serde_json::from_str(out).expect("JSON");
+            let notices = report["notices"].as_array().expect("notices");
+            text(&notices.iter().find(|n| n["code"] == code).expect("notice")["path"])
+        }
+        "rdjsonl" => {
+            let line = out
+                .lines()
+                .map(|l| serde_json::from_str::<Value>(l).expect("a JSON line"))
+                .find(|l| l["code"]["value"] == code)
+                .expect("a diagnostic");
+            text(&line["location"]["path"])
+        }
+        "codeclimate" => {
+            let issues: Vec<Value> = serde_json::from_str(out).expect("JSON");
+            text(
+                &issues
+                    .iter()
+                    .find(|i| i["check_name"] == code)
+                    .expect("an issue")["location"]["path"],
+            )
+        }
+        "junit" => {
+            let doc = roxmltree::Document::parse(out).expect("XML");
+            let case = doc
+                .descendants()
+                .find(|n| {
+                    n.has_tag_name("testcase")
+                        && n.attribute("name").is_some_and(|a| a.starts_with(code))
+                })
+                .expect("a test case");
+            case.attribute("classname").map(str::to_owned)
+        }
+        "checkstyle" => {
+            let doc = roxmltree::Document::parse(out).expect("XML");
+            let error = doc
+                .descendants()
+                .find(|n| n.has_tag_name("error") && n.attribute("source") == Some(code))
+                .expect("an error");
+            error
+                .parent()
+                .and_then(|f| f.attribute("name"))
+                .map(str::to_owned)
+        }
+        "github" => {
+            let line = out
+                .lines()
+                .find(|l| l.contains(code))
+                .expect("an annotation");
+            let rest = line
+                .strip_prefix("::notice file=")
+                .expect("a notice annotation");
+            rest.split_once(",line=").map(|(file, _)| file.to_owned())
+        }
+        "sarif" => {
+            let log: Value = serde_json::from_str(out).expect("JSON");
+            let notifications = log["runs"][0]["invocations"][0]["toolExecutionNotifications"]
+                .as_array()
+                .expect("notifications");
+            let notice = notifications
+                .iter()
+                .find(|n| n["descriptor"]["id"] == code)
+                .expect("a notification");
+            assert!(notice.get("locations").is_none(), "{notice}");
+            None
+        }
+        "markdown" | "html" => None,
+        other => panic!("no placement check for {other}"),
+    }
 }
 
 // --- C9: the cooperative deadline of a first-party extractor (TM-74) ---
