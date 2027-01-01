@@ -19,6 +19,20 @@ The 2.x registration of `publish-lint.yml` is no longer used: the workflow is go
 
 The plugin SDK is a separate PyPI project, `slopvac-plugin`, and `publish-plugin-sdk.yml` uploads it. The project exists on PyPI and holds releases 0.2.0 and 0.2.1. Its trusted publisher is workflow `publish-plugin-sdk.yml`, with the same owner, repository and environment as above. To register it again, for example on a new project, add a publisher at <https://pypi.org/manage/account/publishing/> with those values. Release-please tags the SDK `slopvac-plugin-vX.Y.Z`, and that tag starts the workflow. No other workflow uploads to PyPI.
 
+The SDK's wheels and its sdist each ship `LICENSE` and `THIRD-PARTY-NOTICES`, and declare one `License-Expression` that covers both:
+
+- Only the musllinux wheels bundle `libgcc_s` (GPL-3.0-or-later WITH GCC-exception-3.1), from the build image that `wheels.yml` pins by digest.
+- Only the sdist carries `vendor/`, with the PCRE2 (BSD-3-Clause) and sljit (BSD-2-Clause) sources.
+- The SDK notices leave out the command-line tool's section for the musl libc that its binary links statically.
+
+Before an upload, `release_provenance.py check-dist` refuses an SDK wheel or sdist when:
+
+- its licence fields differ from `packages/slopvac-plugin/pyproject.toml`, or its licence files differ from the committed ones;
+- the notices do not name a library that the wheel bundles;
+- its `libgcc_s` is not the GCC build that the notices pin.
+
+When Renovate bumps the image digest, check the GCC version, its source and musl-cross-make's patches again in `scripts/third_party_notices.py` and `packages/slopvac-plugin/licenses/musl-cross-make/`.
+
 ## The `pypi` environment
 
 In Settings, Environments, `pypi`:

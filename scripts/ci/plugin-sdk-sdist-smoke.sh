@@ -17,6 +17,23 @@ if [ "${#sdists[@]}" -ne 1 ]; then
   exit 2
 fi
 
+# The sdist declares its licence and carries the committed licence files at its root.
+python3 - "${sdists[0]}" "$(dirname "$0")/.." <<'PY'
+import sys
+import tarfile
+from pathlib import Path
+
+sys.path.insert(0, sys.argv[2])
+import release_provenance
+
+path = Path(sys.argv[1])
+with tarfile.open(path, "r:gz") as sdist:
+    problems = release_provenance.sdk_sdist_problems(
+        sdist, path.name, path.name.removesuffix(".tar.gz")
+    )
+if problems:
+    sys.exit("\n".join(problems))
+PY
 wheelhouse="$(mktemp -d)"
 trap 'rm -rf "$wheelhouse"' EXIT
 uv build --wheel --out-dir "$wheelhouse" "${sdists[0]}"

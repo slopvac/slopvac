@@ -568,6 +568,8 @@ sdk-sdist:
   - 'crates/slopvac-fs/**'
   - 'scripts/ci/plugin-sdk-sdist-smoke.sh'
   - 'scripts/ci/plugin-sdk-smoke.sh'
+  # The smoke scripts check the sdist's and the wheel's licensing with this checker.
+  - 'scripts/release_provenance.py'
 
 # The composite action at the repository root, run with the binary built from
 # this checkout.

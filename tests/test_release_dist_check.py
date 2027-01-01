@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import importlib.util
 import io
+import struct
 import subprocess
 import sys
 import tarfile
+import tomllib
 import zipfile
 from pathlib import Path
 
@@ -153,41 +155,153 @@ def test_a_binary_wheel_whose_notices_are_a_link_is_refused(dist):
     assert "THIRD-PARTY-NOTICES is not a regular file" in refused(dist, "3.0.0", wheels=1)
 
 
-#: The notices that the release checkout commits, which every SDK wheel must ship as is.
-SDK_NOTICES = (ROOT / "packages/slopvac-plugin/THIRD-PARTY-NOTICES").read_bytes()
+SDK = ROOT / "packages/slopvac-plugin"
+SDK_LICENCE = tomllib.loads((SDK / "pyproject.toml").read_text())["project"]["license"]
+#: The files that the release checkout commits, which every SDK wheel and sdist ships as is.
+SDK_FILES: dict[str, bytes | None] = {
+    name: (SDK / name).read_bytes() for name in ("LICENSE", "THIRD-PARTY-NOTICES")
+}
 
 
-def write_sdk_wheel(directory: Path, notices: bytes | None, library: str = "libgcc_s") -> None:
-    """An SDK wheel that bundles ``library``, as the musllinux build does with libgcc_s."""
+def sdk_metadata(**fields: list[str]) -> bytes:
+    """SDK metadata with the committed licence fields, or ``fields`` in their place."""
+    fields = {
+        "License_Expression": [SDK_LICENCE],
+        "License_File": ["LICENSE", "THIRD-PARTY-NOTICES"],
+    } | fields
+    lines = ["Metadata-Version: 2.4", "Name: slopvac-plugin", "Version: 1.0.0"]
+    lines += [f"{key.replace('_', '-')}: {v}" for key, values in fields.items() for v in values]
+    return ("\n".join(lines) + "\n\nbody\n").encode()
+
+
+def elf(comment: bytes | None) -> bytes:
+    """A little-endian ELF64 file with a ``.comment`` section that holds ``comment``, or with
+    no such section."""
+    names = b"\0.shstrtab\0.comment\0"
+    body = comment or b""
+    table = 64 + len(names) + len(body)
+    sections = [bytes(64), struct.pack("<IIQQQQIIQQ", 1, 3, 0, 0, 64, len(names), 0, 0, 1, 0)]
+    if comment is not None:
+        sections.append(
+            struct.pack("<IIQQQQIIQQ", 11, 1, 0, 0, 64 + len(names), len(body), 0, 0, 1, 1)
+        )
+    header = b"\x7fELF\x02\x01\x01" + bytes(9) + struct.pack(
+        "<HHIQQQIHHHHHH", 3, 62, 1, 0, 0, table, 0, 64, 0, 0, 64, len(sections), 1
+    )
+    return header + names + body + b"".join(sections)
+
+
+#: The libgcc_s of the musllinux wheel, as GCC 12.4.0 records itself in each object it builds.
+LIBGCC = elf(b"\0GCC: (GNU) 12.4.0\0")
+
+
+def write_sdk_wheel(
+    directory: Path,
+    files: dict[str, bytes | None] = SDK_FILES,
+    metadata: bytes | None = None,
+    libraries: dict[str, bytes] | None = None,
+) -> None:
+    """A musllinux SDK wheel that bundles ``libraries``, by default the pinned libgcc_s."""
     info = "slopvac_plugin-1.0.0.dist-info"
     path = directory / "slopvac_plugin-1.0.0-cp311-abi3-musllinux_1_2_x86_64.whl"
     with zipfile.ZipFile(path, "w") as wheel:
-        wheel.writestr(f"{info}/METADATA", metadata("slopvac-plugin", "1.0.0"))
-        wheel.writestr(f"slopvac_plugin.libs/{library}-0a1b2c3d.so.1", b"")
-        if notices is not None:
-            wheel.writestr(f"{info}/licenses/THIRD-PARTY-NOTICES", notices)
+        wheel.writestr(f"{info}/METADATA", metadata or sdk_metadata())
+        for library, data in (libraries or {"libgcc_s": LIBGCC}).items():
+            wheel.writestr(f"slopvac_plugin.libs/{library}-0a1b2c3d.so.1", data)
+        for name, data in files.items():
+            if data is not None:
+                wheel.writestr(f"{info}/licenses/{name}", data)
 
 
-def test_an_sdk_wheel_with_the_committed_notices_passes(dist):
-    write_sdk_wheel(dist, SDK_NOTICES)
-    prov.check_dist(dist, "1.0.0", project="slopvac_plugin", wheels=1)
+def write_sdk_sdist(
+    directory: Path, files: dict[str, bytes | None] = SDK_FILES, metadata: bytes | None = None
+) -> None:
+    """An SDK sdist with the licence files at its root, where maturin puts them."""
+    members = {"PKG-INFO": metadata or sdk_metadata()} | files
+    with tarfile.open(directory / "slopvac_plugin-1.0.0.tar.gz", "w:gz") as sdist:
+        for name, data in members.items():
+            if data is not None:
+                info = tarfile.TarInfo(f"slopvac_plugin-1.0.0/{name}")
+                info.size = len(data)
+                sdist.addfile(info, io.BytesIO(data))
+
+
+def test_a_complete_sdk_wheel_and_sdist_pass(dist):
+    write_sdk_wheel(dist)
+    write_sdk_sdist(dist)
+    prov.check_dist(dist, "1.0.0", project="slopvac_plugin", sdist=True, wheels=1)
+
+
+#: Each licensing part of an SDK artifact, left out or changed, and the refusal it gets.
+SDK_LICENSING_DEFECTS = [
+    pytest.param(
+        {"files": SDK_FILES | {"LICENSE": None}}, "no dist-info/licenses/LICENSE", id="no-licence"
+    ),
+    pytest.param(
+        {"files": SDK_FILES | {"THIRD-PARTY-NOTICES": None}},
+        "no dist-info/licenses/THIRD-PARTY-NOTICES",
+        id="no-notices",
+    ),
+    pytest.param(
+        {"files": SDK_FILES | {"LICENSE": b"MIT\n"}},
+        "LICENSE differs from packages/slopvac-plugin/LICENSE",
+        id="another-licence",
+    ),
+    pytest.param(
+        {"files": SDK_FILES | {"THIRD-PARTY-NOTICES": b"Bundled library libgcc_s: GCC 12.4.0, \n"}},
+        "THIRD-PARTY-NOTICES differs from packages/slopvac-plugin/THIRD-PARTY-NOTICES",
+        id="other-notices",
+    ),
+    pytest.param(
+        {"metadata": sdk_metadata(License_Expression=[])},
+        "License-Expression is not the one of packages/slopvac-plugin/pyproject.toml",
+        id="no-expression",
+    ),
+    pytest.param(
+        {"metadata": sdk_metadata(License_Expression=["Apache-2.0"])},
+        "License-Expression is not the one of packages/slopvac-plugin/pyproject.toml",
+        id="another-expression",
+    ),
+    pytest.param(
+        {"metadata": sdk_metadata(License_File=["LICENSE"])},
+        "License-File does not name LICENSE, THIRD-PARTY-NOTICES",
+        id="a-licence-file-unnamed",
+    ),
+]
+
+
+@pytest.mark.parametrize(("defect", "problem"), SDK_LICENSING_DEFECTS)
+def test_an_sdk_wheel_with_incomplete_licensing_is_refused(dist, defect, problem):
+    write_sdk_wheel(dist, **defect)
+    assert problem in refused(dist, "1.0.0", project="slopvac_plugin", wheels=1)
+
+
+@pytest.mark.parametrize(("defect", "problem"), SDK_LICENSING_DEFECTS)
+def test_an_sdk_sdist_with_incomplete_licensing_is_refused(dist, defect, problem):
+    write_sdk_wheel(dist)
+    write_sdk_sdist(dist, **defect)
+    problem = problem.replace("dist-info/licenses/", "")
+    assert problem in refused(dist, "1.0.0", project="slopvac_plugin", sdist=True, wheels=1)
 
 
 @pytest.mark.parametrize(
-    ("notices", "library", "problem"),
+    ("libraries", "problem"),
     [
-        (None, "libgcc_s", "no dist-info/licenses/THIRD-PARTY-NOTICES"),
         (
-            b"Bundled library libgcc_s: GPL\n",
-            "libgcc_s",
-            "differs from packages/slopvac-plugin/THIRD-PARTY-NOTICES",
+            {"libgcc_s": LIBGCC, "libfoo": b""},
+            "THIRD-PARTY-NOTICES does not name the bundled library libfoo",
         ),
-        (SDK_NOTICES, "libfoo", "THIRD-PARTY-NOTICES does not name the bundled library libfoo"),
+        (
+            {"libgcc_s": elf(b"\0GCC: (GNU) 14.2.0\0")},
+            "is not the libgcc_s of GCC 12.4.0: it names 14.2.0",
+        ),
+        ({"libgcc_s": elf(None)}, "is not the libgcc_s of GCC 12.4.0: it names no GCC version"),
+        ({"libgcc_s": b"not a library"}, "not an ELF file"),
     ],
-    ids=["absent", "not-the-committed-file", "bundled-library-unnamed"],
+    ids=["unnamed-library", "another-gcc", "no-comment", "not-elf"],
 )
-def test_an_sdk_wheel_without_its_third_party_notices_is_refused(dist, notices, library, problem):
-    write_sdk_wheel(dist, notices, library)
+def test_an_sdk_wheel_that_bundles_an_unpinned_library_is_refused(dist, libraries, problem):
+    write_sdk_wheel(dist, libraries=libraries)
     assert problem in refused(dist, "1.0.0", project="slopvac_plugin", wheels=1)
 
 

@@ -26,6 +26,15 @@
         "PLAYWRIGHT_IMAGE: (?<depName>[^\\s:]+):(?<currentValue>[^\\s@]+)@(?<currentDigest>sha256:[0-9a-f]{64})"
       ],
       "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "The musllinux image that maturin-action builds the SDK wheel in: `MUSLLINUX_IMAGE: <image>:<tag>@<digest>`. The github-actions manager does not read an env value. A new digest needs MUSLLINUX_IMAGE and the libgcc_s pins of scripts/third_party_notices.py checked again, and tests/test_third_party_notices.py fails until they are.",
+      "managerFilePatterns": ["/^\\.github/workflows/wheels\\.yml$/"],
+      "matchStrings": [
+        "MUSLLINUX_IMAGE: (?<depName>[^\\s:]+):(?<currentValue>[^\\s@]+)@(?<currentDigest>sha256:[0-9a-f]{64})"
+      ],
+      "datasourceTemplate": "docker"
     }
   ],
   "packageRules": [

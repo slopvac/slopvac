@@ -47,6 +47,7 @@ import email.parser
 import json
 import re
 import stat
+import struct
 import subprocess
 import sys
 import tarfile
@@ -225,10 +226,17 @@ MAX_METADATA_BYTES = 1 << 20
 #: scripts/third_party_notices.py generates and the release checkout commits.
 NOTICES_FILE = "THIRD-PARTY-NOTICES"
 COMMITTED_NOTICES = "crates/slopvac/THIRD-PARTY-NOTICES"
-#: The plugin SDK's project on PyPI, as its wheel's file name spells it, and its notices.
+#: The plugin SDK's project on PyPI, as its wheel's file name spells it, and its sources. Its
+#: wheels and sdist ship the licence files of its pyproject.toml, byte for byte.
 SDK_PROJECT = "slopvac_plugin"
-SDK_COMMITTED_NOTICES = "packages/slopvac-plugin/THIRD-PARTY-NOTICES"
+SDK_DIRECTORY = "packages/slopvac-plugin"
+SDK_PYPROJECT = f"{SDK_DIRECTORY}/pyproject.toml"
 MAX_NOTICES_BYTES = 16 << 20
+MAX_LIBRARY_BYTES = 64 << 20
+#: The GCC version that the SDK notices pin for the libgcc_s of the musllinux wheels, and
+#: the one that GCC records in the ``.comment`` section of each object it builds.
+_PINNED_LIBGCC = re.compile(r"^Bundled library libgcc_s: GCC (\S+), ", re.MULTILINE)
+_GCC_COMMENT = re.compile(rb"GCC: \([^)]*\) ([^\s\0]+)")
 _DIST_INFO_METADATA = re.compile(r"[^/]+\.dist-info/METADATA")
 _WHEEL_TAGS = r"[A-Za-z0-9_.]+-[A-Za-z0-9_.]+-[A-Za-z0-9_.]+"
 
@@ -268,36 +276,103 @@ def read_notices(stream) -> bytes:
 
 
 def notices_problem(text: bytes, what: str, source: str = COMMITTED_NOTICES) -> str | None:
-    """Why ``text`` is not the notices file of the release checkout, or None."""
+    """Why ``text`` is not the file ``source`` of the release checkout, or None."""
     committed = Path(__file__).resolve().parents[1] / source
     with committed.open("rb") as stream:
         expected = read_notices(stream)
     if text != expected:
-        return f"{what}: {NOTICES_FILE} differs from {source} of the release checkout"
+        return f"{what}: {Path(source).name} differs from {source} of the release checkout"
     return None
 
 
 def _wheel_notices_problems(
     wheel: zipfile.ZipFile, metadata: str, name: str, source: str = COMMITTED_NOTICES
 ) -> list[str]:
-    """The notices of a wheel with compiled code, beside its ``metadata``: ``source``."""
-    member = f"{metadata.removesuffix('METADATA')}licenses/{NOTICES_FILE}"
+    """The licence file of a wheel beside its ``metadata``: the checkout's file ``source``."""
+    file = Path(source).name
+    member = f"{metadata.removesuffix('METADATA')}licenses/{file}"
     found = [info for info in wheel.infolist() if info.filename == member]
     if not found:
-        return [f"{name}: no dist-info/licenses/{NOTICES_FILE}"]
+        return [f"{name}: no dist-info/licenses/{file}"]
     if len(found) > 1:
-        return [f"{name}: {len(found)} dist-info/licenses/{NOTICES_FILE} members, not one"]
-    # The high 16 bits hold the Unix mode, whose file type a writer may leave 0.
+        return [f"{name}: {len(found)} dist-info/licenses/{file} members, not one"]
+    # A zip member records its Unix mode in the high 16 bits; 0 means none was stored.
     file_type = stat.S_IFMT(found[0].external_attr >> 16)
     if found[0].is_dir() or file_type not in (0, stat.S_IFREG):
-        return [f"{name}: dist-info/licenses/{NOTICES_FILE} is not a regular file"]
+        return [f"{name}: dist-info/licenses/{file} is not a regular file"]
     with wheel.open(found[0]) as stream:
         problem = notices_problem(read_notices(stream), name, source)
     return [problem] if problem else []
 
 
-def sdk_notices_problems(wheel: zipfile.ZipFile, name: str) -> list[str]:
-    """The notices of an SDK wheel: the committed file, naming each library the wheel bundles.
+def sdk_licence_files() -> list[str]:
+    """The SDK's licence files, as its pyproject.toml names them, under SDK_DIRECTORY."""
+    with (Path(__file__).resolve().parents[1] / SDK_PYPROJECT).open("rb") as stream:
+        return tomllib.load(stream)["project"]["license-files"]
+
+
+def sdk_metadata_problems(text: bytes, what: str) -> list[str]:
+    """The licence fields of SDK metadata: those that the committed pyproject.toml declares."""
+    with (Path(__file__).resolve().parents[1] / SDK_PYPROJECT).open("rb") as stream:
+        expression = tomllib.load(stream)["project"]["license"]
+    fields = email.parser.BytesParser().parsebytes(text, headersonly=True)
+    problems = []
+    if fields.get_all("License-Expression") != [expression]:
+        problems.append(f"{what}: License-Expression is not the one of {SDK_PYPROJECT}")
+    if sorted(fields.get_all("License-File") or []) != sorted(sdk_licence_files()):
+        problems.append(f"{what}: License-File does not name {', '.join(sdk_licence_files())}")
+    return problems
+
+
+def elf_comment(data: bytes) -> bytes:
+    """The contents of the ``.comment`` section of an ELF file; empty when it has none."""
+    if data[:4] != b"\x7fELF" or data[4:5] not in (b"\x01", b"\x02") or data[5:6] not in (
+        b"\x01",
+        b"\x02",
+    ):
+        raise ValueError("not an ELF file")
+    wide = data[4] == 2
+    order = "<" if data[5] == 1 else ">"
+    try:
+        (table,) = struct.unpack_from(order + ("Q" if wide else "I"), data, 0x28 if wide else 0x20)
+        size, count, names_index = struct.unpack_from(order + "HHH", data, 0x3A if wide else 0x2E)
+
+        def section(index: int) -> tuple[int, bytes]:
+            fields = struct.unpack_from(order + ("IIQQQQ" if wide else "IIIIII"), data, table + index * size)
+            return fields[0], data[fields[4] : fields[4] + fields[5]]
+
+        _, names = section(names_index)
+        for index in range(count):
+            name, body = section(index)
+            if names[name:].split(b"\0", 1)[0] == b".comment":
+                return body
+    except struct.error as err:
+        raise ValueError(f"truncated ELF file: {err}") from err
+    return b""
+
+
+def _libgcc_problems(wheel: zipfile.ZipFile, member: str, name: str, notices: str) -> list[str]:
+    """A bundled libgcc_s must be the build of the GCC version that the notices pin."""
+    pinned = _PINNED_LIBGCC.search(notices)
+    if pinned is None:
+        return [f"{name}: {NOTICES_FILE} pins no GCC version for libgcc_s"]
+    with wheel.open(member) as stream:
+        data = stream.read(MAX_LIBRARY_BYTES + 1)
+    if len(data) > MAX_LIBRARY_BYTES:
+        return [f"{name}: {member} is larger than {MAX_LIBRARY_BYTES} bytes"]
+    try:
+        versions = sorted({m.decode() for m in _GCC_COMMENT.findall(elf_comment(data))})
+    except ValueError as err:
+        return [f"{name}: {member}: {err}"]
+    if versions != [pinned[1]]:
+        found = ", ".join(versions) or "no GCC version"
+        return [f"{name}: {member} is not the libgcc_s of GCC {pinned[1]}: it names {found}"]
+    return []
+
+
+def sdk_wheel_problems(wheel: zipfile.ZipFile, name: str) -> list[str]:
+    """The licensing of an SDK wheel: its licence fields, the committed licence files, a
+    notices entry for each library that it bundles, and the pinned GCC of its libgcc_s.
 
     The wheel repair copies a system library into ``slopvac_plugin.libs/`` as
     ``<library>-<hash>.so.<n>``, so its licence must already be in the notices.
@@ -306,20 +381,44 @@ def sdk_notices_problems(wheel: zipfile.ZipFile, name: str) -> list[str]:
     metadata = [m for m in members if _DIST_INFO_METADATA.fullmatch(m)]
     if len(metadata) != 1:
         return [f"{name}: no single dist-info/METADATA"]
-    problems = _wheel_notices_problems(wheel, metadata[0], name, SDK_COMMITTED_NOTICES)
+    problems = sdk_metadata_problems(_read_capped(wheel.open(metadata[0])), name)
+    for file in sdk_licence_files():
+        problems += _wheel_notices_problems(wheel, metadata[0], name, f"{SDK_DIRECTORY}/{file}")
     if problems:
         return problems
     notices = f"{metadata[0].removesuffix('METADATA')}licenses/{NOTICES_FILE}"
     with wheel.open(notices) as stream:
         text = read_notices(stream).decode("utf-8")
-    bundled = sorted(
-        m.split("/")[1].split("-")[0] for m in members if m.startswith(f"{SDK_PROJECT}.libs/")
-    )
-    return [
-        f"{name}: {NOTICES_FILE} does not name the bundled library {library}"
-        for library in bundled
-        if f"Bundled library {library}: " not in text
-    ]
+    for member in members:
+        if not member.startswith(f"{SDK_PROJECT}.libs/"):
+            continue
+        library = member.split("/")[1].split("-")[0]
+        if f"Bundled library {library}: " not in text:
+            problems.append(f"{name}: {NOTICES_FILE} does not name the bundled library {library}")
+        elif library == "libgcc_s":
+            problems += _libgcc_problems(wheel, member, name, text)
+    return problems
+
+
+def sdk_sdist_problems(sdist: tarfile.TarFile, name: str, top: str) -> list[str]:
+    """The licensing of an SDK sdist under ``top``: its licence fields, and the committed
+    licence files at the root, where maturin puts them."""
+    problems = sdk_metadata_problems(_read_capped(sdist.extractfile(f"{top}/PKG-INFO")), name)
+    for file in sdk_licence_files():
+        try:
+            member = sdist.getmember(f"{top}/{file}")
+        except KeyError:
+            problems.append(f"{name}: no {file}")
+            continue
+        stream = sdist.extractfile(member) if member.isreg() else None
+        if stream is None:
+            problems.append(f"{name}: {file} is not a regular file")
+            continue
+        with stream:
+            problem = notices_problem(read_notices(stream), name, f"{SDK_DIRECTORY}/{file}")
+        if problem:
+            problems.append(problem)
+    return problems
 
 
 def _wheel_problems(path: Path, project: str, version: str) -> list[str]:
@@ -336,7 +435,7 @@ def _wheel_problems(path: Path, project: str, version: str) -> list[str]:
             if project == PROJECT and not path.stem.endswith("-any"):
                 notices = _wheel_notices_problems(wheel, found[0], path.name)
             elif project == SDK_PROJECT:
-                notices = sdk_notices_problems(wheel, path.name)
+                notices = sdk_wheel_problems(wheel, path.name)
     except (zipfile.BadZipFile, ValueError, OSError) as err:
         return [f"{path.name}: unreadable wheel: {err}"]
     return _metadata_problems(data, path.name, project, version) + notices
@@ -346,9 +445,12 @@ def _sdist_problems(path: Path, project: str, version: str) -> list[str]:
     try:
         with tarfile.open(path, "r:gz") as sdist:
             data = _read_capped(sdist.extractfile(f"{project}-{version}/PKG-INFO"))
+            licensing = []
+            if project == SDK_PROJECT:
+                licensing = sdk_sdist_problems(sdist, path.name, f"{project}-{version}")
     except (tarfile.TarError, KeyError, ValueError, OSError) as err:
         return [f"{path.name}: unreadable sdist: {err}"]
-    return _metadata_problems(data, path.name, project, version)
+    return _metadata_problems(data, path.name, project, version) + licensing
 
 
 # One matrix row per line of the `include` list, as JSON: `{"os":...,"target":"T",...}`.

@@ -11,7 +11,7 @@ description = "Python SDK and conformance suite for slopvac plugin protocol v1, 
 readme = "README.md"
 # The SPDX expression of what the wheel holds, and the notices of it. scripts/third_party_notices.py
 # writes THIRD-PARTY-NOTICES and refuses an expression that differs from the one it computes.
-license = "Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND GPL-3.0-or-later WITH GCC-exception-3.1 AND MIT AND MPL-2.0 AND Unicode-3.0 AND Unicode-DFS-2016 AND Zlib"
+license = "Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND GPL-3.0-or-later WITH GCC-exception-3.1 AND MIT AND MPL-2.0 AND Unicode-3.0 AND Unicode-DFS-2016 AND Zlib"
 license-files = ["LICENSE", "THIRD-PARTY-NOTICES"]
 requires-python = ">=3.11"
 authors = [{ name = "Sjors Robroek" }]
@@ -59,6 +59,7 @@ include = [{ path = "vendor/**/*", format = "sdist" }]
 [tool.uv]
 cache-keys = [
   { file = "pyproject.toml" },
+  { file = "LICENSE" },
   { file = "THIRD-PARTY-NOTICES" },
   { file = "../../Cargo.lock" },
   { file = "../../crates/slopvac-plugin/src/**/*.rs" },

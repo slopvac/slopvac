@@ -1,5 +1,6 @@
-# Third-party sources kept as upstream wrote them (vendor/markdown/VENDOR.md): no hook formats them.
-exclude: ^(packages/slopvac-plugin/)?vendor/
+# Third-party sources kept as upstream wrote them (vendor/markdown/VENDOR.md, and the GCC patches of
+# scripts/third_party_notices.py): no hook formats them.
+exclude: ^((packages/slopvac-plugin/)?vendor/|packages/slopvac-plugin/licenses/musl-cross-make/)
 repos:
   - repo: local
     hooks:

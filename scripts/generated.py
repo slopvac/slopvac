@@ -197,7 +197,7 @@ ENTRIES: tuple[Entry, ...] = (
     # The third-party notices that the wheel and the archives ship: every crate's licence from
     # cargo-about, and the notices of the model, prose, PCRE2, sljit, the Rust standard
     # library, musl and the Unicode data in the generated tables. The same for the Python SDK's
-    # wheel. The generator also writes the licence expression of their manifests. The check run
+    # wheels and sdist, with libgcc_s and its GCC patches and the crates of vendor/. The generator also writes the licence expression of their manifests. The check run
     # passes `--check`, which compares every output and writes none, so a stale manifest fails
     # instead of being repaired.
     Entry(
@@ -215,6 +215,7 @@ ENTRIES: tuple[Entry, ...] = (
             "vendor",
             "packages/slopvac-plugin/pyproject.toml",
             "packages/slopvac-plugin/src/slopvac_plugin/conformance/_unsafe_ranges.py",
+            "packages/slopvac-plugin/licenses",
         ),
         outputs=(
             "crates/slopvac/THIRD-PARTY-NOTICES",
