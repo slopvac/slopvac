@@ -14,7 +14,7 @@
       },
       "properties": {
         "allow": {
-          "description": "Words the style lets through the spelling check. A list replaces.",
+          "description": "Words the term-casing rules, sentence-case capitalization checks and the title-case heading rule skip. A list replaces.",
           "items": {
             "minLength": 1,
             "type": "string"

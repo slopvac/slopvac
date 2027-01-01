@@ -1160,7 +1160,7 @@ fn list_shows_the_core_each_locked_plugin_and_each_configured_one_not_locked() {
         ran.out,
         "core 3.0.0: built in\n\
          style 1.2.0 (data): not installed; run `slopvac plugins sync`\n\
-         extra: named in the config, not locked; run `slopvac plugins update`\n"
+         extra: named in the config, not locked; save its entry, remove it, run `slopvac plugins add extra` with its `--source` and `--version`, and restore any root `env` list\n"
     );
 }
 

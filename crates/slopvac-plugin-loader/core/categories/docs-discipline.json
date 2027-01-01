@@ -355,7 +355,7 @@
       "name": "Keep prerelease pins out of user docs",
       "message": "prerelease reference: {match} -- user docs describe the released product, and a prerelease is gone once the release ships. Name the released version or none.",
       "what": "Flags a prerelease version pin, the pip flag that allows prereleases, or the name of a prerelease stage in doc prose. It does not read inline code or code blocks, so a pin inside backticks goes unflagged.",
-      "why": "User docs describe the released product. A pin such as `<version>-rc.<n>` or a note about a release candidate goes stale on release day, and the reader then installs a version other than the released one.",
+      "why": "User docs describe the released product. A pin to a prerelease, or a note about a prerelease stage, goes stale on release day, and the reader then installs a version other than the released one.",
       "severity": "warning",
       "scope": "prose",
       "match": {

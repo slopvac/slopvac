@@ -5,7 +5,7 @@ Authors use `slopvac_plugin.Plugin`; this module is its engine.
 """
 
 from collections.abc import Callable
-from typing import Any, BinaryIO, SupportsIndex, final
+from typing import Any, BinaryIO, NoReturn, SupportsIndex, final
 
 __all__ = ["Builder", "Request"]
 
@@ -23,11 +23,12 @@ class Builder:
         Register `call`, a bridge function, as the hook `kind`/`id`. `values` are the tags,
         suffixes, harnesses or formats its declaration lists.
         """
-    def run(self, /) -> None:
+    def run(self, /) -> NoReturn:
         """
         Serve on the process's standard streams and exit the process with the protocol's
         status. It never returns: it raises `OSError` when standard output cannot be taken,
-        and `RuntimeError` when the plugin already served or failed to register a hook.
+        and `RuntimeError` when this builder is already consumed, because it served or a hook
+        failed to register.
         """
     def serve(self, /, stdin: BinaryIO, stdout: BinaryIO) -> int:
         """

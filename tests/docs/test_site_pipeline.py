@@ -79,11 +79,35 @@ def test_links_resolve_to_a_route_before_the_tag_and_never_to_main(
     assert "blob/main" not in body
 
 
-def test_a_release_candidate_links_at_its_rc_ref_and_a_final_at_its_tag() -> None:
-    assert build_site.release_ref("3.0.0-rc.9") == "rc/v3.0.0-rc.9"
-    assert build_site.release_ref("3.0.0") == "v3.0.0"
-    # The real build links repository files at the ref the repository really publishes.
-    assert build_site.RELEASE_TAG == build_site.release_ref(build_site.CORE_VERSION)
+def test_a_candidate_build_publishes_the_release_version_and_tag() -> None:
+    assert build_site.release_version("3.0.0-rc.9") == "3.0.0"
+    assert build_site.release_version("3.0.0") == "3.0.0"
+    assert build_site.RELEASE_TAG == f"v{build_site.CORE_VERSION}"
+    assert "-" not in build_site.CORE_VERSION
+
+
+def test_a_page_that_names_a_release_candidate_fails_the_build() -> None:
+    repo = build_site.REPO_URL
+    slug = repo.removeprefix("https://github.com/")
+    pages = {
+        "link.md": f"[x]({repo}/blob/rc/v1.2.3-rc.4/x.md)",
+        "version.md": "slopvac 1.2.3-rc.4",
+        "code.md": "Install slopvac `3.0.0-rc.17`, or `slopvac` `3.0.0-rc.17`",
+        "action.md": f"uses: {slug}@rc/v1.2.3-rc.4",
+        "pypi.md": "pip install slopvac==1.2.3rc4",
+        "placeholder.md": "slopvac 1.2.3, and `<version>-rc.<n>`",
+        # A plugin's own prerelease and another repository's candidate name no slopvac release.
+        "inventory.md": "| fence-tagger | 0.3.0-rc.1 |",
+        "plugin.md": "slopvac-plugin 1.2.3-rc.4, [y](https://example.test/blob/rc/v1.2.3-rc.4/y.md)",
+        "plugin-code.md": "slopvac-plugin `1.2.3-rc.4`",
+    }
+    assert [p.split(":", 1)[0] for p in build_site.candidate_pin_problems(pages)] == [
+        "link.md",
+        "version.md",
+        "code.md",
+        "action.md",
+        "pypi.md",
+    ]
 
 
 def test_a_route_to_a_missing_page_fails(tmp_path: Path) -> None:
@@ -493,7 +517,8 @@ def test_the_real_build_links_llms_files_under_the_docs_base(
     for name in ("llms.txt", "llms-full.txt"):
         urls = re.findall(r"https://\S+?/v3/\S*", pages[name])
         assert urls
-        assert all(u.startswith(f"{host}/preview/v3/") for u in urls), name
+        published = (f"{host}/preview/v3/", f"{host}/preview/schemas/v3/")
+        assert all(u.startswith(published) for u in urls), name
 
 
 def test_the_core_crate_and_the_sdk_bindings_do_not_wire_a_kind(tmp_path: Path) -> None:
@@ -558,6 +583,7 @@ def test_the_navigation_starts_with_install_and_quick_start(site: dict[str, str]
         "guides/quick-start.md",
         "guides/quick-start.md#step-1-create-a-config",
         "guides/ci.md",
+        f"{build_site.REPO_URL}/blob/{build_site.RELEASE_TAG}/docs/migrate-2-to-3.md",
     ]
     assert "cli/index.md" in [i["target"] for i in tree[3]["items"]]
 

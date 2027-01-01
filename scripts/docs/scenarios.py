@@ -491,7 +491,7 @@ def render_scenario(scenario: Scenario, level: int = 2, fixtures_url: str = "") 
     if scenario.summary:
         lines += [scenario.summary, ""]
     if scenario.hooks:
-        lines += ["Hooks that ran: " + ", ".join(scenario.hooks) + ".", ""]
+        lines += ["What ran: " + ", ".join(scenario.hooks) + ".", ""]
     lines += _input_lines(scenario, fixtures_url)
     for step in scenario.steps:
         lines += [("#" * (level + 1)) + line[3:] if line.startswith("###") else line

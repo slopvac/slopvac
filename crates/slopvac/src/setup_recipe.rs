@@ -24,10 +24,13 @@ use crate::errors::CliError;
 use crate::plugin_host::{self, ExpectedLaunch, RouteKind};
 use crate::rule_catalog::messages::RuleCatalogError;
 
-/// The refusal of a `--apply` or `--allow-path` given to a built-in harness.
+/// The refusal of a `--apply`, `--allow-path` or `--diff` given to a built-in harness. A built-in
+/// install has no plan to preview, so `--diff` would otherwise write the steering files that
+/// its reader asked only to see.
 pub(crate) fn recipe_only(m: &ArgMatches) -> Result<(), CliError> {
     for (flag, set) in [
         ("--apply", m.get_flag("apply")),
+        ("--diff", m.get_flag("diff")),
         ("--allow-path", m.get_many::<String>("allow-path").is_some()),
     ] {
         if set {

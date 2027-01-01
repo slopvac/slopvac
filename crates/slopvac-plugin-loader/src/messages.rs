@@ -43,7 +43,9 @@ pub(crate) enum PackMessage {
     },
     /// The config lists a plugin that the lock does not pin.
     #[code("plugin-not-locked")]
-    #[message("plugin `{id}` is not in the lock; run `slopvac plugins sync` to pin it")]
+    #[message(
+        "plugin `{id}` is in the config but not in the lock; restore the reviewed config and lock together, or save its entry, remove it, run `slopvac plugins add {id}` with its `--source` and `--version`, and restore any root `env` list"
+    )]
     NotLocked { id: String },
     /// The lock pins a plugin that the store does not hold.
     #[code("plugin-not-installed")]

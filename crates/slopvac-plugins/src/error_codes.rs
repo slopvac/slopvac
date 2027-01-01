@@ -235,7 +235,7 @@ pub(crate) const HOST_CODES: &[HostCode] = &[
     ),
     HostCode::new(
         EXTRACT_UNSUPPORTED,
-        "An `info` notice for content that an extractor skipped inside a document it read (section 5.5.4). A plugin lists the content in the result's `unsupported` field and sends no error number. The run exits 0.",
+        "An `info` notice for content that an extractor skipped inside a document it read (section 5.5.4). A plugin lists the content in the result's `unsupported` field and sends no error number. The notice itself leaves the run complete; the exit code comes from the rest of the run.",
     ),
     HostCode::new(
         "extract-output-invalid",

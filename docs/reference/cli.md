@@ -15,10 +15,10 @@ Usage: slopvac [OPTIONS] [COMMAND]
 | Argument | Description |
 | --- | --- |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
-`slopvac --version` prints the version. `slopvac --version --json` prints it as JSON that follows [version.schema.json](../../schemas/v3/version.schema.json).
+`slopvac --version`, or `-V`, prints the version. `slopvac --version --json` prints it as JSON that follows [version.schema.json](../../schemas/v3/version.schema.json). Every command takes `-h` for a short help and `--help` for the full one, and `slopvac help <COMMAND>` prints the help of a command.
 
 ### `slopvac lint`
 
@@ -32,35 +32,35 @@ Usage: slopvac lint [OPTIONS] [PATH]...
 | --- | --- |
 | `<PATH>...` | Files or directories to lint. |
 | `--stdin` | Lint one document from standard input. It is read as Markdown unless --language names another parser, and --mode code-comments needs --language. It takes no path, --diff-base, --diff-working-tree, --fix or --open. The input is UTF-8 and at most 64 MiB. |
-| `--stdin-filename` | Take the config of standard input from this path, which need not exist. Nothing is written to it. Standard input is read and checked first. When `exclude` covers the path, the input is then dropped with an input-excluded notice. |
-| `--language` | Name the parser for standard input. |
-| `--mode` | Input surface. Values: `prose`, `code-comments`. |
-| `--config` | Use this slopvac.toml instead of the nearest one. |
-| `--category` | Run only these categories or rules. Repeatable. A category that is not selected, directly or through one of its rules, counts for nothing in the score. |
-| `--disable` | Disable a category or a qualified rule ID. Repeatable. A disabled category counts for nothing in the score. |
-| `--format` | Report format. Without --format or a shorthand such as --json, the output decides. --out and --open write `html`, a terminal gets `pretty`, and other output gets `text`. `full` is `pretty` with the source line quoted under a caret. `json`, `codeclimate` and `rdjsonl` spell C1 controls and bidirectional characters as `\uXXXX` escapes (docs/contract/lint-report.md). `plugin:<PLUGIN>:<HOOK>` renders with a reporter hook that `[hooks] reporters` lists. Values: `text`, `pretty`, `full`, `json`, `github`, `sarif`, `rdjsonl`, `codeclimate`, `junit`, `checkstyle`, `markdown`, `html`. |
-| `--out` | Write the report here instead of standard output. |
-| `--open` | Open the HTML report in a browser. |
-| `--json` | Alias for --format json. |
-| `--github` | Alias for --format github. |
-| `--sarif` | Alias for --format sarif. |
-| `--rdjsonl` | Alias for --format rdjsonl. |
-| `--codeclimate` | Alias for --format codeclimate. |
-| `--junit` | Alias for --format junit. |
-| `--checkstyle` | Alias for --format checkstyle. |
-| `--markdown` | Alias for --format markdown. |
-| `--html` | Alias for --format html. |
-| `--min-score` | Fail below this 0-100 score. |
-| `--max-per-100-words` | Fail above this severity-weighted density. A document under 60 words has no density and never fails it. |
-| `--locale` | Deprecated, no effect: slopvac 3.0 has no spelling rule. Values: `en-US`, `en-GB`, `und`. |
-| `--diff-base` | Scope findings to lines added in REV...HEAD. Cannot be combined with --diff-working-tree or --stdin. |
-| `--diff-working-tree` | Scope findings to staged, unstaged and untracked changes. Cannot be combined with --diff-base or --stdin. |
-| `--fix` | Apply safe replacements. |
-| `--dry-run` | With `--fix`, print the diff of each fix and leave the linted files unchanged. The update check can still write its per-user cache. It takes a text-shaped format and refuses `--out` and `--open`. |
+| `--stdin-filename <PATH>` | Take the config of standard input from this path, which need not exist. Nothing is written to it. Standard input is read and checked first. When `exclude` covers the path, the input is then dropped with an input-excluded notice. |
+| `--language <LANG>` | Name the parser for standard input. Values: `html`, `markdown`, `mdx`, `rst`, `text`; with --mode code-comments: `c`, `clojure`, `cpp`, `csharp`, `css`, `dart`, `elixir`, `fsharp`, `go`, `haskell`, `java`, `javascript`, `julia`, `kotlin`, `less`, `lua`, `perl`, `php`, `powershell`, `proto`, `python`, `r`, `ruby`, `rust`, `scala`, `scss`, `shell`, `swift`, `toml`, `typescript`. |
+| `--mode <MODE>` | Input surface. Values: `prose`, `code-comments`. |
+| `--config <FILE>` | Use this slopvac.toml instead of the nearest one. |
+| `--category <CATEGORY>` | Run only these categories or rules. Repeatable. A category that is not selected, directly or through one of its rules, counts for nothing in the score. |
+| `--disable <DISABLE>` | Disable a category or a qualified rule ID. Repeatable. A disabled category counts for nothing in the score. |
+| `--format <FORMAT>` | Report format. Without --format or a shorthand such as `--json`, the output decides. --out and --open write `html`, a terminal gets `pretty`, and other output gets `text`. `full` is `pretty` with the source line quoted under a caret. `json`, `codeclimate` and `rdjsonl` spell C1 controls and bidirectional characters as `\uXXXX` escapes ([`docs/contract/lint-report.md`](../contract/lint-report.md)). `plugin:<PLUGIN>:<HOOK>` renders with a reporter hook that `[hooks] reporters` lists. On standard output a reporter's output is escaped for the terminal; `--out FILE` writes it unchanged. Values: `text`, `pretty`, `full`, `json`, `github`, `sarif`, `rdjsonl`, `codeclimate`, `junit`, `checkstyle`, `markdown`, `html`. |
+| `--out <FILE>` | Write the report to this file instead of standard output, which then gets one `report: <path>` line. |
+| `--open` | Open the report with the platform opener, `open` on macOS or `xdg-open` on Linux. It needs the `html` format, which is then the default. Without --out the page goes to a temporary `slopvac-report-*.html` file that stays after the run. When `CI` is set, or the opener fails, it prints a warning and the exit code stays as it is. |
+| `--json` | Alias for `--format json`. |
+| `--github` | Alias for `--format github`. |
+| `--sarif` | Alias for `--format sarif`. |
+| `--rdjsonl` | Alias for `--format rdjsonl`. |
+| `--codeclimate` | Alias for `--format codeclimate`. |
+| `--junit` | Alias for `--format junit`. |
+| `--checkstyle` | Alias for `--format checkstyle`. |
+| `--markdown` | Alias for `--format markdown`. |
+| `--html` | Alias for `--format html`. |
+| `--min-score <MIN-SCORE>` | Fail below this 0-100 score. |
+| `--max-per-100-words <MAX-PER-100-WORDS>` | Fail above this severity-weighted density. A document under 60 words has no density and never fails it. |
+| `--locale <TAG>` | Deprecated, no effect: slopvac 3.0 has no spelling rule. Values: `en-US`, `en-GB`, `und`. |
+| `--diff-base <REV>` | Scope findings to lines added in REV...HEAD. A target with no changed line, or outside the git work tree, is left out without a notice. A changed target that cannot be read as git reported it (a symbolic link, a file that is no longer regular, or one over the size cap) is skipped and makes the run incomplete. A scope that git cannot resolve refuses the whole run with `diff-scope-failed`. Cannot be combined with --diff-working-tree or --stdin. |
+| `--diff-working-tree` | Scope findings to staged, unstaged and untracked changes. Targets are left out, skipped or refused as with --diff-base. Cannot be combined with --diff-base or --stdin. |
+| `--fix` | Apply safe replacements: the fixes of the built-in rules and the edits of a trusted fixer plugin that `[[hooks.fixers]]` routes. A comment fix in source code is withheld, with the `fix-comment-unverified` notice, when slopvac cannot show that it leaves the code unchanged. |
+| `--dry-run` | With `--fix`, print the diff of each fix and leave the linted files unchanged. The update check can still write its per-user cache. It takes `--format` `text`, `pretty` or `full`, and refuses `--out` and `--open`. |
 | `--verbose` | Print a category table for each document, with findings, errors, warnings, density and score, in the text, pretty and full formats. |
-| `--explain-config` | Print each resolved setting with its source, then exit. Takes --format text or json. |
+| `--explain-config` | Print each resolved setting with its source, then exit. It needs a path or --stdin, as in `slopvac lint --explain-config README.md`. Takes `--format text` or `--format json`. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 ### `slopvac explain`
@@ -74,12 +74,12 @@ Usage: slopvac explain [OPTIONS] <RULE>
 | Argument | Description |
 | --- | --- |
 | `<RULE>` | Qualified rule ID. Required. |
-| `--format` | Output format. JSON spells C1 controls and bidirectional characters as \uXXXX escapes (docs/contract/lint-report.md). Values: `text`, `json`, `md`. Default: `text`. |
-| `--config` | Use this slopvac.toml instead of the nearest one. |
-| `--json` | Alias for --format json. |
-| `--md` | Alias for --format md. |
+| `--format <FORMAT>` | Output format. JSON spells C1 controls and bidirectional characters as `\uXXXX` escapes ([`docs/contract/lint-report.md`](../contract/lint-report.md)). Values: `text`, `json`, `md`. Default: `text`. |
+| `--config <FILE>` | Use this slopvac.toml instead of the nearest one. |
+| `--json` | Alias for `--format json`. |
+| `--md` | Alias for `--format md`. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 ### `slopvac rules`
@@ -92,16 +92,16 @@ Usage: slopvac rules [OPTIONS]
 
 | Argument | Description |
 | --- | --- |
-| `--category` | Only this category. Repeatable. A value that names no category is a usage error (exit 2). |
-| `--kind` | Only this match kind. Values: `tokens`, `pattern`, `substitution`, `metric`, `structure`, `capitalization`, `vocabulary`, `judgement`. |
-| `--genre` | Only rules in categories recommended for this genre or a genre it extends. |
+| `--category <CATEGORY>` | Only this category. Repeatable. A value that names no category is a usage error (exit 2). |
+| `--kind <KIND>` | Only this match kind. Values: `tokens`, `pattern`, `substitution`, `metric`, `structure`, `capitalization`, `vocabulary`, `judgement`. |
+| `--genre <GENRE>` | Only rules in categories recommended for this genre or a genre it extends. |
 | `--include-excluded` | With --genre, keep rules whose applies_to excludes the genre. |
-| `--format` | Output format. JSON spells C1 controls and bidirectional characters as \uXXXX escapes (docs/contract/lint-report.md). Values: `text`, `json`, `md`. Default: `text`. |
-| `--config` | Use this slopvac.toml instead of the nearest one. |
-| `--json` | Alias for --format json. |
-| `--md` | Alias for --format md. |
+| `--format <FORMAT>` | Output format. JSON spells C1 controls and bidirectional characters as `\uXXXX` escapes ([`docs/contract/lint-report.md`](../contract/lint-report.md)). Values: `text`, `json`, `md`. Default: `text`. |
+| `--config <FILE>` | Use this slopvac.toml instead of the nearest one. |
+| `--json` | Alias for `--format json`. |
+| `--md` | Alias for `--format md`. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 ### `slopvac init`
@@ -115,12 +115,12 @@ Usage: slopvac init [OPTIONS]
 | Argument | Description |
 | --- | --- |
 | `--force` | Overwrite an existing config file. |
-| `--path` | Config file to write. Default: `slopvac.toml`. |
+| `--path <FILE>` | Config file to write. Default: `slopvac.toml`. |
 | `--skip-agents` | Write the config only: no steering block and no skill. |
-| `--harness` | Set up steering for this harness. Repeatable. Default: agents. Values: `agents`, `codex`, `pi`, `omp`, `kiro`, `claude`, `opencode`. |
+| `--harness <HARNESS>` | Set up steering for this harness. Repeatable. Default: agents. Values: `agents`, `codex`, `pi`, `omp`, `kiro`, `claude`, `opencode`. |
 | `--no-skills` | Write the steering blocks but no slopvac-prose skill. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 ### `slopvac doctor`
@@ -133,11 +133,11 @@ Usage: slopvac doctor [OPTIONS]
 
 | Argument | Description |
 | --- | --- |
-| `--format` | Output format. JSON spells C1 controls and bidirectional characters as \uXXXX escapes (docs/contract/lint-report.md). Values: `text`, `json`. Default: `text`. |
-| `--config` | Use this slopvac.toml instead of the nearest one. |
-| `--json` | Alias for --format json. |
+| `--format <FORMAT>` | Output format. JSON spells C1 controls and bidirectional characters as `\uXXXX` escapes ([`docs/contract/lint-report.md`](../contract/lint-report.md)). Values: `text`, `json`. Default: `text`. |
+| `--config <FILE>` | Use this slopvac.toml instead of the nearest one. |
+| `--json` | Alias for `--format json`. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 ### `slopvac self`
@@ -151,7 +151,7 @@ Usage: slopvac self [OPTIONS] <COMMAND>
 | Argument | Description |
 | --- | --- |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 #### `slopvac self update`
@@ -165,7 +165,7 @@ Usage: slopvac self update [OPTIONS]
 | Argument | Description |
 | --- | --- |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 ### `slopvac lsp`
@@ -179,7 +179,7 @@ Usage: slopvac lsp [OPTIONS]
 | Argument | Description |
 | --- | --- |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 ### `slopvac migrate`
@@ -192,14 +192,14 @@ Usage: slopvac migrate [OPTIONS] [path]
 
 | Argument | Description |
 | --- | --- |
-| `<PATH>` | Project root Default: `.`. |
-| `--write` | Apply the changes instead of previewing them |
-| `--format` | The report format: text for a person, json for a program Values: `text`, `json`. Default: `text`. |
-| `--preserve-behavior` | Reproduce the 2.x profile gates with the core:legacy-&lt;profile&gt; style |
-| `--restore` | Undo the last --write from the backup |
-| `--force` | With --restore, also put back files that changed since the write |
+| `<PATH>` | Project root. Default: `.`. |
+| `--write` | Apply the changes instead of previewing them. |
+| `--format <FORMAT>` | The report format: `text` for a person, `json` for a program. Values: `text`, `json`. Default: `text`. |
+| `--preserve-behavior` | Reproduce the 2.x profile gates with the core:legacy-&lt;profile&gt; style. |
+| `--restore` | Undo the last --write from the backup. |
+| `--force` | With --restore, also put back files that changed since the write. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 ### `slopvac report`
@@ -214,16 +214,16 @@ Usage: slopvac report [OPTIONS] --title <TEXT> <CATEGORY>
 | Argument | Description |
 | --- | --- |
 | `<CATEGORY>` | The kind of report; it picks the issue form. Values: `bug`, `false-positive`, `missed-slop`, `mis-tagged`, `wrong-fix`, `new-rule`, `rule-improvement`, `tool-improvement`. Required. |
-| `--title` | The issue title, without the category prefix. Required. |
-| `--field` | A form field. Repeat for several fields, or several dropdown options. |
-| `--include-text` | Read the document sample for the `input` field from this file. |
-| `--body-file` | Write the previewed body to this file. The write replaces the file in one step. |
+| `--title <TEXT>` | The issue title, without the category prefix. Required. |
+| `--field <ID=VALUE>` | A form field. Repeat for several fields, or several dropdown options. |
+| `--include-text <FILE>` | Read the document sample for the `input` field from this file. |
+| `--body-file <FILE>` | Write the previewed body to this file. The write replaces the file in one step. |
 | `--gh` | Print the exact `gh issue create` command for the body file. It needs --body-file. |
 | `--yes` | With --gh: run that command after the preview. Offline mode refuses it. |
 | `--unattended` | With --gh: file without a preview step. A released build refuses it before it files: preview the post and get the user's approval first. |
 | `--open` | Open the prefilled issue form in a browser. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 #### `slopvac report consent`
@@ -237,7 +237,7 @@ Usage: slopvac report consent [OPTIONS] <COMMAND>
 | Argument | Description |
 | --- | --- |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 ##### `slopvac report consent on`
@@ -251,7 +251,7 @@ Usage: slopvac report consent on [OPTIONS]
 | Argument | Description |
 | --- | --- |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 ##### `slopvac report consent off`
@@ -265,7 +265,7 @@ Usage: slopvac report consent off [OPTIONS]
 | Argument | Description |
 | --- | --- |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 ##### `slopvac report consent show`
@@ -279,7 +279,7 @@ Usage: slopvac report consent show [OPTIONS]
 | Argument | Description |
 | --- | --- |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 ### `slopvac terms`
@@ -292,9 +292,9 @@ Usage: slopvac terms [OPTIONS] <COMMAND>
 
 | Argument | Description |
 | --- | --- |
-| `--config` | Use this slopvac.toml instead of the nearest one. |
+| `--config <FILE>` | Use this slopvac.toml instead of the nearest one. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 #### `slopvac terms list`
@@ -307,13 +307,13 @@ Usage: slopvac terms list [OPTIONS]
 
 | Argument | Description |
 | --- | --- |
-| `--kind` | Only terms of this kind |
-| `--builtin` | Include the built-in list |
-| `--patterns` | List the patterns of the terms files instead of the terms: the pattern, its description or -, and its file |
-| `--files` | Terms file (default: the files of the config that lint reads outside every override) |
-| `--config` | Use this slopvac.toml instead of the nearest one. |
+| `--kind <KIND>` | Only terms of this kind. |
+| `--builtin` | Include the built-in list. |
+| `--patterns` | List the patterns of the terms files instead of the terms: the pattern, its description or -, and its file. |
+| `--files <PATH>` | Terms file (default: the files of the config that lint reads outside every override). Repeatable. |
+| `--config <FILE>` | Use this slopvac.toml instead of the nearest one. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 #### `slopvac terms search`
@@ -326,11 +326,11 @@ Usage: slopvac terms search [OPTIONS] <query>
 
 | Argument | Description |
 | --- | --- |
-| `<QUERY>` | Text to find in a term or one of its variants Required. |
-| `--files` | Terms file (default: the files of the config that lint reads outside every override) |
-| `--config` | Use this slopvac.toml instead of the nearest one. |
+| `<QUERY>` | Text to find in a term or one of its variants. Required. |
+| `--files <PATH>` | Terms file (default: the files of the config that lint reads outside every override). Repeatable. |
+| `--config <FILE>` | Use this slopvac.toml instead of the nearest one. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 #### `slopvac terms add`
@@ -343,15 +343,15 @@ Usage: slopvac terms add [OPTIONS] <term>
 
 | Argument | Description |
 | --- | --- |
-| `<TERM>` | The spelling to accept. A term with no capital letter ignores case unless --case-sensitive is given Required. |
-| `--kind` | Kind of term: acronym, database, format, framework, identifier, jargon, language, library, platform, product, proper-noun, protocol, runtime, tool or vendor. A terms file may hold any kebab-case kind Values: `acronym`, `database`, `format`, `framework`, `identifier`, `jargon`, `language`, `library`, `platform`, `product`, `proper-noun`, `protocol`, `runtime`, `tool`, `vendor`. |
-| `--variant` | Another spelling of the term, kept with it. Repeatable |
-| `--ignore-case` | Accept the term in any case. Conflicts with --case-sensitive |
-| `--case-sensitive` | Match only the exact spelling; other casings are different words |
-| `--files` | Terms file (default: the files lint reads for each document; for a change, the one file that terms.files of the config lists, else .slopvac/terms.toml of the config) |
-| `--config` | Use this slopvac.toml instead of the nearest one. |
+| `<TERM>` | The spelling to accept. A term with no capital letter ignores case unless --case-sensitive is given. Required. |
+| `--kind <KIND>` | Kind of term: acronym, database, format, framework, identifier, jargon, language, library, platform, product, proper-noun, protocol, runtime, tool or vendor. A terms file may hold any kebab-case kind. |
+| `--variant <SPELLING>` | Another spelling of the term, kept with it. Repeatable. |
+| `--ignore-case` | Accept the term in any case. Conflicts with --case-sensitive. |
+| `--case-sensitive` | Match only the exact spelling; other casings are different words. |
+| `--files <PATH>` | Terms file (default: the files lint reads for each document; for a change, the one file that terms.files of the config lists, else .slopvac/terms.toml of the config). Repeatable. |
+| `--config <FILE>` | Use this slopvac.toml instead of the nearest one. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 #### `slopvac terms remove`
@@ -364,11 +364,11 @@ Usage: slopvac terms remove [OPTIONS] <term>
 
 | Argument | Description |
 | --- | --- |
-| `<TERM>` | The term to remove, spelled as the file has it Required. |
-| `--files` | Terms file (default: the files lint reads for each document; for a change, the one file that terms.files of the config lists, else .slopvac/terms.toml of the config) |
-| `--config` | Use this slopvac.toml instead of the nearest one. |
+| `<TERM>` | The term to remove, spelled as the file has it. Required. |
+| `--files <PATH>` | Terms file (default: the files lint reads for each document; for a change, the one file that terms.files of the config lists, else .slopvac/terms.toml of the config). Repeatable. |
+| `--config <FILE>` | Use this slopvac.toml instead of the nearest one. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 #### `slopvac terms check`
@@ -381,11 +381,11 @@ Usage: slopvac terms check [OPTIONS] <paths>...
 
 | Argument | Description |
 | --- | --- |
-| `<PATHS>...` | Files to check for terms spelled with the wrong case Required. |
-| `--files` | Terms file (default: the files lint reads for each document; for a change, the one file that terms.files of the config lists, else .slopvac/terms.toml of the config) |
-| `--config` | Use this slopvac.toml instead of the nearest one. |
+| `<PATHS>...` | Files to check for terms spelled with the wrong case. Required. |
+| `--files <PATH>` | Terms file (default: the files lint reads for each document; for a change, the one file that terms.files of the config lists, else .slopvac/terms.toml of the config). Repeatable. |
+| `--config <FILE>` | Use this slopvac.toml instead of the nearest one. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 #### `slopvac terms suggest`
@@ -398,13 +398,13 @@ Usage: slopvac terms suggest [OPTIONS] <paths>...
 
 | Argument | Description |
 | --- | --- |
-| `<PATHS>...` | Files or directories to read. A directory is walked as lint walks it, with the exclude lists of each file's config and of the configs that enclose it, or of the --config file alone when it is given. The walk takes only Markdown, MDX, HTML, reStructuredText and plain text, not the binary containers or configured extensions that lint also reads Required. |
-| `--min` | Only candidates seen at least N times Default: `2`. |
-| `--accept` | Add this suggested spelling to the terms file |
-| `--files` | Terms file (default: the files lint reads for each document; for a change, the one file that terms.files of the config lists, else .slopvac/terms.toml of the config) |
-| `--config` | Use this slopvac.toml instead of the nearest one. |
+| `<PATHS>...` | Files or directories to read. A directory is walked as lint walks it, with the exclude lists of each file's config and of the configs that enclose it, or of the --config file alone when it is given. The walk takes only Markdown, MDX, HTML, reStructuredText and plain text, not the binary containers or configured extensions that lint also reads. Required. |
+| `--min <N>` | Only candidates seen at least N times. Default: `2`. |
+| `--accept <TERM>` | Add this suggested spelling to the terms file. Repeatable. |
+| `--files <PATH>` | Terms file (default: the files lint reads for each document; for a change, the one file that terms.files of the config lists, else .slopvac/terms.toml of the config). Repeatable. |
+| `--config <FILE>` | Use this slopvac.toml instead of the nearest one. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 #### `slopvac terms import`
@@ -417,12 +417,12 @@ Usage: slopvac terms import [OPTIONS] --from <from> <file>
 
 | Argument | Description |
 | --- | --- |
-| `--from` | The tool that wrote the file Values: `vale`, `cspell`, `codespell`. Required. |
-| `<FILE>` | The word list to import Required. |
-| `--files` | Terms file (default: the files lint reads for each document; for a change, the one file that terms.files of the config lists, else .slopvac/terms.toml of the config) |
-| `--config` | Use this slopvac.toml instead of the nearest one. |
+| `--from <FROM>` | The tool that wrote the file. Values: `vale`, `cspell`, `codespell`. Required. |
+| `<FILE>` | The word list to import. Required. |
+| `--files <PATH>` | Terms file (default: the files lint reads for each document; for a change, the one file that terms.files of the config lists, else .slopvac/terms.toml of the config). Repeatable. |
+| `--config <FILE>` | Use this slopvac.toml instead of the nearest one. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 ### `slopvac genre`
@@ -435,10 +435,10 @@ Usage: slopvac genre [OPTIONS] <FILE>...
 
 | Argument | Description |
 | --- | --- |
-| `<FILE>...` | Plain-text files and directories, selected as lint selects them. A file that lint reads through an extractor, such as a DOCX or a mapped suffix, is refused with input-unsupported. A file whose own config sets code-comments mode is refused with genre-code-comments-mode Required. |
-| `--assign` | Assign a genre to files that match a glob, as a `[[genres]]` block would |
+| `<FILE>...` | Plain-text files and directories, selected as lint selects them. A file that lint reads through an extractor, such as a DOCX or a mapped suffix, is refused with input-unsupported. A file whose own config sets code-comments mode is refused with genre-code-comments-mode. Required. |
+| `--assign <GLOB=GENRE>` | Assign a genre to files that match a glob, as a `[[genres]]` block would. Repeatable. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 ### `slopvac validate`
@@ -451,12 +451,12 @@ Usage: slopvac validate [OPTIONS] [paths]...
 
 | Argument | Description |
 | --- | --- |
-| `<PATHS>...` | Documents or directories to check; none checks the config alone. Front matter in an .html file is not read, but its directives are. A directory walk skips .htm files, but an .htm file named here is checked. A file that the config excludes is skipped, even when named here |
-| `--config` | Use this config for every file and skip discovery |
-| `--schema` | Print a JSON Schema for editors and exit. Its `$ref`s are relative to its `$id`, so fetch the files they name from the same place Values: `frontmatter`, `config`. |
-| `-q`, `--quiet` | Print problems only |
+| `<PATHS>...` | Documents or directories to check; none checks the config alone. Front matter in an .html file is not read, but its directives are. A directory walk skips .htm files, but an .htm file named here is checked. A file that the config excludes is skipped, even when named here. |
+| `--config <CONFIG>` | Use this config for every file and skip discovery. |
+| `--schema <SCHEMA>` | Print a JSON Schema for editors and exit. Its `$ref`s are relative to its `$id`, so fetch the files they name from the same place. Values: `frontmatter`, `config`. |
+| `-q`, `--quiet` | Print problems only. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 ### `slopvac setup`
@@ -469,21 +469,21 @@ Usage: slopvac setup [OPTIONS] [HARNESS]
 
 | Argument | Description |
 | --- | --- |
-| `<HARNESS>` | Required unless --list is used Values: `agents`, `codex`, `pi`, `omp`, `kiro`, `claude`, `opencode`. |
-| `--apply` | Carry out the file changes of a plugin recipe's plan; without it, setup shows the plan and does not apply its file changes |
-| `--allow-path` | Let a plugin recipe write or remove this exact path, which the path policy would refuse; repeat it for each path |
-| `--list` | List supported harnesses |
-| `--remove` | Remove the managed block, skill and reviewer agent; keeps a skill another harness still uses, and refuses before any write if Codex's `AGENTS.override.md` cannot be looked up safely |
-| `--check` | Report whether the managed files are current without changing them |
-| `--diff` | With a plugin recipe, print the content setup would write to each file, escaped for a terminal |
-| `--format` | Output format: text, or json for a machine report (schema_version 3) Values: `text`, `json`. Default: `text`. |
-| `--root` | Project directory that holds the steering files Default: `.`. |
-| `--block` | Size of the steering block Values: `minimal`, `standard`. Default: `standard`. |
-| `--no-skill` | Install no slopvac-prose skill; deletes a managed one unless another harness still uses it, and refuses before any write if that skill is the steering file |
-| `--agent` | Install the reviewer agent file. `slopvac prime review` prints the instructions that tell your harness to call it; slopvac does not call it |
-| `--reviewer-model` | Model for the reviewer agent; use one from a different family than the author's model |
+| `<HARNESS>` | A built-in harness from the listed values, or a plugin recipe written `<PLUGIN>:<HARNESS>` (or the bare harness name that one recipe in `[hooks] recipes` claims); required unless --list is used. Values: `agents`, `codex`, `pi`, `omp`, `kiro`, `claude`, `opencode`. |
+| `--apply` | Carry out the file changes of a plugin recipe's plan; without it, setup shows the plan and does not apply its file changes. |
+| `--allow-path <PATH>` | Let a plugin recipe write or remove this exact path, which the path policy would refuse; repeat it for each path. |
+| `--list` | List supported harnesses. |
+| `--remove` | Remove the managed block, skill and reviewer agent; keeps a skill another harness still uses, and refuses before any write if Codex's `AGENTS.override.md` cannot be looked up safely. |
+| `--check` | Report whether the managed files are current without changing them. |
+| `--diff` | With a plugin recipe, print the content setup would write to each file, escaped for a terminal; a built-in harness refuses it, so use --check to preview one. |
+| `--format <FORMAT>` | Output format: `text`, or `json` for a machine report (schema_version 3). Values: `text`, `json`. Default: `text`. |
+| `--root <DIR>` | Project directory that holds the steering files of a built-in harness. For a plugin recipe it is where the search for the nearest slopvac.toml starts, and the recipe writes under that config's directory: with only ./slopvac.toml, `--root docs` writes under `.`. Default: `.`. |
+| `--block <BLOCK>` | Size of the steering block. Values: `minimal`, `standard`. Default: `standard`. |
+| `--no-skill` | Install no slopvac-prose skill; deletes a managed one unless another harness still uses it, and refuses before any write if that skill is the steering file. |
+| `--agent` | Install the reviewer agent file. `slopvac prime review` prints the instructions that tell your harness to call it; slopvac does not call it. |
+| `--reviewer-model <MODEL>` | Model for the reviewer agent; use one from a different family than the author's model. Requires --agent. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 ### `slopvac prime`
@@ -496,12 +496,12 @@ Usage: slopvac prime [OPTIONS] [TOPIC]
 
 | Argument | Description |
 | --- | --- |
-| `<TOPIC>` | A topic; omit it for the base guide Values: `write`, `review`, `report`, `diagrams`, `configure`, `migrate`, `setup`, `rules`. |
-| `--level` | Detail level for this run Values: `minimal`, `default`, `full`. |
-| `--type` | Review type, for the review topic Values: `mechanical`, `update`, `rewrite`. |
-| `--config` | Config file whose [guidance] table sets the level; --level overrides it |
+| `<TOPIC>` | A topic; omit it for the base guide. Values: `write`, `review`, `report`, `diagrams`, `configure`, `migrate`, `setup`, `rules`. |
+| `--level <LEVEL>` | Detail level for this run. Values: `minimal`, `default`, `full`. |
+| `--type <TYPE>` | Review type, for the review topic. Values: `mechanical`, `update`, `rewrite`. |
+| `--config <FILE>` | Config file whose [guidance] table sets the level; --level overrides it. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 ### `slopvac review`
@@ -514,18 +514,18 @@ Usage: slopvac review [OPTIONS] --original <FILE> <REVISED>
 
 | Argument | Description |
 | --- | --- |
-| `<REVISED>` | The revised document Required. |
-| `--original` | The document before the revision Required. |
-| `--type` | Review type; auto picks from the change Values: `auto`, `mechanical`, `update`, `rewrite`. Default: `auto`. |
-| `--genre` | The document's genre |
-| `--extra` | Checks to add beyond the changed claims Default: `0`. |
-| `--scope-approved` | The user confirmed the scope |
-| `--reviewer-model` | Model that reviews; it should differ from the author's |
-| `--author-model` | Model that wrote the revision; overrides [review] author_model |
-| `--dry-run` | Print the exact payload and call no provider |
-| `--config` | Use this slopvac.toml instead of the nearest one. |
+| `<REVISED>` | The revised document. Required. |
+| `--original <FILE>` | The document before the revision. Required. |
+| `--type <TYPE>` | Review type; auto picks the least type that covers the change. `mechanical` sends the provider nothing, `update` sends each changed passage with its original, each added sentence and each deleted sentence, and `rewrite` sends the original and the revised documents whole. Values: `auto`, `mechanical`, `update`, `rewrite`. Default: `auto`. |
+| `--genre <GENRE>` | The document's genre. |
+| `--extra <N>` | Checks to add beyond the changed claims. Default: `0`. |
+| `--scope-approved` | The user confirmed the scope. |
+| `--reviewer-model <MODEL>` | Model that reviews; it should differ from the author's. |
+| `--author-model <MODEL>` | Model that wrote the revision; overrides [review] author_model. |
+| `--dry-run` | Print the exact payload that the type would send and call no provider; it needs no configured provider. |
+| `--config <FILE>` | Use this slopvac.toml instead of the nearest one. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 ### `slopvac claims`
@@ -538,11 +538,11 @@ Usage: slopvac claims [OPTIONS] --original <FILE> <REVISED>
 
 | Argument | Description |
 | --- | --- |
-| `<REVISED>` | The revised document Required. |
-| `--original` | The document before the revision Required. |
-| `--format` | Output format Values: `json`, `text`. Default: `json`. |
+| `<REVISED>` | The revised document. Required. |
+| `--original <FILE>` | The document before the revision. Required. |
+| `--format <FORMAT>` | Output format. Values: `json`, `text`. Default: `json`. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 ### `slopvac plugins`
@@ -556,7 +556,7 @@ Usage: slopvac plugins [OPTIONS] [COMMAND]
 | Argument | Description |
 | --- | --- |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 #### `slopvac plugins list`
@@ -569,10 +569,10 @@ Usage: slopvac plugins list [OPTIONS]
 
 | Argument | Description |
 | --- | --- |
-| `--format` | Output format. JSON spells C1 controls and bidirectional characters as \uXXXX escapes (docs/contract/lint-report.md). Values: `text`, `json`. Default: `text`. |
-| `--json` | Alias for --format json. |
+| `--format <FORMAT>` | Output format. JSON spells C1 controls and bidirectional characters as `\uXXXX` escapes ([`docs/contract/lint-report.md`](../contract/lint-report.md)). Values: `text`, `json`. Default: `text`. |
+| `--json` | Alias for `--format json`. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 #### `slopvac plugins add`
@@ -586,14 +586,14 @@ Usage: slopvac plugins add [OPTIONS] <id>
 | Argument | Description |
 | --- | --- |
 | `<ID>` | The plugin id. Required. |
-| `--source` | The plugin's source: an oci:// repository, a path in the project, an https:// archive or a git+https:// URL pinned to a commit. |
-| `--version` | The version requirement of the entry, such as `^1.2`. Without it, add locks version X.Y.Z and writes `^X.Y.Z`: the newest stable version of an `oci://` source, or the version in the manifest of any other source. |
-| `--namespace` | Read the listing in this namespace, when the indexes list the id in several. |
-| `--index` | Search only the configured index with this name. |
-| `--format` | Output format. JSON spells C1 controls and bidirectional characters as \uXXXX escapes (docs/contract/lint-report.md). Values: `text`, `json`. Default: `text`. |
-| `--json` | Alias for --format json. |
+| `--source <SOURCE>` | The plugin's source: an oci:// repository, a path in the project, an https:// archive or a git+https:// URL pinned to a commit. |
+| `--version <REQ>` | The version requirement of the entry, such as `^1.2`. Without it, add locks version X.Y.Z and writes `^X.Y.Z`: the newest stable version of an `oci://` source, or the version in the manifest of any other source. |
+| `--namespace <NAMESPACE>` | Read the listing in this namespace, when the indexes list the id in several. |
+| `--index <NAME>` | Search only the configured index with this name. |
+| `--format <FORMAT>` | Output format. JSON spells C1 controls and bidirectional characters as `\uXXXX` escapes ([`docs/contract/lint-report.md`](../contract/lint-report.md)). Values: `text`, `json`. Default: `text`. |
+| `--json` | Alias for `--format json`. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 #### `slopvac plugins search`
@@ -607,11 +607,11 @@ Usage: slopvac plugins search [OPTIONS] <query>
 | Argument | Description |
 | --- | --- |
 | `<QUERY>` | Words to look for in plugin ids and descriptions. Required. |
-| `--index` | Search only the configured index with this name. |
-| `--format` | Output format. JSON spells C1 controls and bidirectional characters as \uXXXX escapes (docs/contract/lint-report.md). Values: `text`, `json`. Default: `text`. |
-| `--json` | Alias for --format json. |
+| `--index <NAME>` | Search only the configured index with this name. |
+| `--format <FORMAT>` | Output format. JSON spells C1 controls and bidirectional characters as `\uXXXX` escapes ([`docs/contract/lint-report.md`](../contract/lint-report.md)). Values: `text`, `json`. Default: `text`. |
+| `--json` | Alias for `--format json`. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 #### `slopvac plugins sync`
@@ -625,10 +625,10 @@ Usage: slopvac plugins sync [OPTIONS]
 | Argument | Description |
 | --- | --- |
 | `--allow-provenance-downgrade` | Skip the provenance floor check. A lock entry is then accepted when its source kind, registry or namespace differs from the one locked with a verified signature. `update` also accepts an entry that records no signature. `sync` and `trust` still refuse an unsigned OCI entry and verify its signature. |
-| `--format` | Output format. JSON spells C1 controls and bidirectional characters as \uXXXX escapes (docs/contract/lint-report.md). Values: `text`, `json`. Default: `text`. |
-| `--json` | Alias for --format json. |
+| `--format <FORMAT>` | Output format. JSON spells C1 controls and bidirectional characters as `\uXXXX` escapes ([`docs/contract/lint-report.md`](../contract/lint-report.md)). Values: `text`, `json`. Default: `text`. |
+| `--json` | Alias for `--format json`. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 #### `slopvac plugins status`
@@ -642,7 +642,7 @@ Usage: slopvac plugins status [OPTIONS]
 | Argument | Description |
 | --- | --- |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 #### `slopvac plugins outdated`
@@ -655,10 +655,10 @@ Usage: slopvac plugins outdated [OPTIONS]
 
 | Argument | Description |
 | --- | --- |
-| `--format` | Output format. JSON spells C1 controls and bidirectional characters as \uXXXX escapes (docs/contract/lint-report.md). Values: `text`, `json`. Default: `text`. |
-| `--json` | Alias for --format json. |
+| `--format <FORMAT>` | Output format. JSON spells C1 controls and bidirectional characters as `\uXXXX` escapes ([`docs/contract/lint-report.md`](../contract/lint-report.md)). Values: `text`, `json`. Default: `text`. |
+| `--json` | Alias for `--format json`. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 #### `slopvac plugins update`
@@ -673,10 +673,10 @@ Usage: slopvac plugins update [OPTIONS] [id]...
 | --- | --- |
 | `<ID>...` | Update only these plugins. Default: every locked plugin. |
 | `--allow-provenance-downgrade` | Skip the provenance floor check. A lock entry is then accepted when its source kind, registry or namespace differs from the one locked with a verified signature. `update` also accepts an entry that records no signature. `sync` and `trust` still refuse an unsigned OCI entry and verify its signature. |
-| `--format` | Output format. JSON spells C1 controls and bidirectional characters as \uXXXX escapes (docs/contract/lint-report.md). Values: `text`, `json`. Default: `text`. |
-| `--json` | Alias for --format json. |
+| `--format <FORMAT>` | Output format. JSON spells C1 controls and bidirectional characters as `\uXXXX` escapes ([`docs/contract/lint-report.md`](../contract/lint-report.md)). Values: `text`, `json`. Default: `text`. |
+| `--json` | Alias for `--format json`. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 #### `slopvac plugins trust`
@@ -692,7 +692,7 @@ Usage: slopvac plugins trust [OPTIONS] <id>
 | `<ID>` | The plugin id. Required. |
 | `--allow-provenance-downgrade` | Skip the provenance floor check. A lock entry is then accepted when its source kind, registry or namespace differs from the one locked with a verified signature. `update` also accepts an entry that records no signature. `sync` and `trust` still refuse an unsigned OCI entry and verify its signature. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 #### `slopvac plugins untrust`
@@ -707,7 +707,7 @@ Usage: slopvac plugins untrust [OPTIONS] <id>
 | --- | --- |
 | `<ID>` | The plugin id. Required. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 #### `slopvac plugins pin`
@@ -722,10 +722,10 @@ Usage: slopvac plugins pin [OPTIONS] --key <FILE> <namespace> <fingerprint>
 | --- | --- |
 | `<NAMESPACE>` | The publisher namespace. Required. |
 | `<FINGERPRINT>` | The key fingerprint: 64 lowercase hex digits. Required. |
-| `--key` | The publisher's minisign.pub file, or a file with only its base64 line. At most 4 KiB. Required. |
-| `--registry` | The registry host. Default: ghcr.io. Default: `ghcr.io`. |
+| `--key <FILE>` | The publisher's minisign.pub file, or a file with only its base64 line. At most 4 KiB. Required. |
+| `--registry <HOST>` | The registry host. Default: `ghcr.io`. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 #### `slopvac plugins rotate`
@@ -740,12 +740,12 @@ Usage: slopvac plugins rotate [OPTIONS] --statement <FILE> --old-signature <FILE
 | --- | --- |
 | `<NAMESPACE>` | The publisher namespace. Required. |
 | `<FINGERPRINT>` | The fingerprint of the new key: 64 lowercase hex digits. Required. |
-| `--statement` | The rotation statement file. At most 4 KiB. Required. |
-| `--old-signature` | The signature of the statement by the pinned key. At most 4 KiB. Required. |
-| `--new-signature` | The signature of the statement by the new key. At most 4 KiB. Required. |
-| `--registry` | The registry host. Default: ghcr.io. Default: `ghcr.io`. |
+| `--statement <FILE>` | The rotation statement file. At most 4 KiB. Required. |
+| `--old-signature <FILE>` | The signature of the statement by the pinned key. At most 4 KiB. Required. |
+| `--new-signature <FILE>` | The signature of the statement by the new key. At most 4 KiB. Required. |
+| `--registry <HOST>` | The registry host. Default: `ghcr.io`. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 #### `slopvac plugins new`
@@ -759,10 +759,10 @@ Usage: slopvac plugins new [OPTIONS] <name>
 | Argument | Description |
 | --- | --- |
 | `<NAME>` | The id of the new plugin. Required. |
-| `--kind` | The kind of the new plugin. Default: data, the one kind this command creates. Values: `data`. Default: `data`. |
-| `--dir` | The directory to create the plugin in. Default: a directory named after the id. |
+| `--kind <KIND>` | The kind of the new plugin. This command creates data plugins only. Values: `data`. Default: `data`. |
+| `--dir <PATH>` | The directory to create the plugin in. Default: a directory named after the id. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 #### `slopvac plugins validate`
@@ -777,7 +777,7 @@ Usage: slopvac plugins validate [OPTIONS] [PATH]
 | --- | --- |
 | `<PATH>` | The plugin directory. Default: the current directory. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 #### `slopvac plugins test`
@@ -792,7 +792,7 @@ Usage: slopvac plugins test [OPTIONS] [PATH]
 | --- | --- |
 | `<PATH>` | The plugin directory. Default: the current directory. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 #### `slopvac plugins build`
@@ -806,10 +806,10 @@ Usage: slopvac plugins build [OPTIONS] --to <oci://HOST/NAMESPACE/NAME> --key-id
 | Argument | Description |
 | --- | --- |
 | `<PATH>` | The plugin directory. Default: the current directory. |
-| `--to` | The repository the artifact is for. Its namespace goes into the signed statement. Required. |
-| `--key-id` | The minisign key id that signs the statement: 16 hex digits. Required. |
+| `--to <oci://HOST/NAMESPACE/NAME>` | The repository the artifact is for. Its namespace goes into the signed statement. Required. |
+| `--key-id <HEX>` | The minisign key id that signs the statement: 16 hex digits. Required. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 #### `slopvac plugins publish`
@@ -823,12 +823,12 @@ Usage: slopvac plugins publish [OPTIONS] --to <oci://HOST/NAMESPACE/NAME> --sign
 | Argument | Description |
 | --- | --- |
 | `<PATH>` | The plugin directory. Default: the current directory. |
-| `--to` | The repository to publish to: the one that plugins build was given. Required. |
-| `--signature` | The minisign signature of the statement that plugins build wrote. Required. |
-| `--format` | Output format. JSON spells C1 controls and bidirectional characters as \uXXXX escapes (docs/contract/lint-report.md). Values: `text`, `json`. Default: `text`. |
-| `--json` | Alias for --format json. |
+| `--to <oci://HOST/NAMESPACE/NAME>` | The repository to publish to: the one that plugins build was given. Required. |
+| `--signature <FILE>` | The minisign signature of the statement that plugins build wrote. Required. |
+| `--format <FORMAT>` | Output format. JSON spells C1 controls and bidirectional characters as `\uXXXX` escapes ([`docs/contract/lint-report.md`](../contract/lint-report.md)). Values: `text`, `json`. Default: `text`. |
+| `--json` | Alias for `--format json`. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 ### `slopvac completions`
@@ -843,7 +843,7 @@ Usage: slopvac completions [OPTIONS] <SHELL>
 | --- | --- |
 | `<SHELL>` | Values: `bash`, `elvish`, `fish`, `powershell`, `zsh`. Required. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 ### `slopvac man`
@@ -856,9 +856,9 @@ Usage: slopvac man [OPTIONS]
 
 | Argument | Description |
 | --- | --- |
-| `--out-dir` | Write one page per command into this directory. Default: print the main page. |
+| `--out-dir <DIR>` | Write one page per command into this directory. Default: print the main page. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 ### `slopvac onboard`
@@ -872,7 +872,7 @@ Usage: slopvac onboard [OPTIONS]
 | Argument | Description |
 | --- | --- |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |
 
 ### `slopvac reference`
@@ -885,8 +885,8 @@ Usage: slopvac reference [OPTIONS]
 
 | Argument | Description |
 | --- | --- |
-| `--write` | Write the reference to this file instead of standard output. |
+| `--write <FILE>` | Write the reference to this file instead of standard output. |
 | `--check` | Compare the --write file with the reference; exit 1 when it is missing or differs. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |
-| `--color` | Colour output. NO_COLOR is honoured. Values: `auto`, `always`, `never`. |
+| `--color <WHEN>` | Colour output. NO_COLOR turns colour off unless --color or --no-color is given. Values: `auto`, `always`, `never`. |
 | `--no-color` | Alias for --color never. |

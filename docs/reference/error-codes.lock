@@ -148,6 +148,7 @@ cli-help-lint-explain-config text
 cli-help-lint-fix text
 cli-help-lint-format text
 cli-help-lint-language text
+cli-help-lint-language-comments text
 cli-help-lint-locale text
 cli-help-lint-max-per-100-words text
 cli-help-lint-min-score text
@@ -267,6 +268,7 @@ cli-reference-check-needs-write text
 cli-reference-current text
 cli-reference-default text
 cli-reference-read-failed text
+cli-reference-repeatable text
 cli-reference-required text
 cli-reference-values text
 cli-reference-write-failed text

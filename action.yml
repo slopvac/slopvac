@@ -58,15 +58,16 @@ inputs:
   reporter:
     description: >-
       auto, review, annotations or none. auto tries a reviewdog pull request
-      review with suggestions for a same-repository pull request when the
-      workflow actor is not dependabot[bot] or renovate[bot], and falls back to annotations when the review
-      fails (for example a read-only token). Other pull requests use
-      annotations. Pushes report through a check run. A failed post only warns.
+      review with suggestions for a same-repository pull request, unless the
+      workflow actor is `dependabot[bot]` or `renovate[bot]`. When the review
+      fails (for example a read-only token), auto falls back to annotations.
+      Other pull requests use annotations. Pushes report through a check run.
+      A failed post raises a warning and does not fail the job.
       reviewdog posts only findings on lines the pull request adds, while the
       gate counts every finding of the linted files. none stops the posting
       only: the lint step still writes the rdjsonl report, and a failure to
       write it fails the job. Any other reporter value fails the report step.
-      That step runs only when the lint step wrote the rdjsonl report, so the
+      That step runs only when the lint step wrote the rdjsonl report. So the
       value goes unchecked when there is no target path, when the install or
       the plugin sync fails, and when the report cannot be written.
     required: false

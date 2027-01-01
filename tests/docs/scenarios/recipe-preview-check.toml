@@ -1,6 +1,6 @@
 id = "recipe-preview-check"
 title = "Preview and check a plugin recipe"
-summary = "A recipe plans files and writes nothing. Without `--apply`, setup prints the plan, and `--check` compares the plan with the tree."
+summary = "A recipe plans files. Without `--apply`, the host writes none of the files in the plan: setup prints the plan, and `--check` compares the plan with the tree. Both still run the plugin program, with your rights and no sandbox."
 example = false
 hooks = ["recipe"]
 gate = "recipe-preview-check"
@@ -100,7 +100,7 @@ files_after = [
   ".slopvac/plugins.lock",
   ".slopvac/plugins.lock.guard",
 ]
-note = "The plan names each file, and no file exists yet."
+note = "The plan names each file, and no file exists yet. The preview has already run the plugin program, so preview only a plugin you trust."
 [steps.expect]
 mode = "plan"
 exit = 0
@@ -120,6 +120,6 @@ files_after = [
   ".slopvac/plugins.lock",
   ".slopvac/plugins.lock.guard",
 ]
-note = "Exit 1 means the tree does not match the plan. The check writes nothing."
+note = "Exit 1 means the tree does not match the plan. The host writes none of the files in the plan."
 [steps.expect]
 mode = "check"

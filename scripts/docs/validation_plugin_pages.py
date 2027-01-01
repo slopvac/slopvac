@@ -1,7 +1,7 @@
 """The ``guides/validation-plugins.md`` page, rendered from ``examples/validation-plugins/index.toml``.
 
-The table lists every validation plugin with its type, language, hook kind, sentinel, refusal,
-the walk-through cards it serves and links to its sources.
+The table lists every validation plugin with its type, language, hook kind, sentinel, refusal
+and links to its sources.
 ``crates/slopvac/tests/it/validation_plugins.rs`` runs the same index entry by entry, so the page
 lists only what the tests run.
 """
@@ -23,7 +23,7 @@ INDEX = (
 
 LANGUAGE_NAMES = {"rust": "Rust", "typescript": "TypeScript", "python": "Python"}
 
-COLUMNS = ("Plugin", "Type", "Language", "Hook kind", "Sentinel", "Refusal", "Cards")
+COLUMNS = ("Plugin", "Type", "Language", "Hook kind", "Sentinel", "Refusal")
 # With a repository URL, the page adds a column that links the pack and its fixture.
 PAGE_COLUMNS = (*COLUMNS, "Sources")
 # Where a plugin or fixture path of the index is in the repository.
@@ -52,7 +52,6 @@ def rows(index: Path = INDEX, language: str | None = None) -> list[tuple[str, ..
                 "none" if e["decorator"] == "none" else f"`{e['decorator']}`",
                 e["sentinel"],
                 refusal,
-                ", ".join(e["cards"]),
             )
         )
     return out
@@ -108,10 +107,9 @@ def generate_validation_plugins(
         "These packs, under `examples/validation-plugins` in the repository, cover the plugin "
         "surface: the data-only `provides` slots and the eight hook kinds of "
         f"the {_names(published)} SDK{'s' if len(published) > 1 else ''}. "
-        "Each has a valid sentinel. Each also has one refusal, except the packs whose refusal "
-        "column says `none`, which have a sentinel only. The fixture of a pack holds the exact "
-        "exit codes and JSON fields that the test suite checks against the built binary. The "
-        "Cards column names the walk-through cards of the release test that use the pack.",
+        "Each has a valid sentinel. The refusal column says what slopvac refuses for a pack; "
+        "`none` marks a pack with a sentinel only. The fixture of a pack holds the exact exit "
+        "codes and JSON fields that the test suite checks against the built binary.",
     ]
     if source_url:
         lines += [

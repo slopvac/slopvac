@@ -82,8 +82,17 @@ fn arguments(out: &mut String, cmd: &Command) {
     }
     out.push_str("| Argument | Description |\n| --- | --- |\n");
     for arg in args {
-        let help = arg.get_help().map_or_default(|h| markdown(&h.to_string()));
-        let text = [help, choices(arg), default_value(arg), required(arg)].join(" ");
+        let help = arg
+            .get_help()
+            .map_or_default(|h| sentence(&markdown(&h.to_string())));
+        let text = [
+            help.clone(),
+            repeatable(arg, &help),
+            choices(arg, &help),
+            default_value(arg),
+            required(arg),
+        ]
+        .join(" ");
         let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
         let _ = writeln!(out, "| {} | {} |", name(arg), text.replace('|', "\\|"));
     }
@@ -103,9 +112,49 @@ fn name(arg: &Arg) -> String {
         return format!("`<{shown}>{many}`");
     }
     let short = arg.get_short().map(|c| format!("`-{c}`, "));
+    let value = placeholder(arg);
     match arg.get_long() {
-        Some(long) => format!("{}`--{long}`", short.unwrap_or_default()),
-        None => format!("`{}`", arg.get_id()),
+        Some(long) => format!("{}`--{long}{value}`", short.unwrap_or_default()),
+        None => format!("`{}{value}`", arg.get_id()),
+    }
+}
+
+/// The value an option takes as its help shows it, such as ` <ID=VALUE>`: each value name in
+/// angle brackets, with `...` when one occurrence takes more than one value. Empty for a flag.
+fn placeholder(arg: &Arg) -> String {
+    if !takes_value(arg) {
+        return String::new();
+    }
+    let names: Vec<String> = arg.get_value_names().map_or_else(
+        || vec![arg.get_id().as_str().to_uppercase()],
+        |names| names.iter().map(ToString::to_string).collect(),
+    );
+    let many = match arg.get_num_args() {
+        Some(n) if n.max_values() > 1 && names.len() == 1 => "...",
+        _ => "",
+    };
+    let shown: Vec<String> = names.iter().map(|n| format!("<{n}>")).collect();
+    format!(" {}{many}", shown.join(" "))
+}
+
+/// `Repeatable.` for an option that collects one value per occurrence, unless its help already
+/// says how to repeat it.
+fn repeatable(arg: &Arg, help: &str) -> String {
+    let appends = matches!(arg.get_action(), clap::ArgAction::Append);
+    if arg.is_positional() || !appends || help.to_ascii_lowercase().contains("repeat") {
+        String::new()
+    } else {
+        CliPhrase::ReferenceRepeatable.as_static().to_owned()
+    }
+}
+
+/// `help` ending in a full stop, so the value list that follows reads as a new sentence.
+fn sentence(help: &str) -> String {
+    let trimmed = help.trim_end();
+    if trimmed.is_empty() || trimmed.ends_with(['.', '!', '?', ':']) {
+        trimmed.to_owned()
+    } else {
+        format!("{trimmed}.")
     }
 }
 
@@ -113,14 +162,18 @@ fn takes_value(arg: &Arg) -> bool {
     arg.get_action().takes_values()
 }
 
-fn choices(arg: &Arg) -> String {
+fn choices(arg: &Arg, help: &str) -> String {
     if !takes_value(arg) {
         return String::new();
     }
-    let values: Vec<_> = arg
-        .get_possible_values()
+    let possible = arg.get_possible_values();
+    let shown: Vec<_> = possible.iter().filter(|v| !v.is_hide_set()).collect();
+    // An option whose help already names each value hides clap's list; it is not repeated.
+    if arg.is_hide_possible_values_set() && shown.iter().all(|v| help.contains(v.get_name())) {
+        return String::new();
+    }
+    let values: Vec<_> = shown
         .iter()
-        .filter(|v| !v.is_hide_set())
         .map(|v| format!("`{}`", v.get_name()))
         .collect();
     if values.is_empty() {
@@ -159,27 +212,50 @@ fn required(arg: &Arg) -> String {
     }
 }
 
-/// `--version`, which no argument table of clap's tree states.
+/// `--version` and the help forms, which no argument table of clap's tree states.
 fn root_notes(out: &mut String) {
     out.push_str(
-        "`slopvac --version` prints the version. `slopvac --version --json` prints it as JSON \
-         that follows [version.schema.json](../../schemas/v3/version.schema.json).\n\n",
+        "`slopvac --version`, or `-V`, prints the version. `slopvac --version --json` prints it \
+         as JSON that follows [version.schema.json](../../schemas/v3/version.schema.json). Every \
+         command takes `-h` for a short help and `--help` for the full one, and \
+         `slopvac help <COMMAND>` prints the help of a command.\n\n",
     );
 }
 
-/// Help text as Markdown: `<` and `>` outside code spans would read as HTML tags.
+/// Help text as Markdown: `<` and `>` outside code spans would read as HTML tags, and a code
+/// span that names a page under `docs/` becomes a link to it from `docs/reference/`.
 fn markdown(text: &str) -> String {
-    text.split('`')
+    let parts: Vec<&str> = text.split('`').collect();
+    // An odd number of backticks leaves the last one unclosed: it stays as written.
+    let closed = if parts.len().is_multiple_of(2) {
+        parts.len() - 1
+    } else {
+        parts.len()
+    };
+    parts
+        .iter()
         .enumerate()
         .map(|(i, part)| {
             if i % 2 == 0 {
                 part.replace('<', "&lt;").replace('>', "&gt;")
+            } else if i < closed {
+                doc_link(part).unwrap_or_else(|| format!("`{part}`"))
             } else {
-                part.to_owned()
+                format!("`{part}")
             }
         })
-        .collect::<Vec<_>>()
-        .join("`")
+        .collect::<String>()
+}
+
+/// The link that a code span naming a Markdown page under `docs/` becomes, such as
+/// `` [`docs/contract/cli.md`](../contract/cli.md) ``; `None` for any other span.
+fn doc_link(span: &str) -> Option<String> {
+    let page = span.strip_prefix("docs/")?;
+    let stem = page.strip_suffix(".md")?;
+    let plain = stem
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '-' | '_'));
+    plain.then(|| format!("[`{span}`](../{page})"))
 }
 
 #[cfg(test)]
@@ -201,7 +277,7 @@ mod tests {
             .expect("a section for `add`");
         assert!(!root.contains("`--version`"), "{out}");
         assert!(
-            add.contains("| `--version` | The version requirement. |"),
+            add.contains("| `--version <VERSION>` | The version requirement. |"),
             "{out}"
         );
     }

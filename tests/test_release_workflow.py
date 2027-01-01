@@ -712,6 +712,29 @@ def test_a_later_push_queued_behind_the_bump_leaves_the_bump_dispatch(history, g
     }
 
 
+def docs_deploy_dispatches(github, tmp_path, *, prerelease: bool) -> list[str]:
+    tag = "rc/v3.0.0-rc.1" if prerelease else "v3.0.0"
+    context: dict[str, object] = {
+        "inputs.plan": json.dumps(
+            {"announcement_tag": tag, "announcement_is_prerelease": prerelease}
+        ),
+        "github.token": "token",
+    }
+    assert run_steps(AFTER_JOBS["smoke"]["steps"], context, github, tmp_path) is None
+    return [line for line in lines(github["dispatches"]) if "docs-deploy.yml" in line]
+
+
+def test_the_docs_deploy_is_dispatched_with_the_announced_stable_tag(github, tmp_path):
+    """The run on main builds the tagged commit (scripts/docs/release_tag.py), not main."""
+    assert docs_deploy_dispatches(github, tmp_path, prerelease=False) == [
+        "workflow run docs-deploy.yml --repo slopvac/slopvac --ref main -f tag=v3.0.0"
+    ]
+
+
+def test_a_candidate_dispatches_no_docs_deploy(github, tmp_path):
+    assert docs_deploy_dispatches(github, tmp_path, prerelease=True) == []
+
+
 BRANCH_JOB = AFTER_JOBS["branch"]
 
 

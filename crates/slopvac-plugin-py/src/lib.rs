@@ -79,6 +79,24 @@ delegate_extract!(Callback(Py<PyAny>) => pyo3::type_hint_subscript!(
 ));
 delegate_extract!(BinaryIo(Py<PyAny>) => pyo3::type_hint_identifier!("typing", "BinaryIO"));
 
+/// The return of a method that never returns, such as `run`: the stub says `NoReturn`. It has
+/// no value, so no conversion ever runs.
+enum Never {}
+
+impl<'py> IntoPyObject<'py> for Never {
+    type Target = PyAny;
+    type Output = Bound<'py, PyAny>;
+    type Error = PyErr;
+
+    #[cfg(feature = "stub-gen")]
+    const OUTPUT_TYPE: pyo3::inspect::PyStaticExpr =
+        pyo3::type_hint_identifier!("typing", "NoReturn");
+
+    fn into_pyobject(self, _py: Python<'py>) -> Result<Self::Output, Self::Error> {
+        match self {}
+    }
+}
+
 /// A plugin under construction: the driver's `Plugin` builder, which the Python `Plugin`
 /// fills as its decorators run, until `run` or `serve` takes it. A setup the driver refuses (a bad name, version,
 /// limit or hook) raises `ValueError`. A builder that `run` or `serve` has already taken, or
@@ -209,8 +227,9 @@ impl Builder {
 
     /// Serve on the process's standard streams and exit the process with the protocol's
     /// status. It never returns: it raises `OSError` when standard output cannot be taken,
-    /// and `RuntimeError` when the plugin already served or failed to register a hook.
-    fn run(&self, py: Python<'_>) -> PyResult<()> {
+    /// and `RuntimeError` when this builder is already consumed, because it served or a hook
+    /// failed to register.
+    fn run(&self, py: Python<'_>) -> PyResult<Never> {
         let plugin = self.take()?;
         let frames = frames().map_err(|e| PyOSError::new_err(e.to_string()))?;
         py.detach(move || {

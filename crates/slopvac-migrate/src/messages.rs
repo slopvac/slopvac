@@ -636,7 +636,7 @@ pub(crate) enum MigratePhrase {
     HelpForce,
     /// Help for `--format`.
     #[code("migrate-help-format")]
-    #[text("The report format: text for a person, json for a program")]
+    #[text("The report format: `text` for a person, `json` for a program")]
     HelpFormat,
     /// Nothing to do.
     #[code("migrate-out-nothing")]

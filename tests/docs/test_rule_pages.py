@@ -388,13 +388,22 @@ def test_the_recorded_specimens_of_a_rule_page_are_its_example_texts(
         bodies = [
             "\n".join(lines[first : last - 1]) for first, last in _SPECIMENS.get(path, [])
         ]
-        expected = []
-        for example in rule.get("examples") or []:
-            expected.append(example["bad"].strip("\n"))
-            keep = (example.get("note") or "").startswith("preserve:")
-            if not keep and (example.get("good") or "").strip():
-                expected.append(example["good"].strip("\n"))
-        assert (path, bodies) == (path, expected)
+        expected = _specimen_texts(rule)
+        assert (path, bodies) == (path, [text.strip("\n") for text in expected])
+
+
+def _specimen_texts(rule: dict) -> list[str]:
+    """The example texts a rule page shows as specimens, in page order."""
+    expected = []
+    for example in rule.get("examples") or []:
+        expected.append(example["bad"])
+        keep = (example.get("note") or "").startswith("preserve:")
+        if not keep and (example.get("good") or "").strip():
+            expected.append(example["good"])
+    # A heading rule's example is written as a heading.
+    if rule["scope"] == "heading":
+        expected = [text if text.startswith("#") else f"# {text}" for text in expected]
+    return expected
 
 
 DASH_PAGE = "rules/prose-format/no-unicode-dash.md"

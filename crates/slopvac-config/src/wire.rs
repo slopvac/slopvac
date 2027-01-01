@@ -259,8 +259,8 @@ pub(crate) enum CategorySettings {
     reason = "schema only: the derive reads the fields and no code reads a value"
 )]
 pub(crate) struct Terms {
-    /// Words this project spells or uses its own way. The spelling check and identifier
-    /// checks skip them.
+    /// Words this project spells or uses its own way. The term-casing rules, sentence-case
+    /// capitalization checks and the title-case heading rule skip them.
     allow: Option<Vec<NonEmptyString>>,
     /// Terms files, relative to the config file.
     files: Option<Vec<NonEmptyString>>,
@@ -751,7 +751,9 @@ pub(crate) struct ConfigDocument {
     extends: Option<Vec<NonEmptyString>>,
     /// Ordered style presets. The last listed wins.
     styles: Option<Vec<Ref>>,
-    /// Files never linted. A list replaces the built-in list that the default shows.
+    /// Files never linted, in gitignore syntax. A list extends the built-in list that the
+    /// default shows. A `!` pattern, such as `!vendor/`, lints again what the built-in list
+    /// covers.
     #[schemars(extend("default" = DEFAULT_EXCLUDE))]
     exclude: Option<Vec<Glob>>,
     /// Data plugins and code plugins the project uses, in one list. Each id appears once, and
@@ -870,7 +872,8 @@ pub struct MinString;
     reason = "schema only: the derive reads the fields and no code reads a value"
 )]
 pub(crate) struct StyleTerms {
-    /// Words the style lets through the spelling check. A list replaces.
+    /// Words the term-casing rules, sentence-case capitalization checks and the title-case
+    /// heading rule skip. A list replaces.
     allow: Option<Vec<MinString>>,
     /// Blocklist files, relative to this style file.
     blocklists: Option<Vec<RelPath>>,

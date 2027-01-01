@@ -3,7 +3,8 @@ name: Docs site build
 # adds the rustdoc output, and checks internal links. Called from test.yml when the
 # docs-site path class matches (.github/ci-paths.yml owns the paths) and builds only.
 # docs-deploy.yml calls it with upload set and publishes the artifact to GitHub Pages
-# from main. This workflow holds no Pages permissions.
+# from main, and after a release with `ref` set to the release tag. This workflow holds
+# no Pages permissions.
 on:
   workflow_call:
     inputs:
@@ -11,6 +12,14 @@ on:
         description: Upload the built site as the Pages artifact.
         type: boolean
         default: false
+      ref:
+        description: The ref to build. Empty builds the commit of the run.
+        type: string
+        default: ""
+    outputs:
+      sha:
+        description: The commit the site was built from.
+        value: ${{ jobs.build.outputs.sha }}
   workflow_dispatch:
 
 permissions:
@@ -23,11 +32,17 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    outputs:
+      sha: ${{ steps.built.outputs.sha }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.ref }}
+      - name: Record the commit the site is built from
+        id: built
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Install the pinned toolchain
         run: bash scripts/ci/install-rust-toolchain.sh
@@ -62,14 +77,21 @@ jobs:
       # The provenance gate compares the hand-written baseline with the merge base, and
       # the checkout is shallow. Fetch the base commit of this pull request or merge-queue
       # entry, then resolve the merge base. A missing base fails the job; it never reads
-      # as no change. Other events compare with main.
+      # as no change. Other events compare with main. A build of `ref` (the release tag
+      # from docs-deploy.yml) is its own base, as a build of main's head is, so it needs
+      # none of main's history, which may have moved far past the tag.
       - name: Resolve the merge base for the provenance gate
         env:
+          BUILD_REF: ${{ inputs.ref }}
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: |
           set -euo pipefail
+          if [ -n "$BUILD_REF" ]; then
+            echo "SLOPVAC_DOCS_BASE_REF=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+            exit 0
+          fi
           case "$EVENT_NAME" in
             pull_request) BASE_SHA="$PR_BASE_SHA" ;;
             merge_group) BASE_SHA="$QUEUE_BASE_SHA" ;;
@@ -303,6 +325,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.ref }}
       - name: Install Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:

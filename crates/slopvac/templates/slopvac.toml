@@ -16,7 +16,7 @@ schema_version = 3
 # Ordered style presets.
 # styles = []
 
-# Files never linted.
+# Files never linted, in gitignore syntax.
 # exclude = [
 #   "**/node_modules/**",
 #   "**/apm_modules/**",

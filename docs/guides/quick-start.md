@@ -42,7 +42,7 @@ Run `slopvac lint` with the files you want to check. In a terminal, slopvac grou
 
 The note fails. Two rules report four findings in 13 words: three errors and one warning. The report also scores each document from 0 to 100, and this note scores 30.
 
-Slopvac compares each document with the thresholds of the profile, and a document passes its gate only when it meets every threshold. The `normal` profile also sets limits for finding density and for Unicode dashes. The [threshold table](../contract/profiles.md#2-thresholds) lists them all. Two thresholds fail this note: it has errors, and its score is below 70. The report lists both reasons, so `slopvac lint` exits with code 1.
+Slopvac compares each document with the thresholds of the profile, and a document passes its gate only when it meets all the thresholds. The `normal` profile also sets limits for finding density and for Unicode dashes. The [threshold table](../contract/profiles.md#2-thresholds) lists them all. Two thresholds fail this note: it has errors, and its score is below 70. The report lists both reasons, so `slopvac lint` exits with code 1.
 
 ## Step 3: Read a finding
 
@@ -78,7 +78,7 @@ The rewritten note has no findings, so the gate passes and `slopvac lint` exits 
 
 A script or CI job reads the exit code of `slopvac lint`, not its output, to decide whether the run passed. `slopvac lint` has three exit codes:
 
-- Exit 0 means that every document passed its gate.
+- Exit 0 means that all documents passed their gates.
 - Exit 1 means that a gate failed, for example on the error count or the score.
 - Exit 2 means that the run was incomplete or the command was invalid. The report can lack documents, so treat exit 2 as a failure, never as a pass.
 

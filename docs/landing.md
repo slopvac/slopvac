@@ -7,7 +7,7 @@ slopvac finds filler, hedges, inflated words and AI tells in your docs, slides a
 
 > Run slopvac on note.md and fix what it finds
 
-The agent rewrote the sentence.
+One possible rewrite, from a fixture:
 
 ## Reads more than *Markdown*
 
@@ -23,7 +23,7 @@ Lint Word, PowerPoint and Excel files without converting them. Each finding name
 
 1. `slopvac setup claude --agent`: Writes the managed block in `CLAUDE.md`, the skill and the reviewer. `slopvac setup claude --agent --check` reports drift, `--remove` takes it out.
 2. `slopvac prime write`: Prints the installed version's writing guide and lint checklist.
-3. `slopvac lint --diff-working-tree .`: Checks only the lines changed since the last commit, new files included. The repository needs at least one commit.
+3. `slopvac lint --diff-working-tree .`: Lints the files changed since the last commit, new files included, and reports the findings that touch a changed line. The repository needs at least one commit.
 4. `slopvac review README.md --original old.md --dry-run`: Picks the review type and prints what a reviewer model would receive. No model is called.
 
 ### Set up by prompt
@@ -37,7 +37,7 @@ Lint Word, PowerPoint and Excel files without converting them. Each finding name
 <!-- landing: runs -->
 
 - Terminal: One native binary for macOS (arm64) and Linux, and Windows through WSL. `--fix` applies the safe fixes, and `--min-score` sets a score floor. Error and density limits still apply, and an incomplete run exits 2.
-- Editor: `slopvac lsp` sends diagnostics and code actions to any LSP client.
+- Editor: `slopvac lsp` sends diagnostics and code actions to any LSP client. It runs no code-plugin hooks, so run `slopvac lint` for a finding that comes from a hook.
 - CI: A GitHub Action that reports through reviewdog, SARIF code scanning and Code Climate. [Git hooks](https://github.com/slopvac/slopvac/blob/{{release}}/docs/hooks.md) for pre-commit, prek, lefthook and hk. [Linter definitions](https://github.com/slopvac/slopvac/blob/{{release}}/docs/ci/megalinter-trunk.md) for MegaLinter and Trunk Code Quality.
 - Reports: [{{report_formats}} formats](guides/output-formats.md), from `json` and `sarif` to `junit`, `checkstyle` and `html`.
 
@@ -71,13 +71,13 @@ When a setting is not enough, a plugin adds rules, formats or reports. Plugins s
 
 ### SDKs and recipes
 
-- [SDK overview](sdk/index.md): Python is the published SDK, with its [reference](api/python/). The [Rust API](api/slopvac_plugin/) and the [TypeScript source](https://github.com/slopvac/slopvac/tree/main/packages/slopvac-plugin-ts) are not published packages and follow `main`. All use one Rust protocol driver
+- [SDK overview](sdk/index.md): Python is the published SDK, with its [reference](api/python/). The [Rust API](api/slopvac_plugin/) is built from the release. The [TypeScript source](https://github.com/slopvac/slopvac/tree/{{release}}/packages/slopvac-plugin-ts) is linked at the release tag. Neither is a published package. All use one Rust protocol driver
 - [Plugin developer guide](guides/writing-plugins.md): data plugins, code plugins and fixers
-- Recipes for new harnesses: `slopvac setup <plugin>:<harness>` prints the plan; `--apply` runs the recipe again and writes what it plans then
+- Recipes for new harnesses: `slopvac setup <plugin>:<harness>` runs the trusted recipe code and prints its plan. slopvac leaves the plan's files as they are until `--apply`, which runs the recipe again and writes what it plans then
 
 ### Plugin trust
 
-slopvac loads a data or code plugin only after you trust it. Run `slopvac plugins trust <id>` locally, or name the hash in `SLOPVAC_TRUST` in CI. A code plugin and an installed data plugin are trusted by content hash, so a change needs trust again. A data plugin read in place from a project directory is trusted by its location, so an edit needs no new trust. `plugins sync` and `plugins update` never record trust.
+slopvac loads an external data or code plugin only after you trust it. The built-in `core` plugin needs no trust. Run `slopvac plugins trust <id>` locally, or name a portable hash in `SLOPVAC_TRUST` in CI. For a data plugin read in place, that is the `env_hash` that `slopvac plugins list --format json` prints, not the local trust hash; [Lint in CI](guides/ci.md) covers the other kinds. A code plugin and an installed data plugin are trusted by content hash, so a change needs trust again. A data plugin read in place from a project directory is trusted by its location, so an edit needs no new trust. `plugins sync` and `plugins update` never record trust.
 
 ```toml
 # slopvac.toml

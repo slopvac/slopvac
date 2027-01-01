@@ -37,7 +37,7 @@ Options:
           Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off.
 
       --color <WHEN>
-          Colour output. NO_COLOR is honoured.
+          Colour output. NO_COLOR turns colour off unless --color or --no-color is given.
           
           [possible values: auto, always, never]
 

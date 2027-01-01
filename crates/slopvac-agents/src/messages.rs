@@ -685,7 +685,9 @@ pub(crate) enum AgentsPhrase {
     SetupAbout,
     /// Help for the harness argument of setup.
     #[code("agents-help-setup-harness")]
-    #[text("Required unless --list is used")]
+    #[text(
+        "A built-in harness from the listed values, or a plugin recipe written `<PLUGIN>:<HARNESS>` (or the bare harness name that one recipe in `[hooks] recipes` claims); required unless --list is used"
+    )]
     SetupHarness,
     /// Help for the setup --list flag.
     #[code("agents-help-setup-list")]
@@ -694,12 +696,12 @@ pub(crate) enum AgentsPhrase {
     /// Help for the setup --diff flag.
     #[code("agents-help-setup-diff")]
     #[text(
-        "With a plugin recipe, print the content setup would write to each file, escaped for a terminal"
+        "With a plugin recipe, print the content setup would write to each file, escaped for a terminal; a built-in harness refuses it, so use --check to preview one"
     )]
     SetupDiff,
     /// Help for the setup --format flag.
     #[code("agents-help-setup-format")]
-    #[text("Output format: text, or json for a machine report (schema_version 3)")]
+    #[text("Output format: `text`, or `json` for a machine report (schema_version 3)")]
     SetupFormat,
     /// Help for the setup --remove flag.
     #[code("agents-help-setup-remove")]
@@ -713,7 +715,9 @@ pub(crate) enum AgentsPhrase {
     SetupCheck,
     /// Help for the setup --root option.
     #[code("agents-help-setup-root")]
-    #[text("Project directory that holds the steering files")]
+    #[text(
+        "Project directory that holds the steering files of a built-in harness. For a plugin recipe it is where the search for the nearest slopvac.toml starts, and the recipe writes under that config's directory: with only ./slopvac.toml, `--root docs` writes under `.`"
+    )]
     SetupRoot,
     /// Help for the setup --block option.
     #[code("agents-help-setup-block")]
@@ -733,7 +737,9 @@ pub(crate) enum AgentsPhrase {
     SetupAgent,
     /// Help for the setup --reviewer-model option.
     #[code("agents-help-setup-reviewer-model")]
-    #[text("Model for the reviewer agent; use one from a different family than the author's model")]
+    #[text(
+        "Model for the reviewer agent; use one from a different family than the author's model. Requires --agent"
+    )]
     SetupReviewerModel,
     /// Help for the setup --apply flag.
     #[code("agents-help-setup-apply")]
@@ -873,7 +879,9 @@ pub(crate) enum AgentsPhrase {
     ReviewAbout,
     /// Help for the review --type option.
     #[code("agents-help-review-type")]
-    #[text("Review type; auto picks from the change")]
+    #[text(
+        "Review type; auto picks the least type that covers the change. `mechanical` sends the provider nothing, `update` sends each changed passage with its original, each added sentence and each deleted sentence, and `rewrite` sends the original and the revised documents whole"
+    )]
     ReviewType,
     /// Help for the review --genre option.
     #[code("agents-help-review-genre")]
@@ -897,7 +905,9 @@ pub(crate) enum AgentsPhrase {
     ReviewAuthorModel,
     /// Help for the review --dry-run flag.
     #[code("agents-help-review-dry-run")]
-    #[text("Print the exact payload and call no provider")]
+    #[text(
+        "Print the exact payload that the type would send and call no provider; it needs no configured provider"
+    )]
     ReviewDryRun,
     /// The check state of a managed file that does not exist.
     #[code("setup-state-missing")]

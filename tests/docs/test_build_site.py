@@ -137,7 +137,7 @@ def sources(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
         )
     )
     (schemas / "b.schema.json").write_text(_schema("b.schema.json"))
-    for name in ("plugin-protocol", "plugin-manifest", "common", "plugin-protocol-codes"):
+    for name in ("plugin-protocol", "plugin-manifest", "common", "plugin-protocol-codes", "version"):
         shutil.copy(REAL_SCHEMAS / f"{name}.schema.json", schemas)
     (schemas / "config.schema.json").write_text(
         _schema("config.schema.json", **FIXTURE_CONFIG)
@@ -188,7 +188,7 @@ def test_build_writes_rule_page_with_required_fields(sources: dict[str, Path]) -
     assert _run(sources) == 0
     page = _read(sources, "rules/demo/no-foo.md")
     assert page.startswith("# Avoid foo\n")
-    assert "| Severity | error |" in page
+    assert "| Ships as | error |" in page
     assert "| Text type | any |" in page
     assert "Delete foo." in page
     assert "<https://example.test/foo>" in page
@@ -267,7 +267,7 @@ def test_the_category_page_lists_the_genres_it_suits(sources: dict[str, Path]) -
 
 def test_category_and_root_indexes_link_each_page(sources: dict[str, Path]) -> None:
     _run(sources)
-    assert "[Avoid foo](no-foo.md): `demo.no-foo`" in _read(
+    assert "[Avoid foo](no-foo.md): `core:demo.no-foo`" in _read(
         sources, "rules/demo/index.md"
     )
     assert "(demo/index.md): 1 rules" in _read(sources, "rules/index.md")
@@ -1152,9 +1152,9 @@ def test_config_reference_shows_type_default_requirement_and_description(
 ) -> None:
     _run(sources)
     page = _read(sources, "config/index.md")
-    assert "| `schema_version` (required) | `3` | none | Version. |" in page
+    assert "| `schema_version` (required) | `3` | not set | Version. |" in page
     assert "| `mode` | one of `a`, `b` | `a` | A \\| mode. |" in page
-    assert "| `packs[].id` (required) | string | none | Use &lt;id&gt;. |" in page
+    assert "| `packs[].id` (required) | string | not set | Use &lt;id&gt;. |" in page
     assert "(config/index.md)" in _read(sources, "index.md")
 
 
@@ -1178,7 +1178,7 @@ def test_map_keys_get_a_row_with_the_property_names_metadata(
     _run(sources)
     page = _read(sources, "config/index.md")
     assert (
-        "| `levels.<name>` | one of `on`, `off` | none "
+        "| `levels.<name>` | one of `on`, `off` | not set "
         "| A data name; the \\`x-\\` rule does not apply. "
         "Names match the pattern ^\\[a-z\\]+$ |"
     ) in page
@@ -1225,11 +1225,11 @@ def test_rule_pages_and_indexes_skip_the_rules_3_0_removed() -> None:
         category, rule = key.split(".", 1)
         path = build_site.rule_page_path(category, rule)
         assert path not in pages, key
-        # An index entry is the link to the page and the backticked local id. The rule's
+        # An index entry is the link to the page and the backticked rule id. The rule's
         # name can be an ordinary word of the category description, so match neither.
         index = pages.get(f"rules/{category}/index.md", "")
         assert f"]({rule}.md)" not in index, key
-        assert f"`{key}`" not in index, key
+        assert f"`core:{key}`" not in index, key
         exact_id = re.compile(rf"(?<![\w.-]){re.escape(key)}(?![\w-])")
         link = f"{category}/{rule}.md"
         assert not [p for p, t in pages.items() if exact_id.search(t) or link in t], key
@@ -1240,7 +1240,7 @@ def test_rule_pages_and_indexes_skip_the_rules_3_0_removed() -> None:
     # A rule next to the removed ones is still listed.
     assert "rules/ste-words/approved-word-substitution.md" in pages
     assert (
-        "](approved-word-substitution.md): `ste-words.approved-word-substitution`"
+        "](approved-word-substitution.md): `core:ste-words.approved-word-substitution`"
         in pages["rules/ste-words/index.md"]
     )
 
@@ -1527,7 +1527,8 @@ def test_a_non_json_category_file_renders_on_the_pack_page(
     assert _run(sources) == 0
     page = _read(sources, "plugins/bundled/style-pack/index.md")
     assert "### `ycat`" in page
-    assert "Yaml rule" in page
+    # A rule is named by its qualified id, `<plugin>:<category>.<rule>` (plugins.md section 2).
+    assert "| `style-pack:ycat.r1` | Yaml rule | `error` |" in page
 
 
 @pytest.mark.parametrize(
@@ -1591,13 +1592,22 @@ def test_overlapping_entries_list_a_file_once_and_the_first_entry_wins(
     assert page.index("Beta Service") < page.index("Alpha Service")
 
 
-def test_the_core_pack_shows_the_workspace_version_in_page_and_index() -> None:
-    version = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
-    assert version != "0.0.0"
-    pages = build_site.build(build_site.load_site())
-    assert f"| Version | {version} |" in pages["plugins/bundled/core/index.md"]
-    assert f"| [core](core/index.md) | {version} |" in pages["plugins/bundled/index.md"]
-    assert "0.0.0" not in pages["plugins/bundled/core/index.md"]
+def test_the_core_pack_shows_the_release_version_in_page_and_index(tmp_path: Path) -> None:
+    import plugin_pages
+
+    (tmp_path / "Cargo.toml").write_text('[workspace.package]\nversion = "3.1.0-rc.2"\n')
+    pages = plugin_pages.generate_packs(
+        plugin_pages.SchemaSet(REAL_SCHEMAS),
+        [],
+        core=(build_site.CORE_DIR, build_site.CORE_ROOTS),
+        core_version=build_site.core_version(tmp_path),
+        inventory=lambda found: {"core": {kind: [] for kind in plugin_pages.CONTENT_KEYS}},
+    )
+    page, index = pages["plugins/bundled/core/index.md"], pages["plugins/bundled/index.md"]
+    assert "| Version | 3.1.0 |" in page
+    assert "| [core](core/index.md) | 3.1.0 |" in index
+    assert "3.1.0-rc.2" not in page + index
+    assert build_site.CORE_VERSION == build_site.core_version(ROOT)
 
 
 def test_plugins_dir_selects_the_whole_pack_set_without_checkout_core(
@@ -1629,6 +1639,34 @@ def test_without_plugins_dir_the_checkout_core_joins_the_default_packs(
     assert (sources["out"] / "plugins/bundled/style-pack/index.md").is_file()
 
 
+def test_the_core_page_shows_a_rule_that_ships_off_with_its_enabled_level() -> None:
+    import plugin_pages
+
+    # `engine` has no category file, so the core page takes it from the listing, as it takes
+    # `terms` and `diagram`; `core_off_rules` holds the rules whose `effective_severity` is off.
+    engine = {
+        "id": "engine",
+        "title": "Engine",
+        "description": "Built by the engine.",
+        "rules": [{"id": "quiet", "name": "Rule quiet", "severity": "warning"}],
+    }
+    pages = plugin_pages.generate_packs(
+        plugin_pages.SchemaSet(REAL_SCHEMAS),
+        [],
+        core=(build_site.CORE_DIR, build_site.CORE_ROOTS),
+        core_version="3.0.0",
+        # One category file of the core pack, as the binary's inventory would list it.
+        inventory=lambda found: {
+            "core": {**{kind: [] for kind in plugin_pages.CONTENT_KEYS}, "categories": ["categories/ai-residue.json"]}
+        },
+        core_categories=[engine],
+        core_off_rules={"core:engine.quiet"},
+    )
+    page = pages["plugins/bundled/core/index.md"]
+    assert "| `core:engine.quiet` | Rule quiet | `off` (`warning` when enabled) |" in page
+    assert "| `core:ai-residue.chat-leakage` | Delete chat-session leakage | `error` |" in page
+
+
 def test_a_malformed_pack_file_stops_the_build(sources: dict[str, Path]) -> None:
     (sources["packs"] / "style-pack" / "terms" / "a.toml").write_text("terms = [")
     with pytest.raises(SystemExit, match="cannot read pack file"):
@@ -1639,7 +1677,10 @@ def test_the_core_pack_page_lists_its_rules_styles_genres_and_taggers() -> None:
     pages = build_site.build(build_site.load_site())
     page = pages["plugins/bundled/core/index.md"]
     assert "## Rules" in page
-    assert "| [`stale-figure`](../../../rules/orwell/stale-figure.md) | Cut the stale figure |" in page
+    assert (
+        "| [`core:orwell.stale-figure`](../../../rules/orwell/stale-figure.md) | Cut the stale figure |"
+        in page
+    )
     assert "| `ste` | Simplified Technical English" in page
     assert "| `google` |" in page
     assert "| `agent-instructions` | `reference` |" in page

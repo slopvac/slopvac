@@ -99,6 +99,7 @@ def links(repo_url: str, tag: str) -> tuple[Link, ...]:
     blob = f"{repo_url}/blob/{tag}"
     return (
         Link(Meta("get-started", 30), "Create a config", "guides/quick-start.md#step-1-create-a-config"),
+        Link(Meta("get-started", 90), "Migrate from 2.x", f"{blob}/docs/migrate-2-to-3.md"),
         Link(Meta("contributing", 10), "Contributing guide", f"{blob}/CONTRIBUTING.md"),
         Link(Meta("contributing", 20), "Code of conduct", f"{blob}/CODE_OF_CONDUCT.md"),
         Link(Meta("contributing", 30), "Security policy", f"{blob}/SECURITY.md"),

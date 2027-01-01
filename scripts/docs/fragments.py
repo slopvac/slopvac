@@ -69,7 +69,7 @@ def action_input_names(action_yml: Path) -> set[str]:
 
 
 _VALUES = re.compile(r"\[possible values: ([^\]]+)\]")
-_ALIAS = re.compile(r"^\s+--(\w+)\n\s+Alias for --format (\w+)\.", re.M)
+_ALIAS = re.compile(r"^\s+--(\w+)\n\s+Alias for `?--format (\w+)`?\.", re.M)
 
 
 def lint_formats(help_text: str) -> tuple[list[str], dict[str, str]]:

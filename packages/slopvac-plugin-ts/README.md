@@ -82,7 +82,7 @@ or `-linux-x64-musl`.
 
 ## Test it against the referee
 
-The conformance suite of the Python SDK is the referee for every SDK (P1 to P24). From a checkout,
+The conformance suite of the Python SDK is the referee for the Python, Rust and TypeScript SDKs (P1 to P24). From a checkout,
 build the TypeScript examples, then run the suite on the tagger from the repository root:
 
 ```sh
@@ -113,4 +113,4 @@ node scripts/pack.mjs --outdir DIR   # the tarballs npm would publish, not publi
 
 The pinned `json-schema-to-typescript` generates `src/protocol.ts`. `task generated` regenerates
 it with the other generated files and fails when the committed copy differs. The
-`slopvac-plugin-node::conformance` test runs every compiled example against the referee.
+`slopvac-plugin-node::conformance` test runs each compiled example against the referee.

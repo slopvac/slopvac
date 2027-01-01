@@ -17,7 +17,7 @@ import json
 import posixpath
 import re
 import tomllib
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -759,31 +759,61 @@ def _install_cell(
     return "Source only", f"Not in the plugin index. Copy it from its {link}."
 
 
-def _content_lines(contents: PackContents, page: str, rule_link: RuleLink | None) -> list[str]:
+@dataclass(frozen=True)
+class RuleFacts:
+    """What a pack page knows of its rules beyond the files: the page each rule links to, and
+    the qualified ids of the rules that ship off. Only the core pack has either."""
+
+    link: RuleLink | None = None
+    off: Collection[str] = ()
+
+
+# The facts of a pack other than core.
+NO_RULE_FACTS = RuleFacts()
+
+
+@dataclass(frozen=True)
+class RuleTable:
+    """How a pack page names its rules: by the qualified id ``<plugin>:<category>.<rule>``
+    (contract plugins.md section 2), with the pack's ``RuleFacts``."""
+
+    pack_id: str
+    page: str
+    facts: RuleFacts
+
+    def row(self, category: str, rule: dict) -> str:
+        rid = str(rule.get("id", ""))
+        qualified = f"{self.pack_id}:{category}.{rid}"
+        target = self.facts.link(category, rid) if self.facts.link else None
+        label = code(qualified, in_table=True)
+        if target:
+            label = f"[{label}]({posixpath.relpath(target, posixpath.dirname(self.page))})"
+        level = code(_severity(category, rule), in_table=True)
+        if qualified in self.facts.off:
+            level = f"{code('off', in_table=True)} ({level} when enabled)"
+        return f"| {label} | {untrusted_cell(rule.get('name', ''))} | {level} |"
+
+
+def _rule_lines(categories: Sequence[dict], table: RuleTable) -> list[str]:
+    """The Rules section: one table per category, each rule by its qualified id."""
+    total = sum(len(c.get("rules", [])) for c in categories)
+    lines = ["", "## Rules", "", f"{total} rules in {len(categories)} categories."]
+    for category in categories:
+        cid = str(category.get("id", ""))
+        lines += ["", f"### {code(cid)}", ""]
+        for key in ("title", "description"):
+            if category.get(key):
+                lines += [untrusted(category[key]), ""]
+        lines += ["| Rule | Name | Severity |", "| --- | --- | --- |"]
+        lines += [table.row(cid, rule) for rule in category.get("rules", [])]
+    return lines
+
+
+def _content_lines(contents: PackContents, table: RuleTable) -> list[str]:
     """The sections that list what a pack provides. Every value is untrusted."""
     lines: list[str] = []
     if contents.categories:
-        total = sum(len(c.get("rules", [])) for c in contents.categories)
-        lines += ["", "## Rules", "", f"{total} rules in {len(contents.categories)} categories."]
-        for category in contents.categories:
-            cid = str(category.get("id", ""))
-            lines += ["", f"### {code(cid)}", ""]
-            title = category.get("title")
-            if title:
-                lines += [untrusted(title), ""]
-            if category.get("description"):
-                lines += [untrusted(category["description"]), ""]
-            lines += ["| Rule | Name | Severity |", "| --- | --- | --- |"]
-            for rule in category.get("rules", []):
-                rid = str(rule.get("id", ""))
-                target = rule_link(cid, rid) if rule_link else None
-                label = code(rid, in_table=True)
-                if target:
-                    label = f"[{label}]({posixpath.relpath(target, posixpath.dirname(page))})"
-                lines.append(
-                    f"| {label} | {untrusted_cell(rule.get('name', ''))} "
-                    f"| {code(_severity(cid, rule), in_table=True)} |"
-                )
+        lines += _rule_lines(contents.categories, table)
     if contents.styles:
         lines += ["", "## Styles", "", "| Style | Description |", "| --- | --- |"]
         lines += [
@@ -822,7 +852,7 @@ def _pack_page(
     known: set[str],
     artifact_keys: list[str],
     contents: PackContents | None = None,
-    rule_link: RuleLink | None = None,
+    rule_facts: RuleFacts = NO_RULE_FACTS,
 ) -> str:
     """One pack's page. Every manifest value is untrusted, so none is written raw."""
     plugin = manifest.get("plugin")
@@ -850,7 +880,9 @@ def _pack_page(
         lines.append("This plugin declares no data files.")
     if contents is not None:
         page = f"plugins/bundled/{manifest['id']}/index.md"
-        lines += _content_lines(contents, page, rule_link)
+        lines += _content_lines(
+            contents, RuleTable(str(manifest["id"]), page, rule_facts)
+        )
 
     requires = manifest.get("requires", [])
     if requires:
@@ -905,6 +937,16 @@ def _pack_page(
     return "\n".join(lines) + "\n"
 
 
+def _add_engine_categories(
+    contents: PackContents, categories: Sequence[dict], *, is_core: bool
+) -> None:
+    """Add to the core ``contents`` the listed categories that no category file holds."""
+    if not is_core:
+        return
+    in_files = {c.get("id") for c in contents.categories}
+    contents.categories += [c for c in categories if c["id"] not in in_files]
+
+
 def generate_packs(
     schemas: SchemaSet,
     packs_dir: Path | Sequence[Path],
@@ -915,6 +957,8 @@ def generate_packs(
     inventory: Callable[[dict[str, Path]], Inventory],
     indexed_dir: Path | None = None,
     source_url: str | None = None,
+    core_categories: Sequence[dict] = (),
+    core_off_rules: Collection[str] = (),
 ) -> Pages:
     """One page per pack, listing the rules, styles, genres, taggers and terms it provides.
 
@@ -927,6 +971,11 @@ def generate_packs(
     an install line. ``inventory`` maps the id and directory of each pack to the files the loader finds for
     it (``pack_inventory.collect``). ``core_version`` is the binary's version, which the loader writes over the
     ``version`` of the core manifest (pack.rs:445-447, contract plugins.md section 9).
+    ``core_categories`` are the categories of the core plugin as the binary lists them, in the
+    shape of a category file. The engine builds some, such as ``terms`` and ``diagram``, with no
+    file in the core pack, and the core page lists those too. ``core_off_rules`` are the
+    qualified ids of the core rules that ship off (``effective_severity`` in the binary's
+    listing); the core page shows them as off, with the level they take when enabled.
     """
     if core and not core_version:
         raise SystemExit("the core pack needs the binary's version")
@@ -950,6 +999,7 @@ def generate_packs(
     )
     pages: Pages = {}
     known = set(manifests)
+    core_facts = RuleFacts(rule_link, core_off_rules)
     index = ["# Bundled plugins", ""]
     if manifests:
         index += [
@@ -971,10 +1021,11 @@ def generate_packs(
         is_core = core is not None and path == core_manifest
         files = PackFiles(path.parent, core[1] if is_core and core else None)
         contents = load_contents(data, files, inventoried["core" if is_core else pack_id])
+        _add_engine_categories(contents, core_categories, is_core=is_core)
         # A folder per plugin keeps the page clear of bundled/index.md, whatever the
         # id, and the public route stays /plugins/bundled/<id>/.
         pages[f"plugins/bundled/{pack_id}/index.md"] = _pack_page(
-            data, known, artifact_keys, contents, rule_link if is_core else None
+            data, known, artifact_keys, contents, core_facts if is_core else NO_RULE_FACTS
         )
         heading, install = _install_cell(pack_id, is_core, path, indexed_dir, source_url)
         rows[heading].append(_index_row(data, contents, install))
