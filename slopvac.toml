@@ -37,6 +37,8 @@ exclude = [
   # Third-party sources, kept as upstream wrote them; the VENDOR.md note of each copy is ours.
   "vendor/*/*",
   "!vendor/*/VENDOR.md",
+  # A link to vendor/, for the SDK sdist.
+  "packages/slopvac-plugin/vendor",
 ]
 
 [thresholds]
