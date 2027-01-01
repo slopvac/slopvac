@@ -244,6 +244,8 @@ fn document_preamble_takes_the_tutorial_forms() {
                 "He said “Ready.” In this tutorial you configure the loader.",
                 &["In this tutorial"],
             ),
+            // A lowercase word after the closing quote continues the sentence.
+            ("Select “Ready!” in this tutorial’s example.", &[]),
             ("The code in this tutorial is old.", &[]),
             ("This tutorial assumes a running server.", &[]),
         ],
@@ -251,7 +253,7 @@ fn document_preamble_takes_the_tutorial_forms() {
 }
 
 #[test]
-fn meta_narration_frames_takes_we_will_with_an_unambiguous_navigation_verb() {
+fn meta_narration_frames_takes_we_will_dive_into_explore_and_walk_through() {
     check(
         "ai-tells-structure",
         "meta-narration-frames",

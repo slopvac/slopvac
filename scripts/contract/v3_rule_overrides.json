@@ -879,13 +879,12 @@
     }
   },
   "prose-inclusive.device-assumption": {
-    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule leaves \"hover over\" alone when a finding or a position is the object. The owner's rule review (2026-12-24, rule 132) sets the rule text. 3.x also matches `click a`, `click in` and `click that` (slopvac-2jwf.6), unless a determiner or an adjective before `click` makes it a noun (`a click in the relay`).",
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule leaves \"hover over\" alone when a finding or a position is the object. The owner's rule review (2026-12-24, rule 132) sets the rule text.",
     "match_fields": {
       "substitutions": {
         "source_sha256": "6463af4eda179fab7707c7084a971c0dd893230115a349854473d4aef19274eb",
         "value": {
           "\\bclick(?:ing|ed)? (?:on |the |this )": "select, choose",
-          "(?<!\\ba |\\ban |\\bthe |\\bthis |\\bthat |\\beach |\\bevery |\\bany |\\bno |\\bone |\\banother |\\baudible |\\bloud |\\bsoft |\\bfaint |\\bmouse |\\bfirst |\\blast |\\bnext )\\bclick(?:ing|ed)? (?:a |in |that )": "select, choose",
           "\\btap(?:ping|ped)? (?:on |the |this )": "select, choose",
           "\\bswipe (?:the |this )": "select, navigate to",
           "\\bdouble[- ]click (?:on |the )": "select, open",
@@ -4546,7 +4545,7 @@
       }
     },
     "source_pattern_sha256": "31bd77769a59101ae21b23319a4bb993cc340ba7987d7202a54f8a880e1166de",
-    "pattern": "\\bthe (?:purpose|aim|goal|intent|objective) of this\\s+(?:document|page|guide|topic|article|section|README|readme)\\b|\\bthis (?:document|page|guide|topic|article|README|readme|tutorial)\\s+(?:describes|explains|shows|covers|outlines|details|introduces|walks you through|will (?:describe|explain|show|cover))\\b|\\bin this (?:document|page|guide|topic|article|post)\\b|\\bby the end of this\\s+(?:document|page|guide|topic|article|tutorial)\\b|(?:^|(?<=[.!?]\\s)|(?<=[.!?]\\s\\s)|(?<=[.!?][\"'”’)\\]]\\s)|(?<=[.!?][\"'”’)\\]]\\s\\s)|(?<=[.!?][\"'”’)\\]]{2}\\s)|(?<=[.!?][\"'”’)\\]]{2}\\s\\s))in this tutorial\\b",
+    "pattern": "\\bthe (?:purpose|aim|goal|intent|objective) of this\\s+(?:document|page|guide|topic|article|section|README|readme)\\b|\\bthis (?:document|page|guide|topic|article|README|readme|tutorial)\\s+(?:describes|explains|shows|covers|outlines|details|introduces|walks you through|will (?:describe|explain|show|cover))\\b|\\bin this (?:document|page|guide|topic|article|post)\\b|\\bby the end of this\\s+(?:document|page|guide|topic|article|tutorial)\\b|(?:^|(?<=[.!?]\\s)|(?<=[.!?]\\s\\s)|(?<=[.!?][\"'”’)\\]]\\s)|(?<=[.!?][\"'”’)\\]]\\s\\s)|(?<=[.!?][\"'”’)\\]]{2}\\s)|(?<=[.!?][\"'”’)\\]]{2}\\s\\s))(?-i:In) this tutorial\\b",
     "source_note_sha256": "dd0cc4b44a3c18fd6a697badd51c3bb781c24fe9b2b1839d7855ad8fad2f8bbc",
     "note": "SLOP AXIS on a measured base rate, and the strongest ratio in the set: 0.7 hits per 10k words across 147,473 words of human-written technical documentation (slop-axis median 0.8), against 177 per 10k on a synthetic generated-slop fixture -- roughly 250x. Announcing the document's own subject before stating any of it is the canonical opening move of generated prose, which is why it is enforced at every tier. From Splunk's UserFocus; the `allows you to` half of that rule lives in prose-agency.false-agency. prose-craft.self-reference covers \"this section\" mid-document. Mechanised half of the structure catalog's \"Meta-narration\" tell. `This tutorial explains` and a sentence that opens on `In this tutorial` match too (slopvac-2jwf.5). In the human documents of the accuracy corpus they add 24 matches, 21 of them announcements by one reader's judgement."
   },

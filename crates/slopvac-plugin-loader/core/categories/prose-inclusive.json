@@ -90,7 +90,6 @@
         "kind": "substitution",
         "substitutions": {
           "\\bclick(?:ing|ed)? (?:on |the |this )": "select, choose",
-          "(?<!\\ba |\\ban |\\bthe |\\bthis |\\bthat |\\beach |\\bevery |\\bany |\\bno |\\bone |\\banother |\\baudible |\\bloud |\\bsoft |\\bfaint |\\bmouse |\\bfirst |\\blast |\\bnext )\\bclick(?:ing|ed)? (?:a |in |that )": "select, choose",
           "\\btap(?:ping|ped)? (?:on |the |this )": "select, choose",
           "\\bswipe (?:the |this )": "select, navigate to",
           "\\bdouble[- ]click (?:on |the )": "select, open",

@@ -125,20 +125,19 @@ fn verb_used_as_noun_takes_each_every_no_and_any() {
 }
 
 #[test]
-fn device_assumption_takes_click_a_in_and_that() {
+fn device_assumption_leaves_click_as_a_noun_alone() {
     check(
         "prose-inclusive",
         "device-assumption",
         &[
-            ("Click a row to open it.", &["Click a "]),
-            ("Click in the search box.", &["Click in "]),
-            ("Click that button to save.", &["Click that "]),
-            ("Double click in the editor.", &["click in "]),
-            ("Count each click of the button.", &[]),
-            // Silent: `click` as a noun before a new alternative.
+            ("Click the Save button.", &["Click the "]),
+            // Silent: `click` is a noun here, and the rule has no form that reads the word
+            // before it, so `click a`, `click in` and `click that` do not match.
+            ("Each double click a user makes is logged.", &[]),
+            ("You will hear a sharp click in the relay.", &[]),
             ("You will hear a click in the relay.", &[]),
             ("The click that follows means the latch closed.", &[]),
-            ("Each mouse click a user makes is logged.", &[]),
+            ("Count each click of the button.", &[]),
         ],
     );
 }
