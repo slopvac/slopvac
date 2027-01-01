@@ -35,10 +35,15 @@ release asset. The archive's PGP signature was not checked.
   `pcre2_jit_misc.c` and `pcre2_ucptables.c` to `*_inc.h`. It also copies `LICENCE.md`.
 - `Cargo.toml`: the original manifest (`Cargo.toml.orig` of the crate), with version
   `0.2.10+pcre2.10.50` and `deprecated` allowed, as a path dependency's warnings are not capped.
-- `update-pcre2` also applies the patches in `patches/` and stops when one does not apply.
+- `update-pcre2` also applies the patches in `patches/`, without fuzz. It builds the new tree
+  under `tmp/` and replaces `upstream/` only once each copy and patch step has succeeded. A
+  patch that does not apply stops the update and leaves `upstream/` as it was. With no
+  patches left it copies the release unchanged.
 - `build.rs` asks Cargo to rebuild when `upstream/` or `build.rs` changes. It printed only
   `rerun-if-env-changed`, so Cargo kept a stale build of an edited source. It also defines
-  `SLOPVAC_SCAN_COUNTER` when the `slopvac-scan-counter` feature is on.
+  `SLOPVAC_SCAN_COUNTER` when the `slopvac-scan-counter` feature is on. Only the vendored
+  `pcre2_match.c` has the counter, so that build compiles `upstream/` even when
+  `PCRE2_SYS_STATIC=0` and pkg-config finds a system PCRE2.
 - `Cargo.toml` adds the `slopvac-scan-counter` feature. Only the `test-support` feature of
   `slopvac-pcre2` turns it on, so a release build has no counter.
 - `src/` and the bindings are unchanged. The 10.50 `pcre2.h` keeps every function and layout
@@ -48,21 +53,25 @@ release asset. The archive's PGP signature was not checked.
 
 - `0001-linear-caseless-start-search.patch` changes the two caseless memchr() searches
   in the start-of-match optimizations of `pcre2_match.c`: the search for the
-  first code unit and the search for the required code unit. Each looked for one case over the
-  rest of the subject and then for the other. PCRE2 keeps what they found for one
-  `pcre2_match()` call only, so when one case was absent from the text every call read to the
-  end of the subject. `Regex::find_all` makes a call per match, so a caseless scan of a large
-  text cost time quadratic in its length. The patched searches look for both cases a chunk at
-  a time, the chunk doubling from 16 bytes, and look for the second case only up to the first
+  first code unit and the search for the required code unit. The first code unit search
+  looked for each case over the rest of the subject, so it read to the end when either case
+  was absent. The required code unit search looked for the pattern's case over the rest of the
+  subject, and for the other case only when that failed. It read to the end when the case it
+  searched first was absent. PCRE2 keeps what they found for one `pcre2_match()` call only,
+  so in those texts each call read to the end of the subject. `Regex::find_all` makes a call
+  per match, so a caseless scan of a large text cost time quadratic in its length. The
+  patched searches look for both cases a chunk at a time, the chunk doubling from 16 bytes,
+  and look for the second case only up to the first
   case's hit. A search then reads about as far as the nearer hit. The matches stay the same.
   The first code unit search still gives the earliest hit of either case. For the required
   code unit any hit of either case is enough, as the unit only has to be present. The JIT searches
   for both cases in one pass and is unchanged.
 - The same patch adds the test seam `slopvac_pcre2_take_scan_count()`, compiled only with
   `SLOPVAC_SCAN_COUNTER`. It counts, per thread, the bytes that the start-of-match memchr()
-  searches read. The test `start_scan` in `slopvac-pcre2` bounds that count by a multiple of
-  the subject length, and checks the matches against `(*NO_START_OPT)`, which turns the
-  searches off. The test fails when the patch is lost.
+  searches read. The test `start_scan` in `slopvac-pcre2` requires that count to be at least
+  one byte per match and at most 8 bytes per subject byte for its fixtures. It also checks
+  the matches at the chunk edges and on random subjects against `(*NO_START_OPT)`, which turns
+  the searches off. The test fails when the patch is lost.
 
 ## Update
 

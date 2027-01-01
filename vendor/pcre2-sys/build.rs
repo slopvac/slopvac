@@ -34,7 +34,10 @@ fn main() {
 
     // Don't link to a system library if we want a static build.
     let want_static = pcre2_sys_static().unwrap_or(target.contains("musl"));
-    if !want_static && pkg_config::probe_library("libpcre2-8").is_ok() {
+    // slopvac: the scan counter is in the vendored `pcre2_match.c` only (see VENDOR.md), so a
+    // build with it always compiles the vendored sources.
+    let scan_counter = std::env::var_os("CARGO_FEATURE_SLOPVAC_SCAN_COUNTER").is_some();
+    if !want_static && !scan_counter && pkg_config::probe_library("libpcre2-8").is_ok() {
         return;
     }
 
@@ -56,7 +59,7 @@ fn main() {
     enable_jit(&target, &mut builder);
     // slopvac: the test seam of `pcre2_match.c` that counts the code units its start-up
     // searches read (see VENDOR.md).
-    if std::env::var_os("CARGO_FEATURE_SLOPVAC_SCAN_COUNTER").is_some() {
+    if scan_counter {
         builder.define("SLOPVAC_SCAN_COUNTER", "1");
     }
 

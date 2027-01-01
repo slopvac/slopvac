@@ -918,13 +918,18 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Reason: Version 0.2.10 vendors PCRE2 10.46, and the rules need 10.43 or later. The root
   `[patch.crates-io]` replaces it with `vendor/pcre2-sys`, the same crate with PCRE2 10.50
   (`vendor/pcre2-sys/VENDOR.md`).
-  - The copy also patches PCRE2's `pcre2_match.c` (`vendor/pcre2-sys/patches/`). Its caseless
-    search for the first or required code unit read to the end of the subject on every call
-    when one case was absent. A caseless `find_all` over a large text took quadratic time.
-    `update-pcre2` applies the patch and stops when the patch does not apply.
-  - Residual risk: the patch must be ported to each PCRE2 release, or dropped once upstream
-    fixes the search; the `start_scan` test of `slopvac-pcre2` fails when it is lost.
 - Source: [`Cargo.toml`](../Cargo.toml), [`VENDOR.md`](../vendor/pcre2-sys/VENDOR.md)
+
+### PCRE2 with a slopvac patch
+
+- Departure: The PCRE2 10.50 sources in `vendor/pcre2-sys/upstream/` carry a slopvac patch to `pcre2_match.c` (`vendor/pcre2-sys/patches/`), not the release source as PCRE2 published it
+- Standard: Third-party code comes unmodified from its upstream release (`deny.toml`, `[sources]`)
+- Reason:
+  - When one case was absent, the interpreter's caseless search for the first or required code unit read to the end of the subject on each `pcre2_match()` call. A caseless `find_all` over a large text then took quadratic time. PCRE2 10.50, the vendored release, still searches that way.
+  - `update-pcre2` applies the patch without fuzz and leaves `upstream/` unchanged when the patch does not apply.
+  - Residual risk: the patch must be ported to each PCRE2 release, or dropped once upstream fixes the search. The `start_scan` test of `slopvac-pcre2` fails when the patch is lost.
+  - Revisit when a PCRE2 release searches both cases in one pass.
+- Source: [`VENDOR.md`](../vendor/pcre2-sys/VENDOR.md), [`pcre2_match.c`](../vendor/pcre2-sys/upstream/src/pcre2_match.c)
 
 ### markdown from a vendored copy
 
