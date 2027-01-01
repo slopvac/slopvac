@@ -44,6 +44,9 @@ on:
       - "packages/slopvac-plugin/**"
       - "crates/slopvac-plugin/**"
       - "crates/slopvac-plugin-py/**"
+      # The SDK wheel's smoke test checks its licensing with release_provenance.py.
+      - "scripts/ci/plugin-sdk-smoke.sh"
+      - "scripts/release_provenance.py"
 
 permissions:
   contents: read
@@ -138,6 +141,11 @@ jobs:
           {"os":"ubuntu-24.04-arm","target":"aarch64-unknown-linux-gnu","manylinux":"auto","smoke":"native"},
           {"os":"ubuntu-24.04","target":"x86_64-unknown-linux-musl",
            "manylinux":"musllinux_1_2","smoke":"alpine"}' || '')) }}
+    # maturin-action's musllinux image, pinned by digest: its libgcc_s goes into the musl wheel,
+    # and scripts/third_party_notices.py names that image, its GCC and their sources.
+    env:
+      # yamllint disable-line rule:line-length
+      MUSLLINUX_IMAGE: ghcr.io/rust-cross/rust-musl-cross:x86_64-musl@sha256:3f1010eb48311dfde5d51f011163451940af34bd317355c4a8652ce6b4b61051
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -159,6 +167,7 @@ jobs:
           command: build
           target: ${{ matrix.target }}
           manylinux: ${{ matrix.manylinux }}
+          container: ${{ matrix.manylinux == 'musllinux_1_2' && env.MUSLLINUX_IMAGE || '' }}
           working-directory: packages/slopvac-plugin
           args: --release --out ${{ github.workspace }}/wheelhouse
 

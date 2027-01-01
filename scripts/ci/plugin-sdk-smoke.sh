@@ -24,6 +24,22 @@ smoke="$(mktemp -d)"
 trap 'rm -rf "$smoke"' EXIT
 uv venv --quiet "$smoke/venv"
 VIRTUAL_ENV="$smoke/venv" uv pip install --quiet "${wheel}[conformance]"
+# The wheel declares its licence and carries the committed licence files, whose notices name
+# every library that it bundles, and its libgcc_s is the GCC build that they pin.
+"$smoke/venv/bin/python" - "$wheel" "$repo/scripts" <<'PY'
+import sys
+import zipfile
+
+sys.path.insert(0, sys.argv[2])
+import release_provenance
+
+with zipfile.ZipFile(sys.argv[1]) as wheel:
+    problems = release_provenance.sdk_wheel_problems(
+        wheel, sys.argv[1], release_provenance.THIS_CHECKOUT
+    )
+if problems:
+    sys.exit("\n".join(problems))
+PY
 for example in fence-tagger binary-extractor; do
   cp -R "$repo/packages/slopvac-plugin/examples/$example" "$smoke/$example"
   # The suite exits non-zero on a failed case; the report is checked either way, so a run

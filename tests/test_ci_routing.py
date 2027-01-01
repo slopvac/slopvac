@@ -362,6 +362,7 @@ def test_an_example_workflow_alone_selects_the_docs_site_build(path):
         "crates/slopvac-plugin-py/src/lib.rs",
         "crates/slopvac-plugin/Cargo.toml",
         "crates/slopvac-fs/src/lib.rs",
+        "scripts/release_provenance.py",
     ],
 )
 def test_a_change_to_what_the_sdk_sdist_packs_alone_selects_the_sdist_build(path):

@@ -8,8 +8,11 @@ docs/migrate-2-to-3.md text eol=lf
 crates/slopvac-migrate/data/migrate-guide.md text eol=lf
 # Generated and compared byte for byte by scripts/generated.py.
 crates/slopvac/THIRD-PARTY-NOTICES text eol=lf
+packages/slopvac-plugin/THIRD-PARTY-NOTICES text eol=lf
 # The CC BY-SA 4.0 legal code as creativecommons.org serves it, whose last line is blank.
 crates/slopvac/licenses/CC-BY-SA-4.0-legalcode.txt whitespace=-blank-at-eof
+# musl-cross-make's GCC patches, copied byte for byte (scripts/third_party_notices.py).
+packages/slopvac-plugin/licenses/musl-cross-make/** -text -whitespace
 # The starter config is compared byte for byte with its generator output.
 crates/slopvac/templates/** text eol=lf
 

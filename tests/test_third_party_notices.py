@@ -328,23 +328,131 @@ def test_a_bundled_licence_without_its_spdx_ids_is_refused(tmp_path):
         notices.render(report, toolchain(tmp_path / "sysroot", "1.2.5"), "1")
 
 
+def generator_outputs() -> set[str]:
+    return {path for dist in notices.DISTRIBUTIONS for path in (dist.output, *dist.licensed)}
+
+
 def committed_outputs(root: Path) -> None:
-    """A copy of the three committed files that the generator writes, under ``root``."""
-    for path in (notices.OUTPUT_PATH, *notices.MANIFESTS):
+    """A copy of the committed files that the generator writes, under ``root``."""
+    for path in generator_outputs():
         (root / path).parent.mkdir(parents=True, exist_ok=True)
         (root / path).write_bytes((ROOT / path).read_bytes())
 
 
-def committed_render() -> tuple[str, str]:
-    """What the generator renders for the committed tree: its notices and expression."""
-    wheel = tomllib.loads((ROOT / "crates/slopvac/pyproject.toml").read_text())
-    return (ROOT / notices.OUTPUT_PATH).read_text(), wheel["project"]["license"]
+def committed_render() -> dict:
+    """What the generator renders for the committed tree: notices and expression of each."""
+    rendered = {}
+    for dist in notices.DISTRIBUTIONS:
+        wheel = tomllib.loads((ROOT / dist.licensed[-1]).read_text())
+        rendered[dist] = (ROOT / dist.output).read_text(), wheel["project"]["license"]
+    return rendered
+
+
+def test_the_sdk_declares_one_expression_for_what_its_wheels_and_its_sdist_carry():
+    from packaging.licenses import canonicalize_license_expression
+
+    _, expression = committed_render()[notices.SDK]
+
+    # The musllinux wheels' libgcc_s, and the sdist's vendor/: PCRE2, sljit, pcre2-sys (MIT
+    # elected) and markdown. Spelled out, so that an id that the generator drops fails here.
+    terms = set(expression.split(" AND "))
+    assert {
+        "GPL-3.0-or-later WITH GCC-exception-3.1",
+        "BSD-3-Clause",
+        "BSD-2-Clause",
+        "MIT",
+    } <= terms
+    assert canonicalize_license_expression(expression) == expression
+
+
+def sdk_toolchain(sysroot: Path) -> Path:
+    """A toolchain that also ships the GCC texts that the SDK notices print for libgcc_s."""
+    sysroot = toolchain(sysroot, "1.2.5")
+    (sysroot / "share/doc/rust/licenses/GPL-3.0-or-later.txt").write_text("GPL\n")
+    (sysroot / "share/doc/rust/licenses/GCC-exception-3.1.txt").write_text("GCC\n")
+    return sysroot
+
+
+def test_the_sdk_notices_name_the_crates_that_only_the_sdist_carries(tmp_path):
+    vendored = crate_report(tmp_path)
+    vendored["licenses"][0] |= {"name": "BSD 3-Clause", "id": "BSD-3-Clause", "text": "PCRE2\n"}
+    sysroot = sdk_toolchain(tmp_path / "sysroot")
+
+    text, expression = notices.render(
+        {"crates": [], "licenses": []}, sysroot, "1.0.0", notices.SDK, vendored
+    )
+
+    section = text.split("Sources that only the sdist carries: the crates of vendor/")[1]
+    assert "example 1.0.0  ISC" in section
+    assert "\nPCRE2\n" in section
+    assert " AND BSD-3-Clause AND " in expression
+
+
+def test_a_crate_that_the_wheels_build_from_is_not_listed_as_sdist_only(tmp_path):
+    report = crate_report(tmp_path)
+    sysroot = sdk_toolchain(tmp_path / "sysroot")
+
+    with pytest.raises(SystemExit, match="the wheels build from example of vendor/"):
+        notices.render(report, sysroot, "1.0.0", notices.SDK, report)
+
+
+def vendor_crate(name: str) -> dict:
+    package = {
+        "id": f"{name} 1.0.0",
+        "name": name,
+        "version": "1.0.0",
+        "manifest_path": str(ROOT / "vendor" / name / "Cargo.toml"),
+    }
+    return {"package": package, "license": "MIT"}
+
+
+def test_the_sdist_report_keeps_the_crates_of_vendor_and_their_licences(tmp_path):
+    other = crate_report(tmp_path)
+    crates = [vendor_crate("markdown"), vendor_crate("pcre2-sys"), *other["crates"]]
+    used_by = [{"crate": entry["package"]} for entry in crates]
+    report = {
+        "crates": crates,
+        "licenses": [
+            {"name": "MIT License", "id": "MIT", "text": "MIT\n", "used_by": used_by},
+            *other["licenses"],
+        ],
+    }
+
+    vendored = notices.vendored_report(report)
+
+    assert [e["package"]["name"] for e in vendored["crates"]] == ["markdown", "pcre2-sys"]
+    (licence,) = vendored["licenses"]
+    assert [u["crate"]["name"] for u in licence["used_by"]] == ["markdown", "pcre2-sys"]
+
+
+def test_a_vendored_crate_that_no_report_names_is_refused():
+    report = {"crates": [vendor_crate("markdown")], "licenses": []}
+
+    with pytest.raises(SystemExit, match="vendor/ holds pcre2-sys"):
+        notices.vendored_report(report)
+
+
+def test_the_notices_pin_the_image_that_builds_the_musllinux_sdk_wheel():
+    workflow = (ROOT / ".github/workflows/wheels.yml").read_text()
+
+    assert workflow.count(f"MUSLLINUX_IMAGE: {notices.MUSLLINUX_IMAGE}\n") == 1
+    assert sorted(p.name for p in (ROOT / notices.LIBGCC_PATCHES).iterdir()) == [
+        "0001-ssp_nonshared.diff",
+        "0002-posix_memalign.diff",
+        "0003-j2.diff",
+        "0004-static-pie.diff",
+        "0005-m68k-sqrt.diff",
+        "0006-cow-libstdc++v3.diff",
+        "0007-fdpic-unwind.diff",
+        "0008-fdpic-crtstuff-pr114158.diff",
+        "0009-sh-fdpic-pr114641.diff",
+    ]
 
 
 def test_the_wheel_and_the_crate_declare_one_valid_expression():
     from packaging.licenses import canonicalize_license_expression
 
-    _, expression = committed_render()
+    _, expression = committed_render()[notices.CLI]
     crate = tomllib.loads((ROOT / "crates/slopvac/Cargo.toml").read_text())
 
     assert crate["package"]["license"] == expression
@@ -353,17 +461,18 @@ def test_the_wheel_and_the_crate_declare_one_valid_expression():
 
 def test_the_check_fails_on_stale_manifests_and_writes_nothing(tmp_path, capsys):
     committed_outputs(tmp_path)
-    for manifest in notices.MANIFESTS:
+    manifests = [path for dist in notices.DISTRIBUTIONS for path in dist.licensed]
+    for manifest in manifests:
         path = tmp_path / manifest
-        path.write_text(path.read_text().replace(" AND ICU", ""))
+        path.write_text(path.read_text().replace("Apache-2.0 AND ", ""))
     before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
 
     code = notices.generate(committed_render(), check=True, root=tmp_path)
 
     assert code == 1
     err = capsys.readouterr().err
-    assert all(manifest in err for manifest in notices.MANIFESTS)
-    assert notices.OUTPUT_PATH not in err
+    assert all(manifest in err for manifest in manifests)
+    assert not [dist.output for dist in notices.DISTRIBUTIONS if dist.output in err]
     assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == before
 
 
@@ -381,7 +490,7 @@ def test_the_generated_entry_checks_every_file_that_the_generator_writes():
     spec.loader.exec_module(generated)
     (entry,) = [e for e in generated.ENTRIES if e.name == "third-party-notices"]
 
-    assert set(entry.outputs) == {notices.OUTPUT_PATH, *notices.MANIFESTS}
+    assert set(entry.outputs) == generator_outputs()
     assert entry.check_flag == "--check"
     # The generator reads the Unicode version from the headers these two entries write.
     assert {"text-unicode-tables", "sanitize-tables"} <= set(entry.needs)
@@ -394,7 +503,7 @@ def test_an_invalid_manifest_leaves_every_output_unchanged(tmp_path, monkeypatch
     before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
 
     with pytest.raises(SystemExit, match="no single licence line"):
-        notices.generate(("new notices\n", "MIT"), check=False, root=tmp_path)
+        notices.generate({notices.CLI: ("new notices\n", "MIT")}, check=False, root=tmp_path)
 
     assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == before
 
@@ -405,20 +514,27 @@ def test_a_file_changed_while_the_notices_render_is_not_overwritten(tmp_path):
     (tmp_path / notices.MANIFESTS[0]).write_text("edited meanwhile\n")
 
     with pytest.raises(SystemExit, match="changed while"):
-        notices.generate(("new notices\n", "MIT"), check=False, root=tmp_path, inputs=inputs)
+        notices.generate({notices.CLI: ("new notices\n", "MIT")}, check=False, root=tmp_path, inputs=inputs)
 
     assert (tmp_path / notices.MANIFESTS[0]).read_text() == "edited meanwhile\n"
     assert (tmp_path / notices.OUTPUT_PATH).read_bytes() == (ROOT / notices.OUTPUT_PATH).read_bytes()
 
 
-def test_the_write_replaces_all_three_files(tmp_path):
+def test_the_write_replaces_every_file(tmp_path):
     committed_outputs(tmp_path)
 
-    assert notices.generate(("new notices\n", "Apache-2.0 AND MIT"), check=False, root=tmp_path) == 0
+    # Each file gets its own notices and expression, so a swapped output fails.
+    rendered = {
+        notices.CLI: ("new CLI notices\n", "Apache-2.0 AND MIT"),
+        notices.SDK: ("new SDK notices\n", "Apache-2.0 AND ISC"),
+    }
 
-    assert (tmp_path / notices.OUTPUT_PATH).read_text() == "new notices\n"
-    for manifest in notices.MANIFESTS:
-        assert 'license = "Apache-2.0 AND MIT"' in (tmp_path / manifest).read_text()
+    assert notices.generate(rendered, check=False, root=tmp_path) == 0
+
+    for dist, (text, expression) in rendered.items():
+        assert (tmp_path / dist.output).read_text() == text
+        for manifest in dist.licensed:
+            assert f'license = "{expression}"' in (tmp_path / manifest).read_text()
     assert not [p for p in tmp_path.rglob("*") if p.name.endswith(".tmp")]
 
 
@@ -428,7 +544,7 @@ def test_the_write_leaves_another_writer_s_temporary_file_alone(tmp_path):
     other = target.with_name(f".{target.name}.tmp")
     other.write_text("another writer's half-written file\n")
 
-    assert notices.generate(("new notices\n", "MIT"), check=False, root=tmp_path) == 0
+    assert notices.generate({notices.CLI: ("new notices\n", "MIT")}, check=False, root=tmp_path) == 0
 
     assert target.read_text() == "new notices\n"
     assert other.read_text() == "another writer's half-written file\n"
@@ -447,7 +563,7 @@ def test_a_file_edited_after_the_first_replacement_is_not_overwritten(tmp_path, 
     monkeypatch.setattr(notices.os, "replace", replace_then_edit)
 
     with pytest.raises(SystemExit, match=notices.MANIFESTS[1]):
-        notices.generate(("new notices\n", "MIT"), check=False, root=tmp_path)
+        notices.generate({notices.CLI: ("new notices\n", "MIT")}, check=False, root=tmp_path)
 
     assert edited.read_text() == "edited meanwhile\n"
     assert not [p for p in tmp_path.rglob("*") if p.name.endswith(".tmp")]
@@ -463,7 +579,7 @@ def test_a_write_waits_for_the_writer_that_holds_the_lock(tmp_path):
         fcntl.flock(held, fcntl.LOCK_EX)
         writer = threading.Thread(
             target=lambda: result.append(
-                notices.generate(("new notices\n", "MIT"), check=False, root=tmp_path)
+                notices.generate({notices.CLI: ("new notices\n", "MIT")}, check=False, root=tmp_path)
             )
         )
         writer.start()
@@ -476,8 +592,12 @@ def test_a_write_waits_for_the_writer_that_holds_the_lock(tmp_path):
     assert (tmp_path / notices.OUTPUT_PATH).read_text() == "new notices\n"
 
 
-def test_the_wheel_declares_no_licence_classifier():
-    wheel = tomllib.loads((ROOT / "crates/slopvac/pyproject.toml").read_text())
+# PEP 639 deprecates licence classifiers beside a License-Expression.
+@pytest.mark.parametrize(
+    "manifest", ["crates/slopvac/pyproject.toml", "packages/slopvac-plugin/pyproject.toml"]
+)
+def test_the_wheel_declares_no_licence_classifier(manifest):
+    wheel = tomllib.loads((ROOT / manifest).read_text())
 
     assert not [c for c in wheel["project"]["classifiers"] if c.startswith("License ::")]
 
@@ -518,3 +638,23 @@ def test_a_licence_template_for_a_crate_without_its_upstream_file_is_refused():
 
 def test_a_crate_that_publishes_no_licence_file_gets_its_upstream_one():
     assert "Ayman Nadeem" in notices.own_text(TEMPLATE, {"name": "tree-sitter-java"})
+
+
+def test_the_sdk_notices_leave_out_what_only_the_binary_embeds(tmp_path):
+    sysroot = sdk_toolchain(tmp_path)
+
+    text, expression = notices.render(
+        {"crates": [], "licenses": []}, sysroot, "1.0.0", notices.SDK
+    )
+
+    (section,) = [part for part in text.split("=" * 80 + "\n") if part.startswith("\nThe musl")]
+    assert "Bundled library libgcc_s: GCC 12.4.0, " in text
+    assert "https://ftpmirror.gnu.org/gnu/gcc/gcc-12.4.0/gcc-12.4.0.tar.xz" in section
+    assert "rust-musl-cross:x86_64-musl@sha256:" in section
+    assert "musl-cross-make/gcc-12.4.0/0004-static-pie.diff" in section
+    assert section.endswith("toolchain ships them.\n\nGCC\n\nGPL\n\n")
+    assert "CC BY-SA" not in text
+    assert "PCRE2" not in text
+    assert "musl libc 1.2.5" not in text
+    assert notices.LIBGCC_SPDX in expression
+    assert "CC-BY-SA-4.0" not in expression

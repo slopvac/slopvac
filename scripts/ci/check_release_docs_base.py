@@ -32,7 +32,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from release_provenance import NOTICES_FILE, notices_problem, read_notices
+from release_provenance import (
+    COMMITTED_NOTICES,
+    NOTICES_FILE,
+    THIS_CHECKOUT,
+    notices_problem,
+    read_notices,
+)
 
 RULE = "core:ai-residue.chat-leakage"
 EXPECTED_URL = "https://slopvac.dev/v3/rules/ai-residue/chat-leakage/"
@@ -62,7 +68,7 @@ def packaged_notices_problem(binary: str, archive: Path) -> str | None:
             text = read_notices(stream)
     except (OSError, tarfile.TarError, ValueError) as err:
         return f"{archive}: {err}"
-    return notices_problem(text, str(archive))
+    return notices_problem(text, str(archive), THIS_CHECKOUT, COMMITTED_NOTICES)
 
 
 def main(argv: list[str]) -> int:

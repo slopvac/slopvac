@@ -54,6 +54,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       publish: ${{ steps.mode.outputs.publish }}
+      commit: ${{ steps.commit.outputs.sha }}
     steps:
       # Check out the event commit, never a tag name: no ruleset pins
       # slopvac-plugin-v* tags, so the name could move during the run. Only a dry
@@ -63,6 +64,12 @@ jobs:
           ref: ${{ (github.event_name == 'push' || !inputs.dry-run) && github.sha || inputs.tag }}
           fetch-depth: 0
           persist-credentials: false
+
+      # The later jobs build and check this commit, so a tag moved during a dry run cannot
+      # give them another one.
+      - name: Record the commit
+        id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       # No cache on the publishing path: a poisoned cache entry would reach PyPI.
       - name: Install uv
@@ -135,7 +142,7 @@ jobs:
           fi
 
   # One abi3 wheel per release target and the sdist, each smoke-tested with the conformance
-  # suite against the SDK's examples (wheels.yml). It builds the commit this run checked out.
+  # suite against the SDK's examples (wheels.yml). It builds the commit the build job checked out.
   wheels:
     name: Build
     needs: build
@@ -144,7 +151,7 @@ jobs:
     uses: ./.github/workflows/wheels.yml
     with:
       package: plugin-sdk
-      ref: ${{ (github.event_name == 'push' || !inputs.dry-run) && github.sha || inputs.tag }}
+      ref: ${{ needs.build.outputs.commit }}
 
   collect:
     name: Collect the distributions
@@ -157,6 +164,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
+          persist-credentials: false
+
+      # The licensing that the distributions must carry is that of the commit they were built
+      # from. A dry run of an older tag checks out that tag here, while the check itself comes
+      # from the commit this run started on. A tag from before the SDK shipped licence files
+      # fails the check.
+      - name: Check out the built commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.build.outputs.commit }}
+          path: built
           persist-credentials: false
 
       # No cache on the publishing path: a poisoned cache entry would reach PyPI.
@@ -180,7 +198,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/release_provenance.py check-dist dist \
-            --version "$VERSION" --project slopvac_plugin --sdist \
+            --version "$VERSION" --project slopvac_plugin --sdist --source built \
             --wheel-targets-from .github/workflows/wheels.yml
           uvx twine==7.0.0 check --strict dist/*
 

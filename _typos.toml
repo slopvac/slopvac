@@ -13,6 +13,8 @@ extend-exclude = [
   "packages/slopvac-plugin/vendor",
   # The licence texts of third parties, generated verbatim (scripts/third_party_notices.py).
   "crates/slopvac/THIRD-PARTY-NOTICES",
+  "packages/slopvac-plugin/THIRD-PARTY-NOTICES",
+  "packages/slopvac-plugin/licenses/musl-cross-make/",
   "crates/slopvac-comments/licenses/",
   "crates/slopvac/licenses/",
   # The bundled fonts' unicode-range values are hex code points (`U+02BA`).
