@@ -1374,6 +1374,31 @@ impl Loader<'_, '_> {
         Some(p.clone())
     }
 
+    /// The file that the `extends` entry `name` of the file `key` names: from the directory of
+    /// that file, or from the project root for a plugin config.
+    fn extends_path(&self, key: &Key, name: &str) -> ExtendsPath {
+        let base = match key {
+            Key::Path(p) => p.parent().map_or_default(Path::to_path_buf),
+            Key::Plugin(_) => self.root.to_path_buf(),
+        };
+        ExtendsPath::join(&base, name)
+    }
+
+    /// Count a read of `bytes` for an `extends` entry of the file `key`, against the limits on
+    /// the bytes read and applied.
+    fn charge_extended(&mut self, bytes: u64, key: &Key, display: &str) -> Result<(), Refusal> {
+        self.reads += 1;
+        self.bytes += bytes;
+        if self.bytes > MAX_EXTENDS_BYTES {
+            return Err(self.over_budget(key, display, ConfigBudget::ExtendsBytes));
+        }
+        // Reserve the file's bytes before it loads, so its own `extends` entries see them.
+        if !self.reserve_applied(bytes) {
+            return Err(self.over_applied(key, display));
+        }
+        Ok(())
+    }
+
     fn extend(
         &mut self,
         tree: &Node,
@@ -1430,11 +1455,7 @@ impl Loader<'_, '_> {
                     None,
                 )
             } else {
-                let base = match key {
-                    Key::Path(p) => p.parent().map_or_default(Path::to_path_buf),
-                    Key::Plugin(_) => self.root.to_path_buf(),
-                };
-                let path = ExtendsPath::join(&base, name);
+                let path = self.extends_path(key, name);
                 let shown = relative_display(&path.key, self.root);
                 (Key::Path(path.key), shown, None, Some(path.opened))
             };
@@ -1468,19 +1489,8 @@ impl Loader<'_, '_> {
                 Some(b) => b,
                 None => self.read_extended(opened.as_deref(), name).map_err(fail)?,
             };
-            self.reads += 1;
-            self.bytes += body.len() as u64;
-            if self.bytes > MAX_EXTENDS_BYTES {
-                return Err(fail(self.over_budget(
-                    key,
-                    display,
-                    ConfigBudget::ExtendsBytes,
-                )));
-            }
-            // Reserve the file's bytes before it loads, so its own `extends` entries see them.
-            if !self.reserve_applied(body.len() as u64) {
-                return Err(fail(self.over_applied(key, display)));
-            }
+            self.charge_extended(body.len() as u64, key, display)
+                .map_err(fail)?;
             self.load_fresh(target, &shown, body)?;
         }
         Ok(())
