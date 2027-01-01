@@ -87,28 +87,50 @@ When the 2.x config sets `vocabulary.path`, `--preserve-behavior` also lists the
 
 A data plugin now needs trust, as a code plugin does, because its data changes lint results. After `slopvac plugins sync`, run `slopvac plugins trust <id>` once for each data plugin that the config lists or that a listed plugin requires. Until then `slopvac lint` stops with `plugin-untrusted` and exit 2. `slopvac plugins status` shows that the plugin is not trusted. An installed data plugin is trusted by its content hash, so a changed one needs trust again. A data plugin read in place from a project directory is trusted by its location: an edit needs no new trust, and a move does. In CI, name each hash in `SLOPVAC_TRUST`. For a plugin in a project directory, use the `SLOPVAC_TRUST hash` that `plugins trust` prints, which covers the id and the path text and never the files. For any other plugin, use the content hash.
 
+### Check the write
+
+The before side can be approximate. When the command cannot reproduce the 2.x settings of a config, it prints a warning for that config and the line `Findings: the comparison is incomplete for <configs>`, and the JSON lists those configs in `incomplete`. An empty `by_rule`, or no counts at all, then does not show that nothing changed. Check the warnings and `incomplete` before you read the counts.
+
+Before the write, save the JSON preview. Pass the same path and migration flags that you pass to `--write`, such as `--preserve-behavior`, because the counts describe the migration that those flags make. A preview without `--preserve-behavior` does not describe a `--preserve-behavior` write.
+
+```sh
+slopvac migrate --format=json > migrate-preview.json
+```
+
+Lint the project after the write:
+
+```sh
+slopvac lint . --format json > lint-after.json
+```
+
+Exit status 2 means that the lint is incomplete: some documents or checks did not run, so the counts are partial. Fix what its notices and `unchecked` entries name, and lint again before you compare. Compare only a run that exits 0 or 1.
+
+For each rule in the `by_rule` list of `migrate-preview.json`, count the findings with that rule id in `documents[].findings[]` of `lint-after.json`, over the Markdown and MDX documents. Each count should equal the rule's `after` value. `lint .` also lints other file kinds, and the preview lists only the rules whose count changed, so compare those rules and those documents only. A config listed in `incomplete` has no reliable `before`.
+
+Matching counts are a spot check, not proof that the write made the previewed change. They cover only the rules whose count changed, and a finding can move to another line or document without changing a count. Read the diff of the preview for the full change.
+
 ## 5. Verify and undo
 <!-- prime: include -->
 
-Compare `slopvac lint` with the preview report.
+Check the write as "4. Apply" says.
 
 To undo a write, run `slopvac migrate --restore`. It uses the backup of the last write, restores backed-up files, removes created files and deletes the backup. It keeps a `.slopvac/` directory you had before. Without `--force`, a file changed since stops it with `migrate-file-changed`. A write that still has changes to make stops until you restore or remove that backup. To keep the migration, remove the backup directory. A second `slopvac migrate` finds nothing to change.
 
 ## 6. Removed in 3.0
 <!-- prime: link -->
 
-These 2.x surfaces fail with exit 2. Update scripts, CI and hooks by hand.
+These 2.x surfaces fail with exit 2. Update scripts, CI and hooks by hand. The [compatibility matrix](contract/compat/matrix.md) ([JSON](contract/compat/matrix.json)) gives the 3.0 disposition of every 2.x command, option, Action input and output, and hook.
 
 | Surface | What to do |
 |---|---|
 | `--profile` on `lint`, `rules`, `explain` and `init` | Set `profile` for the thresholds and `styles = ["core:legacy-<profile>"]` for the 2.x levels in `slopvac.toml`. |
-| `--rules-dir` on `lint`, `rules`, `explain`, `prime` and `reference` | Declare a local plugin in `slopvac.toml`. |
+| `--rules-dir` on `lint`, `rules`, `explain`, `prime` and `reference` | A 2.x rules directory does not load as it is. Convert its rules to 3.0 rule files, list them in the manifest of a local data plugin, and declare that plugin in `slopvac.toml`. |
 | `--no-vale`, `doctor --binary` | Delete the flag. Vale is removed. |
 | `--comments` | Use `--mode code-comments`. |
 | `compile` and its options (`--outdir`, `--profile`, `--config`, `--rules-dir`, `--no-validate`, `--format`) | Delete the call. Vale styles are removed. |
 | `cache` and its options (`--prune`, `--all`) | Delete the call. The Vale cache is removed. |
 | Action inputs `profile`, `vale`, `vale-version` and `rules-dir` | Delete the input. Any value fails the step, including an empty one or `false`; only the reserved value `<removed in 3.0>`, the inputs' default, passes as if omitted. Set `profile`, `styles` and plugins in `slopvac.toml`. |
-| Action inputs `annotate`, `upload-sarif` and `source` | Delete the input and the step fails with exit 2 until you do; any value fails it, including an empty one or `false`, except the reserved value `<removed in 3.0>`, which passes as if omitted. Use `reporter` for `annotate`. Use `sarif: false` to skip the SARIF write and upload; 3.0 has no write-only mode. Build the binary in an earlier step and pass it as `binary`, or pin a release with `version`, for `source`. |
+| Action inputs `annotate`, `upload-sarif` and `source` | Delete the input. The step fails with exit 2 while any of these inputs is set; any value fails it, including an empty one or `false`, except the reserved value `<removed in 3.0>`, which passes as if omitted. Use `reporter` for `annotate`. Use `sarif: false` to skip the SARIF write and upload; 3.0 has no write-only mode. Build the binary in an earlier step and pass it as `binary`, or pin a release with `version`, for `source`. |
 | Hook id `slopvac-no-vale` | Delete the hook. |
 | Hook id `slopvac-strict` | Use the `slopvac` hook with `profile = "strict"` and `styles = ["core:legacy-strict"]` in `slopvac.toml`. |
 

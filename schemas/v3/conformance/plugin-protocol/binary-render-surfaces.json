@@ -1,5 +1,5 @@
 {
-  "description": "Where the extract-unsupported notice shows up (plugin-protocol.md section 5.5.4, host row H46). The only document is a docx file with one skipped embedded object, so the run has one notice and no unchecked entry. Every output format carries the notice with its code, its info level and its document path, and the language server publishes one diagnostic with severity Information on that document. Each format maps info to its own lowest severity or informational form; this file pins only what every format carries. The run exits 0. The renderers and the language server will run this file once the engine's lint_binary is on main, so no runner executes it today.",
+  "description": "Where the extract-unsupported notice shows up (plugin-protocol.md section 5.5.4, host row H46). The only document is a docx file with one skipped embedded object, so the run has one notice and no unchecked entry. Every output format carries the notice with its code, its info level and a message that names the skipped part. The formats in path_formats also place it at the document path; github writes it as a ::notice annotation on line 1 of that file, with the code as its title. SARIF, markdown and html carry no path for a root notice (lint-report.md, section Root notices in other formats). Each format maps info to its own lowest severity or informational form; this file pins only what every format carries. The run exits 0. The language server lints no binary container: it publishes one lsp-binary-unchecked warning on the document and no extract-unsupported diagnostic. an_unread_part_is_named_in_each_machine_format in crates/slopvac/tests/it/lint_binary_threats.rs replays the document, the notice, path_formats, output_formats, exit and unchecked through the CLI. opening_a_binary_container_publishes_one_diagnostic_and_offers_no_action in crates/slopvac-lsp/tests/server.rs checks the language server.",
   "document": {
     "path": "docs/report.docx",
     "result": {
@@ -15,8 +15,16 @@
   "notice": {
     "code": "extract-unsupported",
     "level": "info",
-    "path": "docs/report.docx"
+    "part": "word/embeddings/oleObject1.bin"
   },
+  "path_formats": [
+    "json",
+    "rdjsonl",
+    "codeclimate",
+    "junit",
+    "checkstyle",
+    "github"
+  ],
   "output_formats": [
     "json",
     "sarif",
@@ -24,14 +32,15 @@
     "codeclimate",
     "junit",
     "checkstyle",
+    "github",
     "markdown",
     "html"
   ],
   "language_server": {
     "diagnostics": 1,
-    "severity": "Information",
+    "severity": "Warning",
     "document": "docs/report.docx",
-    "code": "extract-unsupported"
+    "code": "lsp-binary-unchecked"
   },
   "exit": 0,
   "unchecked": []

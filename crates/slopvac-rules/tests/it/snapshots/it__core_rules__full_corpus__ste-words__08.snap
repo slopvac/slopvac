@@ -1,0 +1,6 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+6170	core:ste-words.obligation-word-substitution	537..543	"should"
+6179	core:ste-words.obligation-word-substitution	198..204	"should"

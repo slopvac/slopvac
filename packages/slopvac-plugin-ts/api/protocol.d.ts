@@ -103,7 +103,7 @@ export interface BinaryDocument {
     path?: string;
 }
 /**
- * binary-extractor/extract. Extract the prose of each binary document. The host admits a request by a length preflight before it reads or encodes the file, holds it against the in-flight budget, and sends it only when the exact serialized size fits the negotiated maxMessageBytes (plugin-protocol.md section 5.5.6).
+ * binary-extractor/extract. Extract the prose of each binary document. The host admits a request by a length preflight before it encodes the file, accounts for its buffers against the in-flight budget, and sends it only when the exact serialized size fits the negotiated maxMessageBytes (plugin-protocol.md section 5.5.6).
  *
  * This interface was referenced by `undefined`'s JSON-Schema
  * via the `definition` "BinaryExtractParams".

@@ -270,9 +270,13 @@ after it is at column 2. An invalid offset is invalid against the segment text.
 - **A container is one document in the report.** Its findings are sorted by segment, then
   by position, then by rule id. Its word count is the sum over its segments, and the
   linter scores it once over all its findings and words. Its `unchecked` entries and its
-  notices are the union of those of its segments, in order. A container with no segments,
-  such as an empty file or a file with no source, is a document with no words and no
-  findings, plus the notice of its outcome.
+  notices are the union of those of its segments, in order. A container with no segments
+  is a document with no words and no findings. What else it adds depends on its outcome
+  (plugin-protocol.md, section 5.5.4). An `empty` container, such as a docx file with no
+  text, adds nothing, and it exits 0. A `no-source` container adds `binary-no-source`: an
+  `info` notice for a plain `.png`, and an `unchecked` entry for a name that promises a
+  source, such as `.drawio.png`. Each part the extractor skipped adds one `info` notice
+  `extract-unsupported`.
 
 The origin contract in [lint-report.md](lint-report.md) defines the locator grammar and the
 `Finding.origin` field that carries it. Neither is defined here.

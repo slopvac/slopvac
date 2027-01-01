@@ -1,6 +1,6 @@
 # Git hooks
 
-Slopvac ships hooks for pre-commit and prek. The same command works in lefthook and hk. All of them run the `slopvac` binary on staged prose files. The hooks use `language: system`, so they need no Python environment and no build step.
+Slopvac ships hooks for pre-commit and prek. The same command works in lefthook and hk. All four runners run the `slopvac` binary on staged prose files, so each needs the binary on `PATH`. The pre-commit and prek hook definitions use `language: system`, so those runners create no Python environment and run no build step.
 
 ## Install the binary
 
@@ -14,7 +14,7 @@ mise use pipx:slopvac
 
 `pip install slopvac` and the release archives attached to each GitHub release also work.
 
-Linting `.rst` files also needs a trusted Python interpreter that can import docutils 0.21 or later. Without it, the check is incomplete (see [Formats](guides/formats.md)).
+Linting `.rst` files also needs a trusted Python interpreter that can import docutils 0.21 or later. Without it, the check is incomplete (see [Formats](guides/formats.md)). Slopvac searches `PATH` for `python3`, then `python`. It skips a relative entry and any directory inside the project being linted, so it never uses the Python of an activated project virtual environment. On Linux and macOS it also skips a world-writable directory; Windows has no such check. It also skips an interpreter whose real path, after symbolic links, is inside the project. Install `docutils>=0.21` into a Python interpreter outside the project and put its directory on `PATH`, or set `SLOPVAC_RST_CONVERTER` to that interpreter's absolute path. The path that `SLOPVAC_RST_CONVERTER` names must resolve, after symbolic links, outside the project, or slopvac refuses it.
 
 ## pre-commit and prek
 

@@ -167,6 +167,19 @@ A person gives these approvals, so the script reads them from `scripts/release-e
 | `accessibility-manual-pass` | Manual keyboard and screen-reader pass that policies section 2.3 requires | `slopvac-8l4.12.2` |
 | `release-validation` | Release validation campaign approved on the final candidate. It also takes the `candidate` key. | `slopvac-8l4.23.7` |
 
+### Security review sign-off
+
+The `security-review` record is an independent review of [threat-model.md](../contract/threat-model.md). Its evidence must show each of the following, or the owner does not set it to `pass` and the release does not ship:
+
+1. Each threat in threat-model.md section 6 has a built control or an accepted residual risk, and a passing test.
+2. The signature statement format of threat-model.md section 5.1 is fixed and matches the verifier.
+3. The key authority of threat-model.md section 5.2 holds against a rebuilt index in a live test (TM-22).
+4. The open decisions are settled in threat-model.md: the Python environment verification cost (Y5) and the revocation staleness window (R3). The signature layer media types are fixed in section 5.1.
+5. Every row with the status `pending` has a schedule, and a dropped item has a recorded reason.
+6. R1 is visible in user-facing text.
+
+A record that lacks any of these is not sufficient for the release. Two examples: a record with no live TM-22 run, and a record that leaves a `pending` row without a schedule or a reason.
+
 The GitHub Action contract and the published pre-commit hook contract have no record of their own. The `action-contract` job of `test.yml` and `tests/test_pre_commit_hooks.py` check them on every change that touches them, and the `release-validation` campaign covers them on the final candidate.
 
 Migration end-to-end results come from the `migration_e2e::` tests of the release build's `heavy` run, not from the evidence file.

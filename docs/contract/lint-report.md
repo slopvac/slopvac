@@ -28,19 +28,21 @@ An integer field of a report, such as a line, a column or a count, follows the [
 - Content that slopvac skips counts toward no score and no gate. The report shows that it
   was skipped, through the `extract-unsupported` notice.
 - Three cases exit 2 although the input may be valid. A whole input that the user names in a
-  format slopvac does not read, such as EPUB or PDF, is an error. An encrypted or
-  password-protected container is an error. A file whose name promises source but holds
-  none, such as `.drawio.png`, `.excalidraw.png` or `.drawio.svg`, is `binary-no-source` for
-  a binary file and `extract-malformed` with the reason `no diagram source` for a
-  diagram file. A plain PNG or SVG with no source is not an error. It is an info notice and does not by
-  itself change the exit status.
+  format `lint` does not read is `input-unsupported`: EPUB, PDF, an SVG file (a plain `.svg`
+  or a `.drawio.svg`) and a standalone diagram file such as `.drawio` or `.mmd`. An encrypted
+  or password-protected container is an error. A PNG whose name promises source but holds
+  none, `.drawio.png` or `.excalidraw.png`, is `binary-no-source` in `unchecked`. A plain
+  PNG with no source is not an error. It is an info notice `binary-no-source` and does not
+  by itself change the exit status.
 - `extract-output-invalid` belongs to first-party extractors only. The result of a failed
   third-party plugin is `plugin-output-invalid`.
 - `slopvac_version` names the tool build. It does not signal a schema change.
 - Binary extraction adds root notices. Skipped content inside a binary document is an
   `info` notice `extract-unsupported`, never an `unchecked` entry, and it does not change the
-  exit code. Every output format carries it, and the language server shows it as an
-  Information diagnostic. [plugin-protocol.md section 5.5.4](plugin-protocol.md#554-outcomes)
+  exit code. Every machine output format carries it, as section Root notices in other
+  formats says. The language server lints no binary container, so it shows no
+  `extract-unsupported`: it shows one `lsp-binary-unchecked` warning on the document.
+  [plugin-protocol.md section 5.5.4](plugin-protocol.md#554-outcomes)
   defines it and the other binary codes.
 - The schema is strict, because it is the producer contract. Slopvac writes only reports
   that validate, and its own tests check that. A consumer must ignore unknown fields, as

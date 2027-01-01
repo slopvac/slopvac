@@ -1039,9 +1039,46 @@ mod tests {
         assert_eq!(out, Vec::<u8>::new());
     }
 
+    /// The reporter gets the report that `--format json` writes, its path labels included. A
+    /// nested config that extends a sibling in the same repository gives the `config_sources`
+    /// label `../shared/base.toml`, which the `path` rule of a hook request never allows
+    /// (plugin-protocol.md, section 8.1). The reporter receives that label unchanged.
     #[test]
     fn the_reporter_gets_the_report_that_format_json_writes() {
-        let (outcome, seen) = outcome_with("ok", None);
+        let outer = tempfile::tempdir().expect("tempdir");
+        let outer = outer.path().canonicalize().expect("canonical");
+        let (proj, shared) = (outer.join("proj"), outer.join("shared"));
+        for dir in [&outer.join(".git"), &proj, &shared] {
+            std::fs::create_dir(dir).expect("dir");
+        }
+        std::fs::write(shared.join("base.toml"), "schema_version = 3\n").expect("base");
+        std::fs::write(
+            proj.join("slopvac.toml"),
+            "schema_version = 3\nextends = [\"../shared/base.toml\"]\n",
+        )
+        .expect("config");
+        let config =
+            slopvac_config::load(&proj.join("slopvac.toml"), crate::lint_settings::presets())
+                .expect("loads");
+        let mut settings = slopvac_engine::Settings::new(
+            slopvac_model::NonEmptyString::new("normal").expect("profile"),
+            slopvac_model::GenreResult {
+                id: slopvac_model::GenreRef::new("reference").expect("genre"),
+                source: slopvac_model::GenreSource::Default,
+                reasons: Vec::new(),
+            },
+        );
+        settings.config_sources =
+            crate::lint_settings::config_sources(&crate::lint_settings::config_files(&config));
+        let engine = slopvac_engine::Engine::new(Vec::new(), settings).expect("engine");
+        let document = engine
+            .lint(&slopvac_engine::Input::new(
+                "a.md",
+                "The cat sat on the mat.\n",
+            ))
+            .expect("lints");
+        let (mut outcome, seen) = outcome_with("ok", None);
+        outcome.report.documents.push(document);
         let json = render_human(
             Format::Json,
             &outcome.report,
@@ -1057,5 +1094,12 @@ mod tests {
         let sent = seen.lock().expect("lock").clone();
         let want: serde_json::Value = serde_json::from_str(&json).expect("JSON");
         assert_eq!(sent, [want]);
+        let files: Vec<&str> = sent[0]["documents"][0]["config_sources"]
+            .as_array()
+            .expect("config sources")
+            .iter()
+            .filter_map(|s| s["file"].as_str())
+            .collect();
+        assert_eq!(files, ["../shared/base.toml", "slopvac.toml"]);
     }
 }

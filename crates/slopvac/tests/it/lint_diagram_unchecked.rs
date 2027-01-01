@@ -257,6 +257,7 @@ fn mdx_and_stdin_fences_are_diagram_unchecked(#[case] stdin: bool, #[case] path:
 #[case::plantuml("a.puml")]
 #[case::excalidraw("a.excalidraw")]
 #[case::drawio_svg("a.drawio.svg")]
+#[case::plain_svg("a.svg")]
 fn a_named_diagram_file_is_input_unsupported_and_exit_2(#[case] name: &str) {
     let (_dir, root) = project(&[(name, "diagram\n")]);
     let run = slopvac(&root, &["lint", name], None);
@@ -266,6 +267,47 @@ fn a_named_diagram_file_is_input_unsupported_and_exit_2(#[case] name: &str) {
         run.stderr
     );
     assert_eq!(run.code, 2, "{}", run.stderr);
+}
+
+/// D7 as JSON, against the SVG host cases of `binary-outcomes.json`: lint reads no SVG file, so
+/// a named plain or `.drawio.svg` file gets no document. The run reports one root
+/// `input-unsupported` warning at the file's path, with no `data.format`, and exits 2.
+#[rstest]
+#[case::plain("named-plain-svg")]
+#[case::drawio("named-drawio-svg")]
+fn a_named_svg_file_is_one_root_input_unsupported_warning(#[case] id: &str) {
+    let vectors: Value = serde_json::from_str(include_str!(
+        "../../../../schemas/v3/conformance/plugin-protocol/binary-outcomes.json"
+    ))
+    .expect("vectors");
+    let case = vectors["host_cases"]
+        .as_array()
+        .expect("host cases")
+        .iter()
+        .find(|c| c["id"] == id)
+        .expect("case");
+    let path = case["path"].as_str().expect("path");
+    let (_dir, root) = project(&[]);
+    let file = root.join(path);
+    std::fs::create_dir_all(file.parent().expect("parent")).expect("dir");
+    std::fs::write(&file, "<svg xmlns=\"http://www.w3.org/2000/svg\"/>\n").expect("svg");
+
+    let run = slopvac(&root, &["lint", "--format", "json", path], None);
+
+    let report = run.json();
+    let notices: Vec<Value> = report["notices"]
+        .as_array()
+        .expect("notices")
+        .iter()
+        .map(|n| json!({ "code": n["code"], "level": n["level"], "path": n["path"] }))
+        .collect();
+    assert_eq!(json!(notices), case["notices"], "{report}");
+    assert_eq!(case["unchecked"], json!([]), "{case}");
+    assert_eq!(case["document"], false, "{case}");
+    assert_eq!(report["documents"], json!([]), "{report}");
+    assert!(case.get("format").is_none(), "{case}");
+    assert!(report["notices"][0].get("data").is_none(), "{report}");
+    assert_eq!(json!(run.code), case["exit"], "{}", run.stderr);
 }
 
 /// D8: a directory walk skips diagram files and reports nothing about them.
