@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Build a wheel from the one slopvac-plugin sdist in DIR and smoke-test it with
+# scripts/ci/plugin-sdk-smoke.sh. The wheel builds from the tarball alone, so a crate or a
+# [patch.crates-io] path that the sdist does not carry fails the build.
+#
+#   scripts/ci/plugin-sdk-sdist-smoke.sh DIR    # DIR holds exactly one slopvac_plugin sdist
+#
+# wheels.yml (`SDK sdist`, for releases) and test.yml (`sdk-sdist`, for pull requests) run it
+# after `maturin sdist`.
+set -euo pipefail
+
+dir="${1:?usage: plugin-sdk-sdist-smoke.sh DIR}"
+shopt -s nullglob
+sdists=("$dir"/slopvac_plugin-*.tar.gz)
+if [ "${#sdists[@]}" -ne 1 ]; then
+  echo "expected one slopvac_plugin sdist in $dir, found ${#sdists[@]}" >&2
+  exit 2
+fi
+
+wheelhouse="$(mktemp -d)"
+trap 'rm -rf "$wheelhouse"' EXIT
+uv build --wheel --out-dir "$wheelhouse" "${sdists[0]}"
+bash "$(dirname "$0")/plugin-sdk-smoke.sh" "$wheelhouse"

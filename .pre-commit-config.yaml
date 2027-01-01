@@ -1,5 +1,5 @@
 # Third-party sources kept as upstream wrote them (vendor/markdown/VENDOR.md): no hook formats them.
-exclude: ^vendor/
+exclude: ^(packages/slopvac-plugin/)?vendor/
 repos:
   - repo: local
     hooks:

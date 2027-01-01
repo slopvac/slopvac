@@ -127,6 +127,7 @@ jobs:
       a11y: ${{ steps.filter.outputs.a11y }}
       accuracy: ${{ steps.filter.outputs.accuracy }}
       docs-site: ${{ steps.filter.outputs.docs-site }}
+      sdk-sdist: ${{ steps.filter.outputs.sdk-sdist }}
       action: ${{ steps.filter.outputs.action }}
       docs: ${{ steps.filter.outputs.docs }}
       ci: ${{ steps.filter.outputs.ci }}
@@ -348,6 +349,7 @@ jobs:
           A11Y: ${{ steps.filter.outputs.a11y }}
           ACCURACY: ${{ steps.filter.outputs.accuracy }}
           DOCS_SITE: ${{ steps.filter.outputs.docs-site }}
+          SDK_SDIST: ${{ steps.filter.outputs.sdk-sdist }}
           PLUGINS: ${{ steps.filter.outputs.plugins }}
           RELEASE_BUILD: ${{ steps.filter.outputs.release-build }}
           RELEASE_TAG: ${{ steps.release-version.outputs.tag }}
@@ -2314,6 +2316,45 @@ jobs:
     permissions:
       contents: read
 
+  # The SDK sdist, on a change to what it packs (the `sdk-sdist` class), the root manifest and
+  # lockfile included: `maturin sdist` from the checkout, then a wheel from the tarball alone
+  # through the SDK smoke test. wheels.yml builds the released sdist with the same steps.
+  sdk-sdist:
+    name: SDK sdist
+    needs: changes
+    if: >-
+      !cancelled() && needs.changes.result == 'success' && (
+        needs.changes.outputs.force_all == 'true' ||
+        needs.changes.outputs['sdk-sdist'] == 'true'
+      )
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.14.0"
+          enable-cache: false
+
+      - name: Build the sdist
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          command: sdist
+          working-directory: packages/slopvac-plugin
+          args: --out ${{ github.workspace }}/sdist
+
+      - name: Build a wheel from the sdist and smoke test it
+        run: bash scripts/ci/plugin-sdk-sdist-smoke.sh sdist
+
   # The release build and its tests (release-build.yml), on a merge_group entry that moves the
   # root release version or changes a release build or publish workflow (scripts/ci/ci_plan.py
   # `release_build`). The tag's workflows build nothing:
@@ -2378,6 +2419,7 @@ jobs:
       - rust-os
       - action-contract
       - docs-site
+      - sdk-sdist
       - release-build
       - dist-plan
     if: >-

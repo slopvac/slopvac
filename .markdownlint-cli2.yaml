@@ -47,6 +47,7 @@ globs:
   - "!.beads/**"
   # Third-party sources, kept as upstream wrote them (vendor/markdown/VENDOR.md).
   - "!vendor/**"
+  - "!packages/slopvac-plugin/vendor/**" # a link to vendor/, for the sdist
   # Test fixtures are input text, not repository prose. Their trailing spaces can be
   # part of what the test checks, so they are left as written.
   - "!crates/*/tests/fixtures/**"

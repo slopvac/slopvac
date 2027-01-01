@@ -553,6 +553,22 @@ docs-site:
   - 'vendor/**'
   - 'scripts/ci/install-rust-toolchain.sh'
 
+# The SDK sdist build (test.yml `sdk-sdist`): what `maturin sdist` packs for
+# packages/slopvac-plugin, and the scripts that build and smoke-test a wheel from it. The sdist
+# keeps the root manifest and lockfile, and so the [patch.crates-io] paths, which must resolve
+# inside the tarball.
+sdk-sdist:
+  - 'Cargo.toml'
+  - 'Cargo.lock'
+  - 'vendor/**'
+  - 'packages/slopvac-plugin/**'
+  # The SDK's native module and the workspace crates it depends on.
+  - 'crates/slopvac-plugin-py/**'
+  - 'crates/slopvac-plugin/**'
+  - 'crates/slopvac-fs/**'
+  - 'scripts/ci/plugin-sdk-sdist-smoke.sh'
+  - 'scripts/ci/plugin-sdk-smoke.sh'
+
 # The composite action at the repository root, run with the binary built from
 # this checkout.
 action:

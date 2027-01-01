@@ -83,6 +83,7 @@ FLAGS = (
     "docs-site",
     "plugins",
     "release-build",
+    "sdk-sdist",
 )
 
 # The fast stage: the lint and generated-file checks (`fast-checks`), `dist plan` (`dist-plan`),
@@ -224,6 +225,8 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
         # contract failed on the bot's token alone; the merge queue runs it on the merged tree.
         "action-contract": on("action") and not release_pr(environ),
         "docs-site": on("docs-site"),
+        # The SDK sdist and a wheel built from it alone, on a change to what the sdist packs.
+        "sdk-sdist": on("sdk-sdist"),
         # The merge queue's release build (release-build.yml): a merge_group entry that changes
         # the root release version or a release build or publish workflow. A pull request and a
         # dispatch never run it; the tag's workflows fetch what it built.
