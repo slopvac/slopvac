@@ -21,8 +21,11 @@ about.toml, and the notices record each such election.
 
 The file is committed, since maturin and `dist build` cannot generate it; the
 `third-party-notices` entry of scripts/generated.py runs the check. A write prepares all
-three files first and replaces none when one cannot be written; it replaces each file
-atomically, and refuses one that changed while the notices were rendered.
+three files first and replaces none when one cannot be written. It holds
+target/third-party-notices.lock, so concurrent writes replace the files one run at a time,
+and it refuses a file that changed while the notices were rendered or written. Each file is
+replaced atomically from a temporary file of its own, but the three replacements are not one
+transaction.
 A missing cargo-about is installed under target/tools/ by scripts/install_cargo_about.sh, and
 a missing musl target is added with rustup.
 """
@@ -30,19 +33,27 @@ a missing musl target is added with rustup.
 from __future__ import annotations
 
 import argparse
+import fcntl
 import html
 import json
 import os
+import posixpath
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import tomllib
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT_PATH = "crates/slopvac/THIRD-PARTY-NOTICES"
+#: The lock that a write holds while it replaces the outputs, under the ignored target/.
+LOCK_PATH = "target/third-party-notices.lock"
 VERSION = "0.9.3"  # keep in step with scripts/install_cargo_about.sh
 REPOSITORY = "https://github.com/slopvac/slopvac"
 
@@ -396,6 +407,33 @@ def election(expression: str, elected: list[str]) -> str:
     return f"{spdx}  (elected: {' AND '.join(sorted(elected))})"
 
 
+IN_TREE_HEADING = '<h2 id="in-tree-files">'
+OUT_OF_TREE_HEADING = '<h2 id="out-of-tree-dependencies">'
+#: The fields of an in-tree entry and of an out-of-tree crate in the inventory. The notices
+#: copy each of them, so a field outside these sets stops the run instead of being dropped.
+IN_TREE_FIELDS = {"File/Directory", "License", "Copyright", "Exceptions"}
+OUT_OF_TREE_FIELDS = {"URL", "Authors", "License", "Notices"}
+
+
+class InTreeEntry(NamedTuple):
+    """An in-tree entry of the inventory, with its paths from the root of the library."""
+
+    paths: list[str]
+    licence: str
+    holders: list[str]
+    #: The path of the entry that lists this one among its exceptions.
+    within: str | None
+
+
+class OutOfTreeCrate(NamedTuple):
+    name: str
+    version: str
+    licence: str
+    authors: str
+    #: Each notice file as (file name, text).
+    notices: list[tuple[str, str]]
+
+
 def inventory_field(chunk: str, name: str) -> list[str]:
     return [
         html.unescape(value.strip())
@@ -403,38 +441,122 @@ def inventory_field(chunk: str, name: str) -> list[str]:
     ]
 
 
-def in_tree_entries(listing: str) -> list[tuple[list[str], str, list[str]]]:
-    """Each in-tree entry of the inventory: its files, its licence and its holders."""
-    section = listing.partition('<h2 id="in-tree-files">')[2].partition(
-        '<h2 id="out-of-tree-dependencies">'
-    )[0]
-    entries = []
-    # An entry's exceptions nest inside it, so each entry runs to the next entry's start.
-    for chunk in section.split("<b>File/Directory:</b>")[1:]:
-        files = re.findall(r"<code>([^<]*)</code>", chunk.partition("</p>")[0])
-        licence = inventory_field(chunk, "License")
-        if len(licence) != 1:
-            raise SystemExit(f"an in-tree entry of the Rust inventory has {len(licence)} licences")
-        entries.append(([html.unescape(f) for f in files], licence[0], inventory_field(chunk, "Copyright")))
+def check_fields(chunk: str, known: set[str], what: str) -> set[str]:
+    """The field names of ``chunk``; a name outside ``known`` stops the run."""
+    fields = set(re.findall(r"<b>([^<]*):</b>", chunk))
+    if fields - known:
+        raise SystemExit(
+            f"{what} of the Rust inventory has fields that the notices do not copy: "
+            + ", ".join(sorted(fields - known))
+        )
+    return fields
+
+
+def inventory_sections(listing: str) -> tuple[str, str]:
+    """The in-tree and the out-of-tree section of the inventory."""
+    for found in (IN_TREE_HEADING, OUT_OF_TREE_HEADING):
+        if listing.count(found) != 1:
+            raise SystemExit(
+                f"COPYRIGHT-library.html has {listing.count(found)} headings {found}, not one"
+            )
+    in_tree, _, out_of_tree = listing.partition(IN_TREE_HEADING)[2].partition(
+        OUT_OF_TREE_HEADING
+    )
+    if not out_of_tree:
+        raise SystemExit(f"COPYRIGHT-library.html has {OUT_OF_TREE_HEADING} before {IN_TREE_HEADING}")
+    return in_tree, out_of_tree
+
+
+class InventoryDiv(NamedTuple):
+    """A <div> of the in-tree section: its own markup, and the <div>s nested in it."""
+
+    text: list[str]
+    children: list[InventoryDiv]
+
+
+def inventory_divs(section: str) -> InventoryDiv:
+    """The in-tree section as a tree of its <div>s, under a root that holds the rest."""
+    stack = [InventoryDiv([], [])]
+    for part in re.split(r"(<div\b[^>]*>|</div>)", section):
+        if part.startswith("<div"):
+            stack[-1].children.append(InventoryDiv([], []))
+            stack.append(stack[-1].children[-1])
+        elif part != "</div>":
+            stack[-1].text.append(part)
+        elif len(stack) > 1:
+            stack.pop()
+        else:
+            stack = []
+            break
+    if len(stack) != 1:
+        raise SystemExit("the in-tree files of the Rust inventory have unbalanced <div>s")
+    return stack[0]
+
+
+def in_tree_entry(div: InventoryDiv, within: str | None) -> InTreeEntry:
+    """The entry of ``div``, whose files are relative to ``within``, the path of the entry
+    that lists it among its exceptions."""
+    chunk = "".join(div.text)
+    fields = check_fields(chunk, IN_TREE_FIELDS, "an in-tree entry")
+    listed = re.search(r"<b>File/Directory:</b>(.*?)</p>", chunk, re.DOTALL)
+    licence = inventory_field(chunk, "License")
+    if listed is None or len(licence) != 1:
+        raise SystemExit("an in-tree entry of the Rust inventory has no files or no single licence")
+    if bool(div.children) != ("Exceptions" in fields):
+        raise SystemExit("an in-tree entry of the Rust inventory lists exceptions it does not hold")
+    names = [html.unescape(f) for f in re.findall(r"<code>([^<]*)</code>", listed[1])]
+    paths = [
+        name if within is None else posixpath.normpath(posixpath.join(within, name))
+        for name in names
+    ]
+    if div.children and len(paths) != 1:
+        raise SystemExit("an in-tree entry of the Rust inventory has exceptions but no single path")
+    return InTreeEntry(paths, licence[0], inventory_field(chunk, "Copyright"), within)
+
+
+def in_tree_entries(section: str) -> list[InTreeEntry]:
+    """Each in-tree entry of the inventory, a directory's exceptions after it. An exception
+    names its files relative to the directory that it is an exception of."""
+    root = inventory_divs(section)
+    if "<b>" in "".join(root.text):
+        raise SystemExit("the in-tree files of the Rust inventory have a field outside an entry")
+    entries: list[InTreeEntry] = []
+    pending: list[tuple[InventoryDiv, str | None]] = [(div, None) for div in root.children]
+    while pending:
+        div, within = pending.pop(0)
+        entry = in_tree_entry(div, within)
+        entries.append(entry)
+        pending[:0] = [(child, entry.paths[0]) for child in div.children]
+    if not entries:
+        raise SystemExit("the Rust inventory lists no in-tree file")
     return entries
 
 
-def out_of_tree_crates(listing: str) -> list[tuple[str, str, str, list[tuple[str, str]]]]:
-    """Each out-of-tree crate of the inventory: name, version, licence and notice texts."""
-    section = listing.partition('<h2 id="out-of-tree-dependencies">')[2]
+def out_of_tree_crates(section: str) -> list[OutOfTreeCrate]:
+    """Each out-of-tree crate of the inventory, with its authors and notice texts."""
+    preface, *chunks = section.split("<h3>")
+    if "<b>" in preface:
+        raise SystemExit("the out-of-tree crates of the Rust inventory have a field outside a crate")
+    if not chunks:
+        raise SystemExit("the Rust inventory lists no out-of-tree crate")
     crates = []
-    for chunk in section.split("<h3>")[1:]:
-        url = re.search(r'href="https://crates\.io/crates/([^/"]+)/([^"]+)"', chunk)
+    for chunk in chunks:
+        what = f"the Rust inventory entry {chunk.partition('<')[0].strip()!r}"
+        fields = check_fields(chunk, OUT_OF_TREE_FIELDS, what)
+        url = re.findall(r'href="https://crates\.io/crates/([^/"]+)/([^"]+)"', chunk)
         licence = inventory_field(chunk, "License")
-        if url is None or len(licence) != 1:
-            raise SystemExit(f"cannot read the Rust inventory entry {chunk.partition('<')[0]!r}")
+        authors = inventory_field(chunk, "Authors")
+        if len(url) != 1 or len(licence) != 1 or len(authors) > 1:
+            raise SystemExit(f"cannot read {what}")
         texts = [
             (html.unescape(name), plain(html.unescape(text)))
             for name, text in re.findall(
                 r"<summary><code>([^<]*)</code></summary>\s*<pre>(.*?)</pre>", chunk, re.DOTALL
             )
         ]
-        crates.append((url[1], url[2], licence[0], texts))
+        if len(texts) != chunk.count("<details>") or bool(texts) != ("Notices" in fields):
+            raise SystemExit(f"cannot read the notices of {what}")
+        crates.append(OutOfTreeCrate(url[0][0], url[0][1], licence[0], "".join(authors), texts))
     return crates
 
 
@@ -453,9 +575,10 @@ def std_section(sysroot: Path, release: str) -> tuple[str, set[str]]:
     slopvac elects for them."""
     doc = sysroot / "share/doc/rust"
     listing = (doc / "COPYRIGHT-library.html").read_text(encoding="utf-8")
-    in_tree = in_tree_entries(listing)
+    in_tree_section, out_of_tree_section = inventory_sections(listing)
+    in_tree = in_tree_entries(in_tree_section)
     # The entry for the directory "." names the holders of the library as a whole.
-    holders = [holders for files, _, holders in in_tree if files == ["."]]
+    holders = [entry.holders for entry in in_tree if entry.paths == ["."]]
     if not holders or not holders[0]:
         raise SystemExit("COPYRIGHT-library.html names no holder of the Rust standard library")
     mit = plain((doc / "licenses/MIT.txt").read_text(encoding="utf-8")).replace(
@@ -464,33 +587,46 @@ def std_section(sysroot: Path, release: str) -> tuple[str, set[str]]:
     ids: set[str] = set()
     files = []
     texts: dict[str, None] = {}
-    for paths, licence, owners in in_tree:
-        elected = elect(licence)
+    for entry in in_tree:
+        elected = elect(entry.licence)
         ids.update(elected)
         texts.update(dict.fromkeys(elected))
+        named = ", ".join(entry.paths) or "(files that the inventory does not name)"
         files.append(
             "\n".join(
                 [
-                    ", ".join(paths) or "(files that the inventory does not name)",
-                    f"    {election(licence, elected)}",
-                    *(f"    Copyright: {owner}" for owner in owners),
+                    named,
+                    *([f"    Exception within {entry.within}"] if entry.within else []),
+                    f"    {election(entry.licence, elected)}",
+                    *(f"    Copyright: {owner}" for owner in entry.holders),
                 ]
             )
         )
     crates = []
-    users: dict[tuple[str, str], set[str]] = {}
-    for name, version, licence, notices in out_of_tree_crates(listing):
-        elected = elect(licence)
+    # Each distinct notice text, with the crates that carry it under each file name.
+    users: dict[str, dict[str, set[str]]] = {}
+    for crate in out_of_tree_crates(out_of_tree_section):
+        elected = elect(crate.licence)
         ids.update(elected)
-        listed = f"{name} {version}  {election(licence, elected)}\n    https://crates.io/crates/{name}/{version}"
-        if not notices:
-            listed += "\n    The inventory carries no notice file for this crate."
-        crates.append(listed)
-        for file, text in notices:
-            users.setdefault((file, text), set()).add(f"{name} {version}")
+        listed = [
+            f"{crate.name} {crate.version}  {election(crate.licence, elected)}",
+            f"    https://crates.io/crates/{crate.name}/{crate.version}",
+        ]
+        if crate.authors:
+            listed.append(f"    Authors: {crate.authors}")
+        if not crate.notices:
+            listed.append("    The inventory carries no notice file for this crate.")
+        crates.append("\n".join(listed))
+        for file, text in crate.notices:
+            users.setdefault(text, {}).setdefault(file, set()).add(f"{crate.name} {crate.version}")
     notice_texts = "\n\n".join(
-        f"{'-' * 80}\n{file}\nUsed by: {', '.join(sorted(used_by))}\n{'-' * 80}\n\n{text}"
-        for (file, text), used_by in sorted(users.items(), key=lambda item: (sorted(item[1]), item[0]))
+        f"{'-' * 80}\nUsed by:\n"
+        + "".join(f"    {file}: {', '.join(sorted(used))}\n" for file, used in sorted(by_file.items()))
+        + f"{'-' * 80}\n\n{text}"
+        for text, by_file in sorted(
+            users.items(),
+            key=lambda item: (sorted(c for used in item[1].values() for c in used), item[0]),
+        )
     )
     section = [
         heading(f"Rust standard library {release}"),
@@ -604,6 +740,16 @@ def read_outputs(root: Path) -> dict[str, str]:
     }
 
 
+@contextmanager
+def writer_lock(root: Path) -> Iterator[None]:
+    """Hold LOCK_PATH under ``root``, so that one generator at a time replaces the outputs."""
+    lock = root / LOCK_PATH
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with lock.open("a") as stream:
+        fcntl.flock(stream, fcntl.LOCK_EX)
+        yield
+
+
 def generate(
     rendered: tuple[str, str],
     *,
@@ -615,7 +761,11 @@ def generate(
 
     Every file is prepared before any is replaced, so an invalid manifest changes none.
     ``inputs`` are the files as read before the notices were rendered; a file that differs
-    from them changed meanwhile and is not overwritten.
+    from them changed meanwhile and is not overwritten. A write holds LOCK_PATH, writes
+    each file to a temporary file of its own beside it, and compares the file with ``inputs``
+    again just before it replaces it. Each replacement is atomic, but the three are not one
+    transaction: a file that changes after an earlier one was replaced stops the run with
+    the earlier ones replaced.
     """
     text, expression = rendered
     before = read_outputs(root) if inputs is None else inputs
@@ -632,16 +782,32 @@ def generate(
             )
             return 1
         return 0
-    changed = [path for path, content in read_outputs(root).items() if before[path] != content]
-    if changed:
-        raise SystemExit(
-            "changed while the notices were rendered, so not overwritten: " + ", ".join(changed)
-        )
-    for path in stale:
-        target = root / path
-        temporary = target.with_name(f".{target.name}.tmp")
-        temporary.write_text(planned[path], encoding="utf-8")
-        os.replace(temporary, target)
+    with writer_lock(root):
+        changed = [path for path, content in read_outputs(root).items() if before[path] != content]
+        if changed:
+            raise SystemExit(
+                "changed while the notices were rendered, so not overwritten: " + ", ".join(changed)
+            )
+        temporaries: dict[str, Path] = {}
+        try:
+            for path in stale:
+                target = root / path
+                handle, name = tempfile.mkstemp(
+                    dir=target.parent, prefix=f".{target.name}.", suffix=".tmp"
+                )
+                temporaries[path] = Path(name)
+                with os.fdopen(handle, "w", encoding="utf-8") as stream:
+                    stream.write(planned[path])
+                os.chmod(name, stat.S_IMODE(target.stat().st_mode))
+            for path in stale:
+                if (root / path).read_text(encoding="utf-8") != before[path]:
+                    raise SystemExit(
+                        f"{path} changed while the notices were written, so not overwritten"
+                    )
+                os.replace(temporaries.pop(path), root / path)
+        finally:
+            for temporary in temporaries.values():
+                temporary.unlink(missing_ok=True)
     return 0
 
 

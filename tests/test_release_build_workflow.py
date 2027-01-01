@@ -5,6 +5,7 @@ terminal `verdict` passes only when every other job succeeded and the release fi
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
 import os
 import subprocess
@@ -153,8 +154,12 @@ def _fake_slopvac(url: str = PUBLISHED_RULE_URL, *, seam: bool = False, exit_cod
 NOTICES = {"THIRD-PARTY-NOTICES": (ROOT / "crates/slopvac/THIRD-PARTY-NOTICES").read_text()}
 
 
-def _pack(distrib: Path, target: str, members: dict[str, str]) -> Path:
-    """Write `slopvac-<target>.tar.gz` as dist lays it out: every member under one top directory."""
+def _pack(
+    distrib: Path, target: str, members: dict[str, str], *, notices_member: str = ""
+) -> Path:
+    """Write `slopvac-<target>.tar.gz` as dist lays it out: every member under one top directory.
+    ``notices_member`` adds THIRD-PARTY-NOTICES after them as a `hardlink` to a copy of the
+    committed notices, or as a `duplicate` of a wrong file whose second member is the good one."""
     stage = distrib.parent / f"stage-{target}" / f"slopvac-{target}"
     stage.mkdir(parents=True)
     for name, text in members.items():
@@ -164,7 +169,25 @@ def _pack(distrib: Path, target: str, members: dict[str, str]) -> Path:
     archive = distrib / f"slopvac-{target}.tar.gz"
     with tarfile.open(archive, "w:gz") as tar:
         tar.add(stage, arcname=stage.name)
+        good = NOTICES["THIRD-PARTY-NOTICES"].encode()
+        notices = f"{stage.name}/THIRD-PARTY-NOTICES"
+        if notices_member == "hardlink":
+            _add_member(tar, f"{stage.name}/copy", good)
+            link = tarfile.TarInfo(notices)
+            link.type = tarfile.LNKTYPE
+            link.linkname = f"{stage.name}/copy"
+            tar.addfile(link)
+        elif notices_member == "duplicate":
+            _add_member(tar, notices, b"MIT only.\n")
+            _add_member(tar, notices, good)
     return archive
+
+
+def _add_member(tar: tarfile.TarFile, name: str, data: bytes) -> None:
+    info = tarfile.TarInfo(name)
+    info.size = len(data)
+    info.mode = 0o644
+    tar.addfile(info, io.BytesIO(data))
 
 
 def _run_packaged_binary_check(tmp_path: Path) -> subprocess.CompletedProcess[str]:
@@ -219,6 +242,16 @@ def test_the_packaged_binary_check_fails_closed(tmp_path, distrib, archives):
     if archives:
         _pack(distrib, TARGET, archives)
     assert _run_packaged_binary_check(tmp_path).returncode != 0
+
+
+@pytest.mark.parametrize("notices_member", ["hardlink", "duplicate"])
+def test_notices_that_extract_well_but_are_not_one_regular_member_fail(
+    tmp_path, distrib, notices_member
+):
+    _pack(distrib, TARGET, {"slopvac": _fake_slopvac()}, notices_member=notices_member)
+    done = _run_packaged_binary_check(tmp_path)
+    assert done.returncode != 0
+    assert "THIRD-PARTY-NOTICES" in done.stdout
 
 
 def test_one_bad_archive_among_good_ones_fails_the_check(tmp_path, distrib):

@@ -7457,29 +7457,35 @@ Rust standard library: in-tree files
     Copyright: The Rust Project Developers (see https://thanks.rust-lang.org)
 
 library/core/src/unicode
+    Exception within .
     Unicode-3.0  (elected: Unicode-3.0)
     Copyright: 1991-2024 Unicode, Inc
 
-mod.rs
+library/core/src/unicode/mod.rs
+    Exception within library/core/src/unicode
     Apache-2.0 OR MIT  (elected: Apache-2.0)
     Copyright: The Rust Project Developers (see https://thanks.rust-lang.org)
 
 (files that the inventory does not name)
+    Exception within .
     Apache-2.0 WITH LLVM-exception AND (Apache-2.0 OR MIT)  (elected: Apache-2.0 AND Apache-2.0 WITH LLVM-exception)
     Copyright: 2003-2019 University of Illinois at Urbana-Champaign
     Copyright: The Rust Project Developers (see https://thanks.rust-lang.org)
 
 library/backtrace
+    Exception within .
     Apache-2.0 OR MIT  (elected: Apache-2.0)
     Copyright: 2014 Alex Crichton
     Copyright: The Rust Project Developers (see https://thanks.rust-lang.org)
 
 library/std/src/sync/mpmc
+    Exception within .
     Apache-2.0 OR MIT  (elected: Apache-2.0)
     Copyright: 2019 The Crossbeam Project Developers
     Copyright: The Rust Project Developers (see https://thanks.rust-lang.org)
 
 library/std/src/sys/sync/mutex/fuchsia.rs
+    Exception within .
     BSD-2-Clause AND (Apache-2.0 OR MIT)  (elected: Apache-2.0 AND BSD-2-Clause)
     Copyright: 2016 The Fuchsia Authors
     Copyright: The Rust Project Developers (see https://thanks.rust-lang.org)
@@ -7718,6 +7724,7 @@ Rust standard library: out-of-tree crates
 
 aho-corasick 1.1.4  Unlicense OR MIT  (elected: MIT)
     https://crates.io/crates/aho-corasick/1.1.4
+    Authors: Andrew Gallant <jamslam@gmail.com>
 anstream 1.0.0  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/anstream/1.0.0
 anstyle 1.0.14  MIT OR Apache-2.0  (elected: Apache-2.0)
@@ -7730,18 +7737,24 @@ anstyle-wincon 3.0.11  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/anstyle-wincon/3.0.11
 anyhow 1.0.102  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/anyhow/1.0.102
+    Authors: David Tolnay <dtolnay@gmail.com>
 autocfg 1.5.0  Apache-2.0 OR MIT  (elected: Apache-2.0)
     https://crates.io/crates/autocfg/1.5.0
+    Authors: Josh Stone <cuviper@gmail.com>
 bitflags 2.11.0  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/bitflags/2.11.0
+    Authors: The Rust Project Developers
 bstr 1.13.1  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/bstr/1.13.1
+    Authors: Andrew Gallant <jamslam@gmail.com>
 cc 1.2.59  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/cc/1.2.59
+    Authors: Alex Crichton <alex@alexcrichton.com>
 cc 1.4.3  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/cc/1.4.3
 cfg-if 1.0.4  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/cfg-if/1.0.4
+    Authors: Alex Crichton <alex@alexcrichton.com>
 clap 4.6.0  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/clap/4.6.0
 clap_builder 4.6.0  MIT OR Apache-2.0  (elected: Apache-2.0)
@@ -7760,14 +7773,19 @@ crossbeam-utils 0.8.21  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/crossbeam-utils/0.8.21
 darling 0.23.0  MIT  (elected: MIT)
     https://crates.io/crates/darling/0.23.0
+    Authors: Ted Driggs <ted.driggs@outlook.com>
 darling_core 0.23.0  MIT  (elected: MIT)
     https://crates.io/crates/darling_core/0.23.0
+    Authors: Ted Driggs <ted.driggs@outlook.com>
 darling_macro 0.23.0  MIT  (elected: MIT)
     https://crates.io/crates/darling_macro/0.23.0
+    Authors: Ted Driggs <ted.driggs@outlook.com>
 dlmalloc 0.2.14  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/dlmalloc/0.2.14
+    Authors: Alex Crichton <alex@alexcrichton.com>
 either 1.15.0  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/either/1.15.0
+    Authors: bluss
 env_filter 1.0.1  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/env_filter/1.0.1
 env_logger 0.10.2  MIT OR Apache-2.0  (elected: Apache-2.0)
@@ -7778,95 +7796,126 @@ equivalent 1.0.2  Apache-2.0 OR MIT  (elected: Apache-2.0)
     https://crates.io/crates/equivalent/1.0.2
 errno 0.3.14  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/errno/0.3.14
+    Authors: Chris Wong <lambda.fairy@gmail.com>, Dan Gohman <dev@sunfishcode.online>
 fastrand 2.4.1  Apache-2.0 OR MIT  (elected: Apache-2.0)
     https://crates.io/crates/fastrand/2.4.1
+    Authors: Stjepan Glavina <stjepang@gmail.com>
 find-msvc-tools 0.1.11  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/find-msvc-tools/0.1.11
 find-msvc-tools 0.1.9  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/find-msvc-tools/0.1.9
 foldhash 0.1.5  Zlib  (elected: Zlib)
     https://crates.io/crates/foldhash/0.1.5
+    Authors: Orson Peters <orsonpeters@gmail.com>
 foldhash 0.2.0  Zlib  (elected: Zlib)
     https://crates.io/crates/foldhash/0.2.0
+    Authors: Orson Peters <orsonpeters@gmail.com>
 fortanix-sgx-abi 0.6.1  MPL-2.0  (elected: MPL-2.0)
     https://crates.io/crates/fortanix-sgx-abi/0.6.1
+    Authors: Fortanix, Inc.
     The inventory carries no notice file for this crate.
 getopts 0.2.24  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/getopts/0.2.24
+    Authors: The Rust Project Developers
 getrandom 0.3.4  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/getrandom/0.3.4
+    Authors: The Rand Project Developers
 getrandom 0.4.2  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/getrandom/0.4.2
+    Authors: The Rand Project Developers
 gimli 0.34.0  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/gimli/0.34.0
 hashbrown 0.12.3  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/hashbrown/0.12.3
+    Authors: Amanieu d'Antras <amanieu@gmail.com>
 hashbrown 0.15.5  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/hashbrown/0.15.5
+    Authors: Amanieu d'Antras <amanieu@gmail.com>
 hashbrown 0.16.1  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/hashbrown/0.16.1
+    Authors: Amanieu d'Antras <amanieu@gmail.com>
 hashbrown 0.17.1  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/hashbrown/0.17.1
 heck 0.5.0  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/heck/0.5.0
 hermit-abi 0.5.2  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/hermit-abi/0.5.2
+    Authors: Stefan Lankes
 hermit-abi 0.5.3  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/hermit-abi/0.5.3
 humantime 2.3.0  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/humantime/2.3.0
 id-arena 2.3.0  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/id-arena/2.3.0
+    Authors: Nick Fitzgerald <fitzgen@gmail.com>, Aleksey Kladov <aleksey.kladov@gmail.com>
 ident_case 1.0.1  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/ident_case/1.0.1
+    Authors: Ted Driggs <ted.driggs@outlook.com>
 indexmap 1.9.3  Apache-2.0 OR MIT  (elected: Apache-2.0)
     https://crates.io/crates/indexmap/1.9.3
 indexmap 2.13.1  Apache-2.0 OR MIT  (elected: Apache-2.0)
     https://crates.io/crates/indexmap/2.13.1
 is-terminal 0.4.17  MIT  (elected: MIT)
     https://crates.io/crates/is-terminal/0.4.17
+    Authors: softprops <d.tangren@gmail.com>, Dan Gohman <dev@sunfishcode.online>
 is_terminal_polyfill 1.70.2  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/is_terminal_polyfill/1.70.2
 itertools 0.15.0  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/itertools/0.15.0
+    Authors: bluss
 itoa 1.0.18  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/itoa/1.0.18
+    Authors: David Tolnay <dtolnay@gmail.com>
 leb128fmt 0.1.0  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/leb128fmt/0.1.0
+    Authors: Bryant Luk <code@bryantluk.com>
 libc 0.2.184  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/libc/0.2.184
+    Authors: The Rust Project Developers
 libc 0.2.189  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/libc/0.2.189
 linked-hash-map 0.5.6  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/linked-hash-map/0.5.6
+    Authors: Stepan Koltsov <stepan.koltsov@gmail.com>, Andrew Paseltiner <apaseltiner@gmail.com>
 linux-raw-sys 0.12.1  Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT  (elected: Apache-2.0)
     https://crates.io/crates/linux-raw-sys/0.12.1
+    Authors: Dan Gohman <dev@sunfishcode.online>
 log 0.4.29  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/log/0.4.29
+    Authors: The Rust Project Developers
 memchr 2.8.0  Unlicense OR MIT  (elected: MIT)
     https://crates.io/crates/memchr/2.8.0
+    Authors: Andrew Gallant <jamslam@gmail.com>, bluss
 moto-rt 0.17.4  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/moto-rt/0.17.4
+    Authors: The Motor OS Project Developers
 once_cell 1.21.4  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/once_cell/1.21.4
+    Authors: Aleksey Kladov <aleksey.kladov@gmail.com>
 once_cell_polyfill 1.70.2  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/once_cell_polyfill/1.70.2
 ppv-lite86 0.2.21  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/ppv-lite86/0.2.21
+    Authors: The CryptoCorrosion Contributors
 pretty_env_logger 0.5.0  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/pretty_env_logger/0.5.0
+    Authors: Sean McArthur <sean@seanmonstar>
 prettyplease 0.2.37  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/prettyplease/0.2.37
+    Authors: David Tolnay <dtolnay@gmail.com>
 proc-macro2 1.0.106  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/proc-macro2/1.0.106
+    Authors: David Tolnay <dtolnay@gmail.com>, Alex Crichton <alex@alexcrichton.com>
 quick-xml 0.33.0  MIT  (elected: MIT)
     https://crates.io/crates/quick-xml/0.33.0
 quick-xml 0.37.5  MIT  (elected: MIT)
     https://crates.io/crates/quick-xml/0.37.5
 quickcheck 1.1.0  Unlicense OR MIT  (elected: MIT)
     https://crates.io/crates/quickcheck/1.1.0
+    Authors: Andrew Gallant <jamslam@gmail.com>
 quote 1.0.45  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/quote/1.0.45
+    Authors: David Tolnay <dtolnay@gmail.com>
 r-efi 5.3.0  MIT OR Apache-2.0 OR LGPL-2.1-or-later  (elected: Apache-2.0)
     https://crates.io/crates/r-efi/5.3.0
 r-efi 6.0.0  MIT OR Apache-2.0 OR LGPL-2.1-or-later  (elected: Apache-2.0)
@@ -7875,83 +7924,119 @@ r-efi-alloc 2.1.0  MIT OR Apache-2.0 OR LGPL-2.1-or-later  (elected: Apache-2.0)
     https://crates.io/crates/r-efi-alloc/2.1.0
 rand 0.10.1  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/rand/0.10.1
+    Authors: The Rand Project Developers, The Rust Project Developers
 rand 0.9.4  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/rand/0.9.4
+    Authors: The Rand Project Developers, The Rust Project Developers
 rand 0.9.5  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/rand/0.9.5
+    Authors: The Rand Project Developers, The Rust Project Developers
 rand_chacha 0.9.0  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/rand_chacha/0.9.0
+    Authors: The Rand Project Developers, The Rust Project Developers, The CryptoCorrosion Contributors
 rand_core 0.10.0  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/rand_core/0.10.0
+    Authors: The Rand Project Developers
 rand_core 0.9.5  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/rand_core/0.9.5
+    Authors: The Rand Project Developers, The Rust Project Developers
 rand_xorshift 0.4.0  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/rand_xorshift/0.4.0
+    Authors: The Rand Project Developers, The Rust Project Developers
 rayon 1.11.0  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/rayon/1.11.0
 rayon-core 1.13.0  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/rayon-core/1.13.0
 regex 1.12.3  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/regex/1.12.3
+    Authors: The Rust Project Developers, Andrew Gallant <jamslam@gmail.com>
 regex-automata 0.4.14  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/regex-automata/0.4.14
+    Authors: The Rust Project Developers, Andrew Gallant <jamslam@gmail.com>
 regex-syntax 0.8.10  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/regex-syntax/0.8.10
+    Authors: The Rust Project Developers, Andrew Gallant <jamslam@gmail.com>
 rustc-demangle 0.1.28  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/rustc-demangle/0.1.28
+    Authors: Alex Crichton <alex@alexcrichton.com>
 rustc-literal-escaper 0.0.8  Apache-2.0 OR MIT  (elected: Apache-2.0)
     https://crates.io/crates/rustc-literal-escaper/0.0.8
 rustix 1.1.4  Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT  (elected: Apache-2.0)
     https://crates.io/crates/rustix/1.1.4
+    Authors: Dan Gohman <dev@sunfishcode.online>, Jakub Konka <kubkon@jakubkonka.com>
 ryu 1.0.23  Apache-2.0 OR BSL-1.0  (elected: Apache-2.0)
     https://crates.io/crates/ryu/1.0.23
+    Authors: David Tolnay <dtolnay@gmail.com>
 same-file 1.0.6  Unlicense OR MIT  (elected: MIT)
     https://crates.io/crates/same-file/1.0.6
+    Authors: Andrew Gallant <jamslam@gmail.com>
 semver 1.0.28  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/semver/1.0.28
+    Authors: David Tolnay <dtolnay@gmail.com>
 serde 1.0.228  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/serde/1.0.228
+    Authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
 serde_core 1.0.228  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/serde_core/1.0.228
+    Authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
 serde_derive 1.0.228  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/serde_derive/1.0.228
+    Authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
 serde_json 1.0.149  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/serde_json/1.0.149
+    Authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
 serde_with 3.18.0  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/serde_with/3.18.0
+    Authors: Jonas Bushart, Marcin Kaźmierczak
 serde_with_macros 3.18.0  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/serde_with_macros/3.18.0
+    Authors: Jonas Bushart
 serde_yaml 0.8.26  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/serde_yaml/0.8.26
+    Authors: David Tolnay <dtolnay@gmail.com>
 shlex 1.3.0  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/shlex/1.3.0
+    Authors: comex <comexk@gmail.com>, Fenhl <fenhl@fenhl.net>, Adrian Taylor <adetaylor@chromium.org>, Alex Touchet <alextouchet@outlook.com>, Daniel Parks <dp+git@oxidized.org>, Garrett Berg <googberg@gmail.com>
 shlex 2.0.1  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/shlex/2.0.1
+    Authors: comex <comexk@gmail.com>, Fenhl <fenhl@fenhl.net>, Adrian Taylor <adetaylor@chromium.org>, Alex Touchet <alextouchet@outlook.com>, Daniel Parks <dp+git@oxidized.org>, Garrett Berg <googberg@gmail.com>
 similar 3.2.0  Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/similar/3.2.0
+    Authors: Armin Ronacher <armin.ronacher@active-4.com>, Pierre-Étienne Meunier <pe@pijul.org>, Brandon Williams <bwilliams.eng@gmail.com>
 strsim 0.11.1  MIT  (elected: MIT)
     https://crates.io/crates/strsim/0.11.1
+    Authors: Danny Guo <danny@dannyguo.com>, maxbachmann <oss@maxbachmann.de>
 syn 2.0.117  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/syn/2.0.117
+    Authors: David Tolnay <dtolnay@gmail.com>
 syscalls 0.6.18  BSD-2-Clause  (elected: BSD-2-Clause)
     https://crates.io/crates/syscalls/0.6.18
+    Authors: Jason White <rust@jasonwhite.io>, Baojun Wang <wangbj@gmail.com>
 tempfile 3.27.0  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/tempfile/3.27.0
+    Authors: Steven Allen <steven@stebalien.com>, The Rust Project Developers, Ashley Mannix <ashleymannix@live.com.au>, Jason White <me@jasonwhite.io>
 termcolor 1.4.1  Unlicense OR MIT  (elected: MIT)
     https://crates.io/crates/termcolor/1.4.1
+    Authors: Andrew Gallant <jamslam@gmail.com>
 unicode-ident 1.0.24  (MIT OR Apache-2.0) AND Unicode-3.0  (elected: Apache-2.0 AND Unicode-3.0)
     https://crates.io/crates/unicode-ident/1.0.24
+    Authors: David Tolnay <dtolnay@gmail.com>
 unicode-xid 0.2.6  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/unicode-xid/0.2.6
+    Authors: erick.tryzelaar <erick.tryzelaar@gmail.com>, kwantam <kwantam@gmail.com>, Manish Goregaokar <manishsmail@gmail.com>
 unwinding 0.2.10  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/unwinding/0.2.10
+    Authors: Gary Guo <gary@garyguo.net>
 utf8parse 0.2.2  Apache-2.0 OR MIT  (elected: Apache-2.0)
     https://crates.io/crates/utf8parse/0.2.2
+    Authors: Joe Wilm <joe@jwilm.com>, Christian Duerr <contact@christianduerr.com>
 vex-sdk 0.27.1  MIT  (elected: MIT)
     https://crates.io/crates/vex-sdk/0.27.1
+    Authors: Tropical
     The inventory carries no notice file for this crate.
 walkdir 2.5.0  Unlicense OR MIT  (elected: MIT)
     https://crates.io/crates/walkdir/2.5.0
+    Authors: Andrew Gallant <jamslam@gmail.com>
 wasip1 1.0.0  Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT  (elected: Apache-2.0)
     https://crates.io/crates/wasip1/1.0.0
     The inventory carries no notice file for this crate.
@@ -7967,57 +8052,73 @@ wasip3 0.9.0+wasi-0.3.0  Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT  (e
     https://crates.io/crates/wasip3/0.9.0+wasi-0.3.0
 wasm-encoder 0.244.0  Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT  (elected: Apache-2.0)
     https://crates.io/crates/wasm-encoder/0.244.0
+    Authors: Nick Fitzgerald <fitzgen@gmail.com>
     The inventory carries no notice file for this crate.
 wasm-metadata 0.244.0  Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT  (elected: Apache-2.0)
     https://crates.io/crates/wasm-metadata/0.244.0
     The inventory carries no notice file for this crate.
 wasmparser 0.235.0  Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT  (elected: Apache-2.0)
     https://crates.io/crates/wasmparser/0.235.0
+    Authors: Yury Delendik <ydelendik@mozilla.com>
     The inventory carries no notice file for this crate.
 wasmparser 0.244.0  Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT  (elected: Apache-2.0)
     https://crates.io/crates/wasmparser/0.244.0
+    Authors: Yury Delendik <ydelendik@mozilla.com>
     The inventory carries no notice file for this crate.
 wasmprinter 0.235.0  Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT  (elected: Apache-2.0)
     https://crates.io/crates/wasmprinter/0.235.0
+    Authors: Alex Crichton <alex@alexcrichton.com>
     The inventory carries no notice file for this crate.
 winapi-util 0.1.11  Unlicense OR MIT  (elected: MIT)
     https://crates.io/crates/winapi-util/0.1.11
+    Authors: Andrew Gallant <jamslam@gmail.com>
 windows-link 0.2.1  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/windows-link/0.2.1
 windows-sys 0.61.2  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/windows-sys/0.61.2
 wit-bindgen 0.51.0  Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT  (elected: Apache-2.0)
     https://crates.io/crates/wit-bindgen/0.51.0
+    Authors: Alex Crichton <alex@alexcrichton.com>
 wit-bindgen 0.62.0  Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT  (elected: Apache-2.0)
     https://crates.io/crates/wit-bindgen/0.62.0
+    Authors: Alex Crichton <alex@alexcrichton.com>
 wit-bindgen-core 0.51.0  Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT  (elected: Apache-2.0)
     https://crates.io/crates/wit-bindgen-core/0.51.0
+    Authors: Alex Crichton <alex@alexcrichton.com>
 wit-bindgen-rust 0.51.0  Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT  (elected: Apache-2.0)
     https://crates.io/crates/wit-bindgen-rust/0.51.0
+    Authors: Alex Crichton <alex@alexcrichton.com>
 wit-bindgen-rust-macro 0.51.0  Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT  (elected: Apache-2.0)
     https://crates.io/crates/wit-bindgen-rust-macro/0.51.0
+    Authors: Alex Crichton <alex@alexcrichton.com>
 wit-component 0.244.0  Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT  (elected: Apache-2.0)
     https://crates.io/crates/wit-component/0.244.0
+    Authors: Peter Huene <peter@huene.dev>
     The inventory carries no notice file for this crate.
 wit-parser 0.244.0  Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT  (elected: Apache-2.0)
     https://crates.io/crates/wit-parser/0.244.0
+    Authors: Alex Crichton <alex@alexcrichton.com>
     The inventory carries no notice file for this crate.
 yaml-rust 0.4.5  MIT OR Apache-2.0  (elected: Apache-2.0)
     https://crates.io/crates/yaml-rust/0.4.5
+    Authors: Yuheng Chen <yuhengchen@sensetime.com>
 zerocopy 0.8.48  BSD-2-Clause OR Apache-2.0 OR MIT  (elected: Apache-2.0)
     https://crates.io/crates/zerocopy/0.8.48
+    Authors: Joshua Liebow-Feeser <joshlf@google.com>, Jack Wrenn <jswrenn@amazon.com>
 zerocopy-derive 0.8.48  BSD-2-Clause OR Apache-2.0 OR MIT  (elected: Apache-2.0)
     https://crates.io/crates/zerocopy-derive/0.8.48
+    Authors: Joshua Liebow-Feeser <joshlf@google.com>, Jack Wrenn <jswrenn@amazon.com>
 zmij 1.0.21  MIT  (elected: MIT)
     https://crates.io/crates/zmij/1.0.21
+    Authors: David Tolnay <dtolnay@gmail.com>
 
 ================================================================================
 Rust standard library: notices of the out-of-tree crates
 ================================================================================
 
 --------------------------------------------------------------------------------
-UNLICENSE
-Used by: aho-corasick 1.1.4, memchr 2.8.0, quickcheck 1.1.0, same-file 1.0.6, termcolor 1.4.1, walkdir 2.5.0, winapi-util 0.1.11
+Used by:
+    UNLICENSE: aho-corasick 1.1.4, memchr 2.8.0, quickcheck 1.1.0, same-file 1.0.6, termcolor 1.4.1, walkdir 2.5.0, winapi-util 0.1.11
 --------------------------------------------------------------------------------
 
 This is free and unencumbered software released into the public domain.
@@ -8046,8 +8147,8 @@ OTHER DEALINGS IN THE SOFTWARE.
 For more information, please refer to <http://unlicense.org/>
 
 --------------------------------------------------------------------------------
-LICENSE-MIT
-Used by: aho-corasick 1.1.4, memchr 2.8.0, quickcheck 1.1.0, termcolor 1.4.1, walkdir 2.5.0
+Used by:
+    LICENSE-MIT: aho-corasick 1.1.4, memchr 2.8.0, quickcheck 1.1.0, termcolor 1.4.1, walkdir 2.5.0
 --------------------------------------------------------------------------------
 
 The MIT License (MIT)
@@ -8073,8 +8174,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-LICENSE-APACHE
-Used by: anstream 1.0.0, anstyle 1.0.14, anstyle-parse 1.0.0, anstyle-query 1.1.5, anstyle-wincon 3.0.11, clap 4.6.0, clap_builder 4.6.0, clap_derive 4.6.0, clap_lex 1.1.0, colorchoice 1.0.5, env_filter 1.0.1, env_logger 0.10.2, env_logger 0.11.10, humantime 2.3.0, is_terminal_polyfill 1.70.2, once_cell_polyfill 1.70.2
+Used by:
+    LICENSE-APACHE: anstream 1.0.0, anstyle 1.0.14, anstyle-parse 1.0.0, anstyle-query 1.1.5, anstyle-wincon 3.0.11, clap 4.6.0, clap_builder 4.6.0, clap_derive 4.6.0, clap_lex 1.1.0, colorchoice 1.0.5, env_filter 1.0.1, env_logger 0.10.2, env_logger 0.11.10, humantime 2.3.0, is_terminal_polyfill 1.70.2, once_cell_polyfill 1.70.2
 --------------------------------------------------------------------------------
 
                                  Apache License
@@ -8280,8 +8381,8 @@ Used by: anstream 1.0.0, anstyle 1.0.14, anstyle-parse 1.0.0, anstyle-query 1.1.
    limitations under the License.
 
 --------------------------------------------------------------------------------
-LICENSE-MIT
-Used by: anstream 1.0.0, anstyle 1.0.14, anstyle-parse 1.0.0, anstyle-query 1.1.5, anstyle-wincon 3.0.11, clap 4.6.0, clap_builder 4.6.0, clap_derive 4.6.0, clap_lex 1.1.0, colorchoice 1.0.5, env_filter 1.0.1, env_logger 0.10.2, env_logger 0.11.10, is_terminal_polyfill 1.70.2, once_cell_polyfill 1.70.2
+Used by:
+    LICENSE-MIT: anstream 1.0.0, anstyle 1.0.14, anstyle-parse 1.0.0, anstyle-query 1.1.5, anstyle-wincon 3.0.11, clap 4.6.0, clap_builder 4.6.0, clap_derive 4.6.0, clap_lex 1.1.0, colorchoice 1.0.5, env_filter 1.0.1, env_logger 0.10.2, env_logger 0.11.10, is_terminal_polyfill 1.70.2, once_cell_polyfill 1.70.2
 --------------------------------------------------------------------------------
 
 Copyright (c) Individual contributors
@@ -8305,8 +8406,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-LICENSE-MIT
-Used by: anyhow 1.0.102, fastrand 2.4.1, hermit-abi 0.5.2, hermit-abi 0.5.3, is-terminal 0.4.17, itoa 1.0.18, leb128fmt 0.1.0, linux-raw-sys 0.12.1, once_cell 1.21.4, prettyplease 0.2.37, proc-macro2 1.0.106, quote 1.0.45, rustc-literal-escaper 0.0.8, rustix 1.1.4, semver 1.0.28, serde 1.0.228, serde_core 1.0.228, serde_derive 1.0.228, serde_json 1.0.149, serde_yaml 0.8.26, syn 2.0.117, unicode-ident 1.0.24, unwinding 0.2.10, wasip2 2.0.1+wasi-0.2.12, wasip3 0.9.0+wasi-0.3.0, wit-bindgen 0.51.0, wit-bindgen 0.62.0, wit-bindgen-core 0.51.0, wit-bindgen-rust 0.51.0, wit-bindgen-rust-macro 0.51.0, zmij 1.0.21
+Used by:
+    LICENSE-MIT: anyhow 1.0.102, fastrand 2.4.1, hermit-abi 0.5.2, hermit-abi 0.5.3, is-terminal 0.4.17, itoa 1.0.18, leb128fmt 0.1.0, linux-raw-sys 0.12.1, once_cell 1.21.4, prettyplease 0.2.37, proc-macro2 1.0.106, quote 1.0.45, rustc-literal-escaper 0.0.8, rustix 1.1.4, semver 1.0.28, serde 1.0.228, serde_core 1.0.228, serde_derive 1.0.228, serde_json 1.0.149, serde_yaml 0.8.26, syn 2.0.117, unicode-ident 1.0.24, unwinding 0.2.10, wasip2 2.0.1+wasi-0.2.12, wasip3 0.9.0+wasi-0.3.0, wit-bindgen 0.51.0, wit-bindgen 0.62.0, wit-bindgen-core 0.51.0, wit-bindgen-rust 0.51.0, wit-bindgen-rust-macro 0.51.0, zmij 1.0.21
 --------------------------------------------------------------------------------
 
 Permission is hereby granted, free of charge, to any
@@ -8334,8 +8435,8 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-LICENSE-APACHE
-Used by: anyhow 1.0.102, itoa 1.0.18, libc 0.2.184, libc 0.2.189, prettyplease 0.2.37, proc-macro2 1.0.106, quote 1.0.45, rustc-literal-escaper 0.0.8, ryu 1.0.23, semver 1.0.28, serde 1.0.228, serde_core 1.0.228, serde_derive 1.0.228, serde_json 1.0.149, syn 2.0.117, unicode-ident 1.0.24, unwinding 0.2.10, utf8parse 0.2.2
+Used by:
+    LICENSE-APACHE: anyhow 1.0.102, itoa 1.0.18, libc 0.2.184, libc 0.2.189, prettyplease 0.2.37, proc-macro2 1.0.106, quote 1.0.45, rustc-literal-escaper 0.0.8, ryu 1.0.23, semver 1.0.28, serde 1.0.228, serde_core 1.0.228, serde_derive 1.0.228, serde_json 1.0.149, syn 2.0.117, unicode-ident 1.0.24, unwinding 0.2.10, utf8parse 0.2.2
 --------------------------------------------------------------------------------
 
                               Apache License
@@ -8516,8 +8617,8 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 END OF TERMS AND CONDITIONS
 
 --------------------------------------------------------------------------------
-LICENSE-MIT
-Used by: autocfg 1.5.0
+Used by:
+    LICENSE-MIT: autocfg 1.5.0
 --------------------------------------------------------------------------------
 
 Copyright (c) 2018 Josh Stone
@@ -8547,8 +8648,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-LICENSE-APACHE
-Used by: autocfg 1.5.0, bitflags 2.11.0, bstr 1.13.1, cc 1.2.59, cc 1.4.3, cfg-if 1.0.4, crossbeam-deque 0.8.6, crossbeam-epoch 0.9.18, crossbeam-utils 0.8.21, dlmalloc 0.2.14, either 1.15.0, equivalent 1.0.2, errno 0.3.14, fastrand 2.4.1, find-msvc-tools 0.1.11, find-msvc-tools 0.1.9, getopts 0.2.24, gimli 0.34.0, hashbrown 0.12.3, hashbrown 0.15.5, hashbrown 0.16.1, hashbrown 0.17.1, heck 0.5.0, hermit-abi 0.5.2, hermit-abi 0.5.3, id-arena 2.3.0, indexmap 1.9.3, indexmap 2.13.1, itertools 0.15.0, leb128fmt 0.1.0, linux-raw-sys 0.12.1, log 0.4.29, once_cell 1.21.4, pretty_env_logger 0.5.0, rayon 1.11.0, rayon-core 1.13.0, regex 1.12.3, regex-automata 0.4.14, regex-syntax 0.8.10, rustc-demangle 0.1.28, rustix 1.1.4, serde_with 3.18.0, serde_with_macros 3.18.0, serde_yaml 0.8.26, tempfile 3.27.0, unicode-xid 0.2.6, wasip2 2.0.1+wasi-0.2.12, wasip3 0.9.0+wasi-0.3.0, wit-bindgen 0.51.0, wit-bindgen 0.62.0, wit-bindgen-core 0.51.0, wit-bindgen-rust 0.51.0, wit-bindgen-rust-macro 0.51.0, yaml-rust 0.4.5
+Used by:
+    LICENSE: similar 3.2.0
+    LICENSE-APACHE: autocfg 1.5.0, bitflags 2.11.0, bstr 1.13.1, cc 1.2.59, cc 1.4.3, cfg-if 1.0.4, crossbeam-deque 0.8.6, crossbeam-epoch 0.9.18, crossbeam-utils 0.8.21, dlmalloc 0.2.14, either 1.15.0, equivalent 1.0.2, errno 0.3.14, fastrand 2.4.1, find-msvc-tools 0.1.11, find-msvc-tools 0.1.9, getopts 0.2.24, gimli 0.34.0, hashbrown 0.12.3, hashbrown 0.15.5, hashbrown 0.16.1, hashbrown 0.17.1, heck 0.5.0, hermit-abi 0.5.2, hermit-abi 0.5.3, id-arena 2.3.0, indexmap 1.9.3, indexmap 2.13.1, itertools 0.15.0, leb128fmt 0.1.0, linux-raw-sys 0.12.1, log 0.4.29, once_cell 1.21.4, pretty_env_logger 0.5.0, rayon 1.11.0, rayon-core 1.13.0, regex 1.12.3, regex-automata 0.4.14, regex-syntax 0.8.10, rustc-demangle 0.1.28, rustix 1.1.4, serde_with 3.18.0, serde_with_macros 3.18.0, serde_yaml 0.8.26, tempfile 3.27.0, unicode-xid 0.2.6, wasip2 2.0.1+wasi-0.2.12, wasip3 0.9.0+wasi-0.3.0, wit-bindgen 0.51.0, wit-bindgen 0.62.0, wit-bindgen-core 0.51.0, wit-bindgen-rust 0.51.0, wit-bindgen-rust-macro 0.51.0, yaml-rust 0.4.5
 --------------------------------------------------------------------------------
 
                               Apache License
@@ -8754,8 +8856,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 --------------------------------------------------------------------------------
-LICENSE-MIT
-Used by: bitflags 2.11.0, getopts 0.2.24, log 0.4.29, regex 1.12.3, regex-automata 0.4.14, regex-syntax 0.8.10
+Used by:
+    LICENSE-MIT: bitflags 2.11.0, getopts 0.2.24, log 0.4.29, regex 1.12.3, regex-automata 0.4.14, regex-syntax 0.8.10
 --------------------------------------------------------------------------------
 
 Copyright (c) 2014 The Rust Project Developers
@@ -8785,8 +8887,8 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-LICENSE-MIT
-Used by: bstr 1.13.1
+Used by:
+    LICENSE-MIT: bstr 1.13.1
 --------------------------------------------------------------------------------
 
 The MIT License (MIT)
@@ -8812,8 +8914,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-LICENSE-MIT
-Used by: cc 1.2.59, cc 1.4.3, cfg-if 1.0.4, dlmalloc 0.2.14, find-msvc-tools 0.1.11, find-msvc-tools 0.1.9, id-arena 2.3.0, rustc-demangle 0.1.28
+Used by:
+    LICENSE-MIT: cc 1.2.59, cc 1.4.3, cfg-if 1.0.4, dlmalloc 0.2.14, find-msvc-tools 0.1.11, find-msvc-tools 0.1.9, id-arena 2.3.0, rustc-demangle 0.1.28
 --------------------------------------------------------------------------------
 
 Copyright (c) 2014 Alex Crichton
@@ -8843,8 +8945,8 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-LICENSE-MIT
-Used by: crossbeam-deque 0.8.6, crossbeam-epoch 0.9.18, crossbeam-utils 0.8.21
+Used by:
+    LICENSE-MIT: crossbeam-deque 0.8.6, crossbeam-epoch 0.9.18, crossbeam-utils 0.8.21
 --------------------------------------------------------------------------------
 
 The MIT License (MIT)
@@ -8876,8 +8978,8 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-LICENSE
-Used by: darling 0.23.0, darling_core 0.23.0, darling_macro 0.23.0
+Used by:
+    LICENSE: darling 0.23.0, darling_core 0.23.0, darling_macro 0.23.0
 --------------------------------------------------------------------------------
 
 MIT License
@@ -8903,8 +9005,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-LICENSE-MIT
-Used by: either 1.15.0, itertools 0.15.0, serde_with 3.18.0, serde_with_macros 3.18.0
+Used by:
+    LICENSE-MIT: either 1.15.0, itertools 0.15.0, serde_with 3.18.0, serde_with_macros 3.18.0
 --------------------------------------------------------------------------------
 
 Copyright (c) 2015
@@ -8934,8 +9036,8 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-LICENSE-MIT
-Used by: equivalent 1.0.2
+Used by:
+    LICENSE-MIT: equivalent 1.0.2
 --------------------------------------------------------------------------------
 
 Copyright (c) 2016--2023
@@ -8965,8 +9067,8 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-LICENSE-MIT
-Used by: errno 0.3.14
+Used by:
+    LICENSE-MIT: errno 0.3.14
 --------------------------------------------------------------------------------
 
 Copyright (c) 2014 Chris Wong
@@ -8996,8 +9098,8 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-LICENSE
-Used by: foldhash 0.1.5, foldhash 0.2.0
+Used by:
+    LICENSE: foldhash 0.1.5, foldhash 0.2.0
 --------------------------------------------------------------------------------
 
 Copyright (c) 2024 Orson Peters
@@ -9021,8 +9123,8 @@ the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 
 --------------------------------------------------------------------------------
-LICENSE-MIT
-Used by: getrandom 0.3.4
+Used by:
+    LICENSE-MIT: getrandom 0.3.4
 --------------------------------------------------------------------------------
 
 Copyright (c) 2018-2025 The rust-random Project Developers
@@ -9053,8 +9155,8 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-LICENSE-APACHE
-Used by: getrandom 0.3.4, getrandom 0.4.2
+Used by:
+    LICENSE-APACHE: getrandom 0.3.4, getrandom 0.4.2
 --------------------------------------------------------------------------------
 
                               Apache License
@@ -9260,8 +9362,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 --------------------------------------------------------------------------------
-LICENSE-MIT
-Used by: getrandom 0.4.2
+Used by:
+    LICENSE-MIT: getrandom 0.4.2
 --------------------------------------------------------------------------------
 
 Copyright (c) 2018-2026 The rust-random Project Developers
@@ -9292,8 +9394,8 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-LICENSE-MIT
-Used by: gimli 0.34.0, heck 0.5.0, linked-hash-map 0.5.6, unicode-xid 0.2.6
+Used by:
+    LICENSE-MIT: gimli 0.34.0, heck 0.5.0, linked-hash-map 0.5.6, unicode-xid 0.2.6
 --------------------------------------------------------------------------------
 
 Copyright (c) 2015 The Rust Project Developers
@@ -9323,8 +9425,8 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-LICENSE-MIT
-Used by: hashbrown 0.12.3, hashbrown 0.15.5, hashbrown 0.16.1, hashbrown 0.17.1
+Used by:
+    LICENSE-MIT: hashbrown 0.12.3, hashbrown 0.15.5, hashbrown 0.16.1, hashbrown 0.17.1
 --------------------------------------------------------------------------------
 
 Copyright (c) 2016 Amanieu d'Antras
@@ -9354,8 +9456,8 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-LICENSE-MIT
-Used by: humantime 2.3.0
+Used by:
+    LICENSE-MIT: humantime 2.3.0
 --------------------------------------------------------------------------------
 
 Copyright (c) 2016 The humantime Developers
@@ -9386,8 +9488,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-LICENSE
-Used by: ident_case 1.0.1
+Used by:
+    LICENSE: ident_case 1.0.1
 --------------------------------------------------------------------------------
 
 MIT License
@@ -9411,8 +9513,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-LICENSE-MIT
-Used by: indexmap 1.9.3, indexmap 2.13.1
+Used by:
+    LICENSE-MIT: indexmap 1.9.3, indexmap 2.13.1
 --------------------------------------------------------------------------------
 
 Copyright (c) 2016--2017
@@ -9442,8 +9544,8 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-LICENSE-MIT-atty
-Used by: is-terminal 0.4.17
+Used by:
+    LICENSE-MIT-atty: is-terminal 0.4.17
 --------------------------------------------------------------------------------
 
 Portions of this project are derived from atty, which bears the following
@@ -9471,8 +9573,8 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-LICENSE-MIT
-Used by: libc 0.2.184, libc 0.2.189
+Used by:
+    LICENSE-MIT: libc 0.2.184, libc 0.2.189
 --------------------------------------------------------------------------------
 
 Copyright (c) The Rust Project Developers
@@ -9502,8 +9604,8 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-LICENSE-APACHE
-Used by: linked-hash-map 0.5.6
+Used by:
+    LICENSE-APACHE: linked-hash-map 0.5.6
 --------------------------------------------------------------------------------
 
                               Apache License
@@ -9709,8 +9811,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 --------------------------------------------------------------------------------
-COPYRIGHT
-Used by: linux-raw-sys 0.12.1
+Used by:
+    COPYRIGHT: linux-raw-sys 0.12.1
 --------------------------------------------------------------------------------
 
 Short version for non-lawyers:
@@ -9744,8 +9846,8 @@ is licensed under:
 at your option.
 
 --------------------------------------------------------------------------------
-LICENSE-Apache-2.0_WITH_LLVM-exception
-Used by: linux-raw-sys 0.12.1, rustix 1.1.4, wasip2 2.0.1+wasi-0.2.12, wasip3 0.9.0+wasi-0.3.0, wit-bindgen 0.51.0, wit-bindgen 0.62.0, wit-bindgen-core 0.51.0, wit-bindgen-rust 0.51.0, wit-bindgen-rust-macro 0.51.0
+Used by:
+    LICENSE-Apache-2.0_WITH_LLVM-exception: linux-raw-sys 0.12.1, rustix 1.1.4, wasip2 2.0.1+wasi-0.2.12, wasip3 0.9.0+wasi-0.3.0, wit-bindgen 0.51.0, wit-bindgen 0.62.0, wit-bindgen-core 0.51.0, wit-bindgen-rust 0.51.0, wit-bindgen-rust-macro 0.51.0
 --------------------------------------------------------------------------------
 
                                  Apache License
@@ -9968,8 +10070,8 @@ the License, but only in their entirety and only with respect to the Combined
 Software.
 
 --------------------------------------------------------------------------------
-LICENSE-APACHE
-Used by: moto-rt 0.17.4
+Used by:
+    LICENSE-APACHE: moto-rt 0.17.4
 --------------------------------------------------------------------------------
 
                               Apache License
@@ -10175,8 +10277,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 --------------------------------------------------------------------------------
-LICENSE-MIT
-Used by: moto-rt 0.17.4
+Used by:
+    LICENSE-MIT: moto-rt 0.17.4
 --------------------------------------------------------------------------------
 
 Copyright (c) 2023 The Motor OS Project Developers
@@ -10206,8 +10308,8 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-LICENSE-APACHE
-Used by: ppv-lite86 0.2.21
+Used by:
+    LICENSE-APACHE: ppv-lite86 0.2.21
 --------------------------------------------------------------------------------
 
                               Apache License
@@ -10413,8 +10515,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 --------------------------------------------------------------------------------
-LICENSE-MIT
-Used by: ppv-lite86 0.2.21
+Used by:
+    LICENSE-MIT: ppv-lite86 0.2.21
 --------------------------------------------------------------------------------
 
 Copyright (c) 2019 The CryptoCorrosion Contributors
@@ -10444,8 +10546,8 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-LICENSE-MIT
-Used by: pretty_env_logger 0.5.0
+Used by:
+    LICENSE-MIT: pretty_env_logger 0.5.0
 --------------------------------------------------------------------------------
 
 Copyright (c) 2017 Sean McArthur
@@ -10469,8 +10571,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-LICENSE-MIT.md
-Used by: quick-xml 0.33.0, quick-xml 0.37.5
+Used by:
+    LICENSE-MIT.md: quick-xml 0.33.0, quick-xml 0.37.5
 --------------------------------------------------------------------------------
 
 The MIT License (MIT)
@@ -10498,8 +10600,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-AUTHORS
-Used by: r-efi 5.3.0
+Used by:
+    AUTHORS: r-efi 5.3.0
 --------------------------------------------------------------------------------
 
 LICENSE:
@@ -10578,8 +10680,8 @@ AUTHORS: (ordered alphabetically)
         Trevor Gross <tmgross@umich.edu>
 
 --------------------------------------------------------------------------------
-AUTHORS
-Used by: r-efi 6.0.0
+Used by:
+    AUTHORS: r-efi 6.0.0
 --------------------------------------------------------------------------------
 
 LICENSE:
@@ -10659,8 +10761,8 @@ AUTHORS: (ordered alphabetically)
         Trevor Gross <tmgross@umich.edu>
 
 --------------------------------------------------------------------------------
-AUTHORS
-Used by: r-efi-alloc 2.1.0
+Used by:
+    AUTHORS: r-efi-alloc 2.1.0
 --------------------------------------------------------------------------------
 
 LICENSE:
@@ -10727,26 +10829,8 @@ AUTHORS: (ordered alphabetically)
         Trevor Gross <tmgross@umich.edu>
 
 --------------------------------------------------------------------------------
-COPYRIGHT
-Used by: rand 0.10.1, rand 0.9.4, rand 0.9.5, rand_chacha 0.9.0, rand_core 0.9.5, rand_xorshift 0.4.0
---------------------------------------------------------------------------------
-
-Copyrights in the Rand project are retained by their contributors. No
-copyright assignment is required to contribute to the Rand project.
-
-For full authorship information, see the version control history.
-
-Except as otherwise noted (below and/or in individual files), Rand is
-licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
-<http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
-<LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
-
-The Rand project includes code from the Rust project
-published under these same licenses.
-
---------------------------------------------------------------------------------
-LICENSE-MIT
-Used by: rand 0.10.1, rand 0.9.4, rand 0.9.5, rand_chacha 0.9.0, rand_core 0.9.5, rand_xorshift 0.4.0
+Used by:
+    LICENSE-MIT: rand 0.10.1, rand 0.9.4, rand 0.9.5, rand_chacha 0.9.0, rand_core 0.9.5, rand_xorshift 0.4.0
 --------------------------------------------------------------------------------
 
 Copyright 2018 Developers of the Rand project
@@ -10777,8 +10861,26 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-LICENSE-APACHE
-Used by: rand 0.10.1, rand 0.9.4, rand 0.9.5, rand_chacha 0.9.0, rand_xorshift 0.4.0
+Used by:
+    COPYRIGHT: rand 0.10.1, rand 0.9.4, rand 0.9.5, rand_chacha 0.9.0, rand_core 0.9.5, rand_xorshift 0.4.0
+--------------------------------------------------------------------------------
+
+Copyrights in the Rand project are retained by their contributors. No
+copyright assignment is required to contribute to the Rand project.
+
+For full authorship information, see the version control history.
+
+Except as otherwise noted (below and/or in individual files), Rand is
+licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
+<http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
+<LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
+
+The Rand project includes code from the Rust project
+published under these same licenses.
+
+--------------------------------------------------------------------------------
+Used by:
+    LICENSE-APACHE: rand 0.10.1, rand 0.9.4, rand 0.9.5, rand_chacha 0.9.0, rand_xorshift 0.4.0
 --------------------------------------------------------------------------------
 
                               Apache License
@@ -10959,23 +11061,8 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 END OF TERMS AND CONDITIONS
 
 --------------------------------------------------------------------------------
-COPYRIGHT
-Used by: rand_core 0.10.0
---------------------------------------------------------------------------------
-
-Copyrights in the Rand project are retained by their contributors. No
-copyright assignment is required to contribute to the Rand project.
-
-For full authorship information, see the version control history.
-
-Except as otherwise noted (below and/or in individual files), Rand is
-licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
-<http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
-<LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
-
---------------------------------------------------------------------------------
-LICENSE-MIT
-Used by: rand_core 0.10.0
+Used by:
+    LICENSE-MIT: rand_core 0.10.0
 --------------------------------------------------------------------------------
 
 Copyright (c) 2018-2026 The Rand Project Developers
@@ -11005,8 +11092,23 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-LICENSE-APACHE
-Used by: rand_core 0.10.0, rand_core 0.9.5
+Used by:
+    COPYRIGHT: rand_core 0.10.0
+--------------------------------------------------------------------------------
+
+Copyrights in the Rand project are retained by their contributors. No
+copyright assignment is required to contribute to the Rand project.
+
+For full authorship information, see the version control history.
+
+Except as otherwise noted (below and/or in individual files), Rand is
+licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
+<http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
+<LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
+
+--------------------------------------------------------------------------------
+Used by:
+    LICENSE-APACHE: rand_core 0.10.0, rand_core 0.9.5
 --------------------------------------------------------------------------------
 
                               Apache License
@@ -11198,8 +11300,8 @@ APPENDIX: How to apply the Apache License to your work.
    identification within third-party archives.
 
 --------------------------------------------------------------------------------
-LICENSE-MIT
-Used by: rayon 1.11.0, rayon-core 1.13.0
+Used by:
+    LICENSE-MIT: rayon 1.11.0, rayon-core 1.13.0
 --------------------------------------------------------------------------------
 
 Copyright (c) 2010 The Rust Project Developers
@@ -11229,8 +11331,8 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-COPYRIGHT
-Used by: rustix 1.1.4
+Used by:
+    COPYRIGHT: rustix 1.1.4
 --------------------------------------------------------------------------------
 
 Short version for non-lawyers:
@@ -11264,8 +11366,8 @@ is licensed under:
 at your option.
 
 --------------------------------------------------------------------------------
-LICENSE-BOOST
-Used by: ryu 1.0.23
+Used by:
+    LICENSE-BOOST: ryu 1.0.23
 --------------------------------------------------------------------------------
 
 Boost Software License - Version 1.0 - August 17th, 2003
@@ -11293,8 +11395,8 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-LICENSE-MIT
-Used by: same-file 1.0.6, winapi-util 0.1.11
+Used by:
+    LICENSE-MIT: same-file 1.0.6, winapi-util 0.1.11
 --------------------------------------------------------------------------------
 
 The MIT License (MIT)
@@ -11320,8 +11422,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-LICENSE-APACHE
-Used by: shlex 1.3.0, shlex 2.0.1
+Used by:
+    LICENSE-APACHE: shlex 1.3.0, shlex 2.0.1
 --------------------------------------------------------------------------------
 
 Copyright 2015 Nicholas Allegra (comex).
@@ -11339,8 +11441,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 --------------------------------------------------------------------------------
-LICENSE-MIT
-Used by: shlex 1.3.0, shlex 2.0.1
+Used by:
+    LICENSE-MIT: shlex 1.3.0, shlex 2.0.1
 --------------------------------------------------------------------------------
 
 The MIT License (MIT)
@@ -11366,215 +11468,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-LICENSE
-Used by: similar 3.2.0
---------------------------------------------------------------------------------
-
-                              Apache License
-                        Version 2.0, January 2004
-                     http://www.apache.org/licenses/
-
-TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
-
-1. Definitions.
-
-   "License" shall mean the terms and conditions for use, reproduction,
-   and distribution as defined by Sections 1 through 9 of this document.
-
-   "Licensor" shall mean the copyright owner or entity authorized by
-   the copyright owner that is granting the License.
-
-   "Legal Entity" shall mean the union of the acting entity and all
-   other entities that control, are controlled by, or are under common
-   control with that entity. For the purposes of this definition,
-   "control" means (i) the power, direct or indirect, to cause the
-   direction or management of such entity, whether by contract or
-   otherwise, or (ii) ownership of fifty percent (50%) or more of the
-   outstanding shares, or (iii) beneficial ownership of such entity.
-
-   "You" (or "Your") shall mean an individual or Legal Entity
-   exercising permissions granted by this License.
-
-   "Source" form shall mean the preferred form for making modifications,
-   including but not limited to software source code, documentation
-   source, and configuration files.
-
-   "Object" form shall mean any form resulting from mechanical
-   transformation or translation of a Source form, including but
-   not limited to compiled object code, generated documentation,
-   and conversions to other media types.
-
-   "Work" shall mean the work of authorship, whether in Source or
-   Object form, made available under the License, as indicated by a
-   copyright notice that is included in or attached to the work
-   (an example is provided in the Appendix below).
-
-   "Derivative Works" shall mean any work, whether in Source or Object
-   form, that is based on (or derived from) the Work and for which the
-   editorial revisions, annotations, elaborations, or other modifications
-   represent, as a whole, an original work of authorship. For the purposes
-   of this License, Derivative Works shall not include works that remain
-   separable from, or merely link (or bind by name) to the interfaces of,
-   the Work and Derivative Works thereof.
-
-   "Contribution" shall mean any work of authorship, including
-   the original version of the Work and any modifications or additions
-   to that Work or Derivative Works thereof, that is intentionally
-   submitted to Licensor for inclusion in the Work by the copyright owner
-   or by an individual or Legal Entity authorized to submit on behalf of
-   the copyright owner. For the purposes of this definition, "submitted"
-   means any form of electronic, verbal, or written communication sent
-   to the Licensor or its representatives, including but not limited to
-   communication on electronic mailing lists, source code control systems,
-   and issue tracking systems that are managed by, or on behalf of, the
-   Licensor for the purpose of discussing and improving the Work, but
-   excluding communication that is conspicuously marked or otherwise
-   designated in writing by the copyright owner as "Not a Contribution."
-
-   "Contributor" shall mean Licensor and any individual or Legal Entity
-   on behalf of whom a Contribution has been received by Licensor and
-   subsequently incorporated within the Work.
-
-2. Grant of Copyright License. Subject to the terms and conditions of
-   this License, each Contributor hereby grants to You a perpetual,
-   worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-   copyright license to reproduce, prepare Derivative Works of,
-   publicly display, publicly perform, sublicense, and distribute the
-   Work and such Derivative Works in Source or Object form.
-
-3. Grant of Patent License. Subject to the terms and conditions of
-   this License, each Contributor hereby grants to You a perpetual,
-   worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-   (except as stated in this section) patent license to make, have made,
-   use, offer to sell, sell, import, and otherwise transfer the Work,
-   where such license applies only to those patent claims licensable
-   by such Contributor that are necessarily infringed by their
-   Contribution(s) alone or by combination of their Contribution(s)
-   with the Work to which such Contribution(s) was submitted. If You
-   institute patent litigation against any entity (including a
-   cross-claim or counterclaim in a lawsuit) alleging that the Work
-   or a Contribution incorporated within the Work constitutes direct
-   or contributory patent infringement, then any patent licenses
-   granted to You under this License for that Work shall terminate
-   as of the date such litigation is filed.
-
-4. Redistribution. You may reproduce and distribute copies of the
-   Work or Derivative Works thereof in any medium, with or without
-   modifications, and in Source or Object form, provided that You
-   meet the following conditions:
-
-   (a) You must give any other recipients of the Work or
-       Derivative Works a copy of this License; and
-
-   (b) You must cause any modified files to carry prominent notices
-       stating that You changed the files; and
-
-   (c) You must retain, in the Source form of any Derivative Works
-       that You distribute, all copyright, patent, trademark, and
-       attribution notices from the Source form of the Work,
-       excluding those notices that do not pertain to any part of
-       the Derivative Works; and
-
-   (d) If the Work includes a "NOTICE" text file as part of its
-       distribution, then any Derivative Works that You distribute must
-       include a readable copy of the attribution notices contained
-       within such NOTICE file, excluding those notices that do not
-       pertain to any part of the Derivative Works, in at least one
-       of the following places: within a NOTICE text file distributed
-       as part of the Derivative Works; within the Source form or
-       documentation, if provided along with the Derivative Works; or,
-       within a display generated by the Derivative Works, if and
-       wherever such third-party notices normally appear. The contents
-       of the NOTICE file are for informational purposes only and
-       do not modify the License. You may add Your own attribution
-       notices within Derivative Works that You distribute, alongside
-       or as an addendum to the NOTICE text from the Work, provided
-       that such additional attribution notices cannot be construed
-       as modifying the License.
-
-   You may add Your own copyright statement to Your modifications and
-   may provide additional or different license terms and conditions
-   for use, reproduction, or distribution of Your modifications, or
-   for any such Derivative Works as a whole, provided Your use,
-   reproduction, and distribution of the Work otherwise complies with
-   the conditions stated in this License.
-
-5. Submission of Contributions. Unless You explicitly state otherwise,
-   any Contribution intentionally submitted for inclusion in the Work
-   by You to the Licensor shall be under the terms and conditions of
-   this License, without any additional terms or conditions.
-   Notwithstanding the above, nothing herein shall supersede or modify
-   the terms of any separate license agreement you may have executed
-   with Licensor regarding such Contributions.
-
-6. Trademarks. This License does not grant permission to use the trade
-   names, trademarks, service marks, or product names of the Licensor,
-   except as required for reasonable and customary use in describing the
-   origin of the Work and reproducing the content of the NOTICE file.
-
-7. Disclaimer of Warranty. Unless required by applicable law or
-   agreed to in writing, Licensor provides the Work (and each
-   Contributor provides its Contributions) on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
-   implied, including, without limitation, any warranties or conditions
-   of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
-   PARTICULAR PURPOSE. You are solely responsible for determining the
-   appropriateness of using or redistributing the Work and assume any
-   risks associated with Your exercise of permissions under this License.
-
-8. Limitation of Liability. In no event and under no legal theory,
-   whether in tort (including negligence), contract, or otherwise,
-   unless required by applicable law (such as deliberate and grossly
-   negligent acts) or agreed to in writing, shall any Contributor be
-   liable to You for damages, including any direct, indirect, special,
-   incidental, or consequential damages of any character arising as a
-   result of this License or out of the use or inability to use the
-   Work (including but not limited to damages for loss of goodwill,
-   work stoppage, computer failure or malfunction, or any and all
-   other commercial damages or losses), even if such Contributor
-   has been advised of the possibility of such damages.
-
-9. Accepting Warranty or Additional Liability. While redistributing
-   the Work or Derivative Works thereof, You may choose to offer,
-   and charge a fee for, acceptance of support, warranty, indemnity,
-   or other liability obligations and/or rights consistent with this
-   License. However, in accepting such obligations, You may act only
-   on Your own behalf and on Your sole responsibility, not on behalf
-   of any other Contributor, and only if You agree to indemnify,
-   defend, and hold each Contributor harmless for any liability
-   incurred by, or claims asserted against, such Contributor by reason
-   of your accepting any such warranty or additional liability.
-
-END OF TERMS AND CONDITIONS
-
-APPENDIX: How to apply the Apache License to your work.
-
-   To apply the Apache License to your work, attach the following
-   boilerplate notice, with the fields enclosed by brackets "[]"
-   replaced with your own identifying information. (Don't include
-   the brackets!)  The text should be enclosed in the appropriate
-   comment syntax for the file format. We also recommend that a
-   file or class name and description of purpose be included on the
-   same "printed page" as the copyright notice for easier
-   identification within third-party archives.
-
-Copyright [yyyy] [name of copyright owner]
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-	http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
-
---------------------------------------------------------------------------------
-LICENSE
-Used by: strsim 0.11.1
+Used by:
+    LICENSE: strsim 0.11.1
 --------------------------------------------------------------------------------
 
 The MIT License (MIT)
@@ -11602,8 +11497,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-LICENSE
-Used by: syscalls 0.6.18
+Used by:
+    LICENSE: syscalls 0.6.18
 --------------------------------------------------------------------------------
 
 The below Copyright and License apply uniformly to all files in this
@@ -11642,8 +11537,8 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 --------------------------------------------------------------------------------
-LICENSE-MIT
-Used by: tempfile 3.27.0
+Used by:
+    LICENSE-MIT: tempfile 3.27.0
 --------------------------------------------------------------------------------
 
 Copyright (c) 2015 Steven Allen
@@ -11673,8 +11568,8 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-LICENSE-UNICODE
-Used by: unicode-ident 1.0.24
+Used by:
+    LICENSE-UNICODE: unicode-ident 1.0.24
 --------------------------------------------------------------------------------
 
 UNICODE LICENSE V3
@@ -11718,8 +11613,8 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 
 --------------------------------------------------------------------------------
-COPYRIGHT
-Used by: unicode-xid 0.2.6
+Used by:
+    COPYRIGHT: unicode-xid 0.2.6
 --------------------------------------------------------------------------------
 
 Licensed under the Apache License, Version 2.0
@@ -11731,8 +11626,8 @@ notice may not be copied, modified, or distributed except
 according to those terms.
 
 --------------------------------------------------------------------------------
-LICENSE-MIT
-Used by: utf8parse 0.2.2
+Used by:
+    LICENSE-MIT: utf8parse 0.2.2
 --------------------------------------------------------------------------------
 
 Copyright (c) 2016 Joe Wilm
@@ -11762,8 +11657,8 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-license-apache-2.0
-Used by: windows-link 0.2.1, windows-sys 0.61.2
+Used by:
+    license-apache-2.0: windows-link 0.2.1, windows-sys 0.61.2
 --------------------------------------------------------------------------------
 
                                  Apache License
@@ -11969,8 +11864,8 @@ Used by: windows-link 0.2.1, windows-sys 0.61.2
    limitations under the License.
 
 --------------------------------------------------------------------------------
-license-mit
-Used by: windows-link 0.2.1, windows-sys 0.61.2
+Used by:
+    license-mit: windows-link 0.2.1, windows-sys 0.61.2
 --------------------------------------------------------------------------------
 
     MIT License
@@ -11996,8 +11891,8 @@ Used by: windows-link 0.2.1, windows-sys 0.61.2
     SOFTWARE
 
 --------------------------------------------------------------------------------
-LICENSE-MIT
-Used by: yaml-rust 0.4.5
+Used by:
+    LICENSE-MIT: yaml-rust 0.4.5
 --------------------------------------------------------------------------------
 
 The MIT License (MIT)
@@ -12023,8 +11918,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-LICENSE-APACHE
-Used by: zerocopy 0.8.48, zerocopy-derive 0.8.48
+Used by:
+    LICENSE-APACHE: zerocopy 0.8.48, zerocopy-derive 0.8.48
 --------------------------------------------------------------------------------
 
                                  Apache License
@@ -12230,8 +12125,8 @@ Used by: zerocopy 0.8.48, zerocopy-derive 0.8.48
    limitations under the License.
 
 --------------------------------------------------------------------------------
-LICENSE-BSD
-Used by: zerocopy 0.8.48, zerocopy-derive 0.8.48
+Used by:
+    LICENSE-BSD: zerocopy 0.8.48, zerocopy-derive 0.8.48
 --------------------------------------------------------------------------------
 
 Copyright 2019 The Fuchsia Authors.
@@ -12260,8 +12155,8 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 --------------------------------------------------------------------------------
-LICENSE-MIT
-Used by: zerocopy 0.8.48, zerocopy-derive 0.8.48
+Used by:
+    LICENSE-MIT: zerocopy 0.8.48, zerocopy-derive 0.8.48
 --------------------------------------------------------------------------------
 
 Copyright 2023 The Fuchsia Authors

@@ -217,7 +217,8 @@ jobs:
       # The product checks on the binary a release ships, run on the binary inside each archive
       # that the next step uploads: scripts/ci/check_release_test_seams.py fails when its bytes
       # name a test seam, and scripts/ci/check_release_docs_base.py runs it and fails unless its
-      # rule links point at the published docs. Each target builds on a runner of its own OS and
+      # rule links point at the published docs and the archive holds one regular
+      # THIRD-PARTY-NOTICES member beside it. Each target builds on a runner of its own OS and
       # architecture, so every target runs both; a binary that cannot run fails the docs check.
       - name: Check the packaged binary
         shell: bash
@@ -243,7 +244,7 @@ jobs:
               exit 1
             fi
             python3 scripts/ci/check_release_test_seams.py "${binaries[0]}"
-            python3 scripts/ci/check_release_docs_base.py "${binaries[0]}"
+            python3 scripts/ci/check_release_docs_base.py "${binaries[0]}" "$archive"
           done
 
       - name: Upload archive

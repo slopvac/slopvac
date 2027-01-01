@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import fcntl
 import importlib.util
+import os
 import sys
+import threading
 import tomllib
 from pathlib import Path
 
@@ -20,8 +23,10 @@ SPEC.loader.exec_module(notices)
 TEMPLATE = {"id": "MIT", "text": "Copyright (c) <year> <copyright holders>\n"}
 LICENSES = ROOT / "crates/slopvac/licenses"
 
-#: The toolchain's inventory, shaped as COPYRIGHT-library.html: the library's holder, one
-#: in-tree file under its own licence, and one out-of-tree crate with its own notice.
+#: The toolchain's inventory, shaped as COPYRIGHT-library.html: the library's holder, a
+#: directory under its own licence whose exception names a file relative to it, one in-tree
+#: file under its own licence, and out-of-tree crates: one with an author, one whose notice
+#: has the same text under another file name, and one without notices.
 INVENTORY = """\
 <h2 id="in-tree-files">In-tree files</h2>
 <div style="border:1px solid black; padding: 5px;">
@@ -33,6 +38,21 @@ INVENTORY = """\
     <p><b>Exceptions:</b></p>
 <div style="border:1px solid black; padding: 5px;">
     <p>
+    <b>File/Directory:</b> <code>library/core/src/unicode</code>
+    </p>
+    <p><b>License:</b> Unicode-3.0</p>
+    <p><b>Copyright:</b> 1991-2024 Unicode, Inc</p>
+    <p><b>Exceptions:</b></p>
+<div style="border:1px solid black; padding: 5px;">
+    <p>
+    <b>File/Directory:</b> <code>mod.rs</code>
+    </p>
+    <p><b>License:</b> Apache-2.0 OR MIT</p>
+    <p><b>Copyright:</b> The mod.rs Holders</p>
+</div>
+</div>
+<div style="border:1px solid black; padding: 5px;">
+    <p>
     <b>File/Directory:</b> <code>library/std/src/fuchsia.rs</code>
     </p>
     <p><b>License:</b> BSD-2-Clause AND (Apache-2.0 OR MIT)</p>
@@ -42,7 +62,7 @@ INVENTORY = """\
 <h2 id="out-of-tree-dependencies">Out-of-tree dependencies</h2>
     <h3>\N{PACKAGE} gimli-0.34.0</h3>
     <p><b>URL:</b> <a href="https://crates.io/crates/gimli/0.34.0">x</a></p>
-    <p><b>Authors:</b> </p>
+    <p><b>Authors:</b> The Gimli Developers &#60;gimli@example.com&#62;</p>
     <p><b>License:</b> Unlicense/MIT</p>
         <p><b>Notices:</b>
             <details>
@@ -50,6 +70,18 @@ INVENTORY = """\
                 <pre>
 Copyright (c) 2015 The Gimli Developers &#34;quoted&#34;
 
+                </pre>
+            </details>
+        </p>
+    <h3>\N{PACKAGE} object-0.1.0</h3>
+    <p><b>URL:</b> <a href="https://crates.io/crates/object/0.1.0">x</a></p>
+    <p><b>Authors:</b> </p>
+    <p><b>License:</b> MIT</p>
+        <p><b>Notices:</b>
+            <details>
+                <summary><code>LICENSE</code></summary>
+                <pre>
+Copyright (c) 2015 The Gimli Developers &#34;quoted&#34;
                 </pre>
             </details>
         </p>
@@ -68,6 +100,7 @@ def toolchain(sysroot: Path, musl: str, inventory: str = INVENTORY) -> Path:
     (doc / "licenses/MIT.txt").write_text(TEMPLATE["text"])
     (doc / "licenses/Apache-2.0.txt").write_text("Example Apache text\n")
     (doc / "licenses/BSD-2-Clause.txt").write_text("Example BSD-2-Clause text\n")
+    (doc / "licenses/Unicode-3.0.txt").write_text("Example Unicode text\n")
     body = b"\x7fELF\0" + musl.encode() + b"\0"
     header = f"{'version.lo/':<16}{0:<12}{0:<6}{0:<6}{644:<8}{len(body):<10}`\n"
     libc = sysroot / "lib/rustlib" / notices.MUSL_TARGET / "lib/self-contained/libc.a"
@@ -107,6 +140,103 @@ def test_the_notices_carry_each_component_of_the_toolchain_inventory(tmp_path):
     assert "Unlicense" not in expression.split(" AND ")
 
 
+def test_a_nested_exception_names_its_full_path_and_scope(tmp_path):
+    text, _ = notices.render(
+        {"crates": [], "licenses": []}, toolchain(tmp_path, "1.2.5"), "1.0.0"
+    )
+
+    assert (
+        "\n\nlibrary/core/src/unicode/mod.rs\n"
+        "    Exception within library/core/src/unicode\n"
+        "    Apache-2.0 OR MIT  (elected: Apache-2.0)\n"
+        "    Copyright: The mod.rs Holders\n\n"
+    ) in text
+    assert (
+        "\n\nlibrary/core/src/unicode\n"
+        "    Exception within .\n"
+        "    Unicode-3.0  (elected: Unicode-3.0)\n"
+        "    Copyright: 1991-2024 Unicode, Inc\n\n"
+    ) in text
+    assert "\nmod.rs\n" not in text
+
+
+def test_an_out_of_tree_crate_keeps_its_authors(tmp_path):
+    text, _ = notices.render(
+        {"crates": [], "licenses": []}, toolchain(tmp_path, "1.2.5"), "1.0.0"
+    )
+
+    assert (
+        "gimli 0.34.0  Unlicense OR MIT  (elected: MIT)\n"
+        "    https://crates.io/crates/gimli/0.34.0\n"
+        "    Authors: The Gimli Developers <gimli@example.com>\n"
+    ) in text
+    assert "object 0.1.0  MIT  (elected: MIT)\n    https://crates.io/crates/object/0.1.0\n" in text
+    assert "Authors: \n" not in text
+
+
+def test_a_notice_text_under_two_file_names_is_printed_once_with_each_name(tmp_path):
+    text, _ = notices.render(
+        {"crates": [], "licenses": []}, toolchain(tmp_path, "1.2.5"), "1.0.0"
+    )
+
+    notice = 'Copyright (c) 2015 The Gimli Developers "quoted"'
+    assert text.count(notice) == 1
+    assert (
+        f"{'-' * 80}\nUsed by:\n    LICENSE: object 0.1.0\n    LICENSE-MIT: gimli 0.34.0\n"
+        f"{'-' * 80}\n\n{notice}"
+    ) in text
+
+
+@pytest.mark.parametrize(
+    ("inventory", "diagnostic"),
+    [
+        pytest.param(
+            INVENTORY.replace('<h2 id="out-of-tree-dependencies">Out-of-tree dependencies</h2>\n', ""),
+            "out-of-tree-dependencies",
+            id="no-out-of-tree-heading",
+        ),
+        pytest.param(
+            INVENTORY.replace('<h2 id="in-tree-files">In-tree files</h2>\n', ""),
+            "in-tree-files",
+            id="no-in-tree-heading",
+        ),
+        pytest.param(
+            INVENTORY.partition("<h3>")[0] + "</body>\n",
+            "lists no out-of-tree crate",
+            id="no-out-of-tree-crate",
+        ),
+        pytest.param(
+            INVENTORY.replace(
+                "<p><b>License:</b> MPL-2.0</p>",
+                "<p><b>License:</b> MPL-2.0</p><p><b>Maintainers:</b> x</p>",
+            ),
+            "Maintainers",
+            id="unknown-crate-field",
+        ),
+        pytest.param(
+            INVENTORY.replace(
+                "<p><b>Copyright:</b> 2016 The Fuchsia Authors</p>",
+                "<p><b>Copyright:</b> 2016 The Fuchsia Authors</p><p><b>Notes:</b> x</p>",
+            ),
+            "Notes",
+            id="unknown-in-tree-field",
+        ),
+        pytest.param(
+            INVENTORY.replace("</div>\n</div>\n<h2", "</div>\n<h2"),
+            "unbalanced",
+            id="unclosed-entry",
+        ),
+    ],
+)
+def test_an_inventory_that_the_notices_cannot_copy_in_full_is_refused(
+    tmp_path, inventory, diagnostic
+):
+    sysroot = toolchain(tmp_path, "1.2.5", inventory=inventory)
+
+    with pytest.raises(SystemExit, match=diagnostic):
+        notices.render({"crates": [], "licenses": []}, sysroot, "1")
+
+
 @pytest.mark.parametrize(
     ("licence", "elected"),
     [
@@ -132,7 +262,8 @@ def test_a_component_without_an_accepted_licence_is_refused():
 
 
 def test_an_inventory_without_the_library_s_holder_is_refused(tmp_path):
-    sysroot = toolchain(tmp_path, "1.2.5", inventory="<html></html>")
+    inventory = INVENTORY.replace("    <p><b>Copyright:</b> Example Holders</p>\n", "")
+    sysroot = toolchain(tmp_path, "1.2.5", inventory=inventory)
 
     with pytest.raises(SystemExit, match="names no holder"):
         notices.render({"crates": [], "licenses": []}, sysroot, "1")
@@ -289,6 +420,60 @@ def test_the_write_replaces_all_three_files(tmp_path):
     for manifest in notices.MANIFESTS:
         assert 'license = "Apache-2.0 AND MIT"' in (tmp_path / manifest).read_text()
     assert not [p for p in tmp_path.rglob("*") if p.name.endswith(".tmp")]
+
+
+def test_the_write_leaves_another_writer_s_temporary_file_alone(tmp_path):
+    committed_outputs(tmp_path)
+    target = tmp_path / notices.OUTPUT_PATH
+    other = target.with_name(f".{target.name}.tmp")
+    other.write_text("another writer's half-written file\n")
+
+    assert notices.generate(("new notices\n", "MIT"), check=False, root=tmp_path) == 0
+
+    assert target.read_text() == "new notices\n"
+    assert other.read_text() == "another writer's half-written file\n"
+
+
+def test_a_file_edited_after_the_first_replacement_is_not_overwritten(tmp_path, monkeypatch):
+    committed_outputs(tmp_path)
+    edited = tmp_path / notices.MANIFESTS[1]
+    replace = os.replace
+
+    def replace_then_edit(source, destination):
+        replace(source, destination)
+        if not edited.read_text().startswith("edited"):
+            edited.write_text("edited meanwhile\n")
+
+    monkeypatch.setattr(notices.os, "replace", replace_then_edit)
+
+    with pytest.raises(SystemExit, match=notices.MANIFESTS[1]):
+        notices.generate(("new notices\n", "MIT"), check=False, root=tmp_path)
+
+    assert edited.read_text() == "edited meanwhile\n"
+    assert not [p for p in tmp_path.rglob("*") if p.name.endswith(".tmp")]
+
+
+def test_a_write_waits_for_the_writer_that_holds_the_lock(tmp_path):
+    committed_outputs(tmp_path)
+    lock = tmp_path / notices.LOCK_PATH
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    result: list[int] = []
+
+    with lock.open("a") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        writer = threading.Thread(
+            target=lambda: result.append(
+                notices.generate(("new notices\n", "MIT"), check=False, root=tmp_path)
+            )
+        )
+        writer.start()
+        writer.join(timeout=0.5)
+        assert writer.is_alive()
+        assert (tmp_path / notices.OUTPUT_PATH).read_bytes() == (ROOT / notices.OUTPUT_PATH).read_bytes()
+    writer.join(timeout=10)
+
+    assert result == [0]
+    assert (tmp_path / notices.OUTPUT_PATH).read_text() == "new notices\n"
 
 
 def test_the_wheel_declares_no_licence_classifier():
