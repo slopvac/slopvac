@@ -19,7 +19,7 @@ The `pi` harness is the pi coding agent. It reads `AGENTS.md` and `.agents/skill
 
 `slopvac setup <harness>` installs by default, so it writes files as soon as you run it. To see whether the managed files are current, run it with `--check` first. `--check` reports their state and leaves the files as they are. `--root` names the project directory to write into. `--remove` deletes the managed block, the skill and the reviewer again, with or without `--agent`. It keeps a skill that another harness still uses, so removing one harness leaves that skill in place for the other.
 
-The reviewer is opt-in, and each run states the whole selection. To install it, run `slopvac setup claude --agent`. Pass `--agent` again when you check it or install again: a plain `slopvac setup claude` removes an installed reviewer, and a plain `--check` does not report on it.
+The reviewer is opt-in, and each run states the whole selection. To install it, run `slopvac setup claude --agent`, with `--reviewer-model <model>` when you pin a model. Repeat the same `--agent` and `--reviewer-model` flags when you check or install again. A plain `slopvac setup claude` removes an installed reviewer. A plain `slopvac setup claude --check` reports an installed reviewer as `stale` and exits 1, and so does a check with `--agent` but another model than the install.
 
 The recorded run below checks, installs and removes the steering for `claude`, and then shows that setup refuses to run without a harness name:
 

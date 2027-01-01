@@ -1,6 +1,6 @@
 # py-numbers-review
 
-An offline review provider. For each item of a review it answers with the numbers that the item states, so a rewrite that changes a number shows as two lists that differ. A Python SDK example for the docs site.
+A local review provider that answers from the item text alone, with `network = false` in its manifest. For each item of a review it answers with the numbers that the item states: runs of digits, such as `12` or `3.5`, and the words zero to twenty. A rewrite that changes one of those forms shows as two lists that differ; a number in another form, such as `thirty` or `a dozen`, is not listed. A Python SDK example for the docs site.
 
 - Sentinel: `review --type rewrite` lists the numbers of each item: `ten, 3.` against `12, 3.`, exit 0.
 - Refusal: none.
@@ -17,7 +17,7 @@ An offline review provider. For each item of a review it answers with the number
 
 The pack ships for the managed Python runtime: `runtime = "python"`, `python = "3.12"` and `command = "plugin.py"`. `scripts/validation-plugins/stage.sh py-numbers-review` builds the SDK wheel, copies it to `wheels/` and writes `pylock.toml` with its sha256, for `slopvac --offline plugins add py-numbers-review --source ./py-numbers-review` and `plugins sync`, which exit 0 offline once uv has a managed Python 3.12, as [the overview](../../README.md#install-a-python-pack) shows.
 
-The test `managed::py_numbers_review` installs the managed copy through the offline installer, which checks its lock and wheel hashes. It then adds, syncs and trusts the plugin through the CLI, and runs the steps of the first case in the managed environment, checking each step's exit code and JSON report. `plugins sync` builds the pack's environment from its lock and wheel, and `review` runs the plugin as `<env>/bin/python -I -B plugin.py` in that environment.
+The test `managed::py_numbers_review` installs the managed copy through the offline installer, which checks its lock and wheel hashes. It then adds, syncs and trusts the plugin through the CLI, and runs the steps of the first case in the managed environment, checking the expectations that the case lists for each step. `plugins sync` builds the pack's environment from its lock and wheel, and `review` runs the plugin as `<env>/bin/python -I -B plugin.py` in that environment.
 
 The host and conformance cases run the same `plugin.py` natively: the staged copy's `command` is `bin/probe`, which runs it with `python -I -B` in an SDK environment of the staging.
 

@@ -346,7 +346,8 @@ def choose_reporter(env: Mapping[str, str]) -> tuple[str, bool]:
     """Return ``(reviewdog reporter, suggestions)`` for this event.
 
     ``auto`` tries a pull request review with suggestions only for a pull
-    request from the same repository that Dependabot or Renovate did not open. The token
+    request from the same repository whose workflow actor (``ACTOR``) is not in
+    ``DEPENDENCY_BOTS``. The token
     may still be read-only, so ``report`` falls back to annotations when the
     review fails. Other pull requests use annotations, which need no write
     token. Outside pull requests the reporter is a check run.

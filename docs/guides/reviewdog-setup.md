@@ -14,24 +14,24 @@ Pick the row that matches where your pull requests come from:
 
 | Pull requests from | Workflow | Result |
 | --- | --- | --- |
-| The same repository | One, with an App token for the comments | A review with suggestions. |
+| The same repository, from trusted authors | One, with an App token for the comments | A review with suggestions. |
 | Forks | Two, linked by `workflow_run` | The same review, posted from the default branch. |
 | Anyone, without write access | One, `reporter: annotations` | Annotations on the changed lines. |
 
-In every setup, posting the findings does not decide the job result. The job fails on exit 1 of `slopvac lint` unless you set `fail-on-findings: false`, and it fails on exit 2 either way. A failure to post adds a warning and leaves the result to the exit code, so a review that cannot be posted does not turn a failing job into a passing one. A report that cannot be written fails the job. So does a `reporter` value that the action does not know, except on a run with no file to lint, which passes without checking the value.
+In every setup, posting the findings does not decide the job result. The job fails on exit 1 of `slopvac lint` unless you set `fail-on-findings: false`, and it fails on exit 2 either way. A failure to post adds a warning and leaves the result to the exit code, so a review that cannot be posted does not turn a failing job into a passing one. A report that cannot be written fails the job. So does a `reporter` value that the action does not know. The action checks that value only after the lint step wrote the `rdjsonl` report. So it skips the check when there is no target path, as with `changed-files-only: true` and no changed prose file. It also skips the check when the install or the plugin sync fails, or when the report cannot be written. A run over a directory that holds no prose file still checks the value.
 
 ## One workflow
 
-When all pull requests come from the same repository, one workflow lints and posts the review:
+When all pull requests come from the same repository, one workflow lints and posts the review. The lint job holds the App token, and it runs the config, the plugin lockfile and the text of the pull request. Use this setup only when everyone who can push a branch to the repository is trusted. Otherwise use annotations, or the two workflows below.
 <!-- embed: file/workflow-reviewdog -->
 
 Both workflows on this page are templates: replace each placeholder with what the command in its comments prints. Neither sets the `version` input, so the action installs the latest stable release and verifies its PyPI hashes. Set `version` to keep one release. The action refuses one older than 3.0.
 
-The gate lints only the changed prose files (`.md`, `.mdx`, `.markdown`, `.txt`, `.rst` and `.html`), because `changed-files-only: true` overrides `paths`. When none changed, the job passes with zero documents. Pin the action to a full commit SHA, so that a moved tag cannot change the code your workflow runs.
+The gate lints only the changed prose files (`.md`, `.mdx`, `.markdown`, `.txt`, `.rst` and `.html`), because `changed-files-only: true` overrides `paths`. When none changed, the lint step passes with zero documents, and a failed install or plugin sync still fails the job. Pin the action to a full commit SHA, so that a moved tag cannot change the code your workflow runs.
 
-The token step runs only for a pull request from the same repository that Dependabot or Renovate did not open, which is when the action posts a review. For every other pull request, the workflow passes the read-only `github.token` instead. The action's `github-token` input defaults to `github.token`, so pass the App token when it exists. Do not give the workflow token `pull-requests: write` instead: that would break the [engineering.md](../engineering.md) rule that `GITHUB_TOKEN` is read-only. Create the App as described under "Two workflows for forks".
+The token step runs only for a pull request from the same repository when the workflow actor is not `dependabot[bot]` or `renovate[bot]`, which is when the action posts a review. For every other pull request, the workflow passes the read-only `github.token` instead. The action's `github-token` input defaults to `github.token`, so pass the App token when it exists. Do not give the workflow token `pull-requests: write` instead: that would break the [engineering.md](../engineering.md) rule that `GITHUB_TOKEN` is read-only. Create the App as described under "Two workflows for forks".
 
-The action picks the reporter from the pull request, and the token it receives does not change that choice. With `reporter: auto`, a pull request from the same repository that Dependabot or Renovate did not open gets a review with suggestions. Any other pull request gets annotations. If posting the review fails, for example because the token is read-only, the action warns and falls back to annotations.
+The action picks the reporter from the pull request, and the token it receives does not change that choice. With `reporter: auto`, a pull request from the same repository gets a review with suggestions when the workflow actor is not `dependabot[bot]` or `renovate[bot]`. Any other pull request gets annotations. If posting the review fails, for example because the token is read-only, the action warns and falls back to annotations.
 
 ## Two workflows for forks
 
@@ -69,8 +69,9 @@ When the comments do not appear as expected, find the symptom in the table:
 
 | Symptom | Cause |
 | --- | --- |
-| No comments, annotations instead | The token is read-only, as on a fork, or the pull request is from a bot. Use two workflows. |
+| No comments, annotations instead | The token is read-only, as on a fork, or the workflow actor is `dependabot[bot]` or `renovate[bot]`. Use two workflows. |
 | `changed-files-only` fails under `pull_request_target` | The checkout holds only the base branch. See "Pull requests from forks" in github-action.md. |
-| The comment job finds no artifact | The lint job wrote no report, because the lint step never ran. The artifact can also have expired. A lint job that sets `changed-files-only`, which the template does not, also writes none when no prose file changed. |
-| The comment job succeeds without a comment | The report is empty, because the lint found nothing on the files it checked. |
-| The job fails and there is no lint output | `plugins sync` failed, so lint never ran. Run `slopvac plugins sync` outside CI and commit `.slopvac/plugins.lock`. |
+| The comment job finds no artifact | The lint job wrote no report, because the lint step never ran or could not write it. The artifact can also have expired. A lint job that sets `changed-files-only`, which the template does not, also writes none when no prose file changed. |
+| The comment job succeeds without a comment | The report is empty, or the job skipped the post. It logs a line and skips when no single open pull request matches the run's head, or when the run has no single unexpired findings artifact. It also skips when the pull request changed since the check. A failed re-check and a failed reviewdog post log a warning and pass. Findings on lines that the pull request did not add are not posted. |
+| The comment job fails at `Validate the findings` | The archive failed a check of `fork_review.py`, for example because it lacks `findings.rdjsonl`, `pr-number` or `head-sha`. The job prints a `::error` line and exits 1 before the step that posts. |
+| The job fails and there is no lint output | `plugins sync` failed, so lint never ran. Fix the lockfile outside CI, as [github-action.md](../ci/github-action.md#reports) describes for `lock-mismatch`, and commit `slopvac.toml` and `.slopvac/plugins.lock` together. |

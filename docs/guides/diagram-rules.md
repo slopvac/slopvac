@@ -6,7 +6,7 @@ label: Diagram rule thresholds
 
 # Diagram rule thresholds and supported syntax
 
-The `diagram.*` rules are experimental and ship on. To disable one, set it to `off` under `[rules]`, as [Configure slopvac](configuration.md#turn-rules-and-categories-on-or-off) shows. Turning the whole `core:diagram` category off leaves no checker for a diagram, so the run is incomplete and exits 2. This page lists the numbers each deterministic check uses and the syntax each extractor reads. The checks live in `crates/slopvac-diagrams/src/signals.rs`, and the [rule reference](../reference/rules.md#diagram-labels-corediagram) gives each rule's severity and fix.
+The `diagram.*` rules are experimental and ship on. They check the fences of the diagram types in [What each extractor reads](#what-each-extractor-reads). A fence of another type, such as Mermaid `pie` or PlantUML `@startmindmap`, is skipped: it adds the info notice `extract-unsupported`, and the run stays complete and can exit 0. To disable one rule, set it to `off` under `[rules]`, as [Configure slopvac](configuration.md#turn-rules-and-categories-on-or-off) shows. Turning the whole `core:diagram` category off leaves no checker for a diagram, so each fence adds a `diagram-unchecked` entry, whatever its type, and the run is incomplete and exits 2. This page lists the numbers each deterministic check uses and the syntax each extractor reads. The checks live in `crates/slopvac-diagrams/src/signals.rs`, and the [rule reference](../reference/rules.md#diagram-labels-corediagram) gives each rule's severity and fix.
 
 ## Thresholds
 
@@ -35,7 +35,7 @@ Details that change the count:
 - The restatement check uses the nearest paragraph before and after the diagram. It reports once, on the first paragraph. It measures overlap only, which is why it is a suggestion.
 <!-- generated:diagram-thresholds end -->
 
-The thresholds come from the spike `slopvac-8l4.10.1`. Its sample and the precision and recall of each rule are in the [evidence summary](../design/slopvac-3.md#evidence-summary) and the module documentation of `signals.rs`.
+The thresholds come from the spike `slopvac-8l4.10.1`: 37 usable human Mermaid blocks, 82 draw.io files and 61 LLM Mermaid diagrams, with 60 diagrams labelled by one annotator. On those 60, precision (recall) was 0.78 (0.88) for `diagram.label-run-on`, 1.00 (0.38) for `diagram.note-long`, 1.00 (0.05) for `diagram.meta-reference` and 1.00 (0.67) for `diagram.prose-restates-labels`. `diagram.label-title-plus-gloss` was not measured alone. The sample is small and has one annotator, so every rule stays experimental. The module documentation of `crates/slopvac-diagrams/src/signals.rs` records the same figures.
 
 ## What each extractor reads
 

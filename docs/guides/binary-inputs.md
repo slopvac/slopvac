@@ -23,7 +23,7 @@ An OpenDocument package stores a `mimetype`, and it must be of the same family a
 
 A file that does not match its suffix is not linted. Slopvac reports `binary-format-mismatch`, and the run exits 2. Two cases get another code:
 
-- A ZIP package whose `mimetype` is `application/epub+zip` is an EPUB under any suffix in the table. Slopvac reports `input-unsupported`, not a mismatch.
+- A ZIP package whose `mimetype` entry is stored uncompressed and holds `application/epub+zip` is an EPUB under any suffix in the table. Slopvac reports `input-unsupported`, not a mismatch. A deflated `mimetype` entry is no EPUB marker, so a renamed EPUB with one gets `binary-format-mismatch`.
 - An OLE compound file under an Office Open XML suffix is treated as encrypted, from its signature alone. Slopvac does not check whether the file has a password. It reports `binary-encrypted` and exits 2. The same bytes under an OpenDocument suffix are a mismatch.
 
 The table lists every binary suffix that slopvac reads, grouped by the reader that handles it:
@@ -124,13 +124,13 @@ When you name a directory, slopvac walks it and picks the files it can read. A f
 - A directory walk selects files by the suffixes in the [format table](#formats-slopvac-reads), except the bare `.png`. A walk does not pick a `.png` that has no `.drawio` or `.excalidraw` part in its name, because only its bytes say whether it holds a source. To lint a PlantUML PNG, name it on the command line.
 - A bare `.png` is read only when a command-line argument selects it. A file path selects it, and so does a glob such as `images/*.png`, which selects every match without a path for each file. When a selected `.png` holds no source, slopvac prints the `info` notice `binary-no-source` and exits 0.
 - A `.drawio.png` or `.excalidraw.png` promises a source. When it has none, slopvac reports `binary-no-source` as a warning on the document, and the run exits 2.
-- Standard input is read as text only. Bytes that are not valid UTF-8 are refused with `input-not-utf8`, and the run exits 2, so a binary file piped to `slopvac lint --stdin` is refused. Standard input is never read as a binary format: input that is valid UTF-8 goes to the text pipeline, whatever the file it came from.
+- Standard input is read as text only. Bytes that are not valid UTF-8 are refused with `input-not-utf8`, and the run exits 2, so a binary file piped to `slopvac lint --stdin` is refused. Standard input is never read as a binary format: input that is valid UTF-8 goes to the text pipeline, whatever the file it came from. Standard input holds at most 64 MiB; a larger input stops the run with `document-too-large` and exit 2, before any report. The binary budgets below do not apply to it.
 
 ## What is not supported
 
 Some files look like documents that slopvac reads but are not. The list explains what happens to each kind:
 
-- **EPUB and PDF.** A walk skips them. When you name one on the command line, slopvac reports `input-unsupported` and exits 2. An EPUB is recognized by its `mimetype` under any suffix in the [format table](#formats-slopvac-reads), so an EPUB named `book.docx` gets the same code.
+- **EPUB and PDF.** A walk skips them. When you name one on the command line, slopvac reports `input-unsupported` and exits 2. An EPUB is recognized by a stored (uncompressed) `mimetype` entry under any suffix in the [format table](#formats-slopvac-reads), so an EPUB named `book.docx` gets the same code.
 - **Encrypted files.** A password-protected Office file is an OLE compound file, and an encrypted OpenDocument file declares its encryption in its manifest. Slopvac reports `binary-encrypted` for both and exits 2.
 - **Corrupt files.** A package that is not well-formed is reported as `extract-malformed` or `binary-format-mismatch`, and the run exits 2.
 - **Other diagram formats.** Mermaid, tldraw and Inkscape images are not read from PNG files.

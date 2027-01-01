@@ -1,4 +1,4 @@
-"""An offline review provider that lists the numbers each item states.
+"""A local review provider that lists the numbers each item states.
 
 For every item of a review it answers with the numbers in the item's text, digits and the
 number words from zero to twenty, in order: `Numbers stated: ten, 12.`, or `No numbers

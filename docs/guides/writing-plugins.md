@@ -39,7 +39,7 @@ These commands read no project config, lockfile or network, so the result is the
 
 ## Write a code plugin
 
-A code plugin has no generator: `plugins new --kind code` is refused with `plugin-kind-unsupported`, so you write the manifest by hand. The `fence-tagger` example is a tagger you can copy. Its manifest declares `kind = "code"`, a `[plugin]` table with `command`, `args` and `network`, and one `[[plugin.hooks]]` entry for each hook.
+A code plugin has no generator: `plugins new --kind code` is refused with `plugin-kind-unsupported`, so you write the manifest by hand. The [validation plugins](../../examples/validation-plugins/README.md) hold a working code plugin for each hook kind that you can start from. The `fence-tagger` example is a tagger you can copy. Its manifest declares `kind = "code"`, a `[plugin]` table with `command`, `args` and `network`, and one `[[plugin.hooks]]` entry for each hook.
 
 Here is the manifest of the `fence-tagger` example. Its `command` names the plugin's own executable file:
 
@@ -83,6 +83,7 @@ Whatever the kind, the files of a plugin must follow these rules:
 - Paths in `provides` stay inside the plugin, so they hold no absolute path, drive letter, backslash or `..`.
 - `validate`, `test` and `build` pass over `target/` and every name that starts with a dot. A manifest that selects a file there fails with `plugin-input-excluded`.
 - A plugin holds at most 1024 entries and 16 directory levels.
+- A plugin holds regular files and directories only. A symlink anywhere in the tree that the commands read is refused with `plugin-file-link`, so replace each link with a copy of its target.
 - A rule id may not collide with a built-in rule (`plugin-rule-id-collision`).
 
 ## Try it in a project
@@ -95,6 +96,6 @@ To see the plugin at work, add it to a project by its path, trust it and lint a 
 
 A plugin that you add by the path of a project directory is used in place. The lock records its path and no digest. A data plugin stays trusted through your edits, so the next lint applies a valid edit that keeps the version in the manifest. Trust of a code plugin covers its files: after an edit changes them, run `slopvac plugins trust <id>` again, or its hooks do not run.
 
-If the plugin reads an environment variable, list its name in `env` in the manifest and tell users to grant it in their `[[plugins]]` entry; without both, the plugin does not see it.
+If the plugin reads an environment variable, list its name in `env` in the manifest and tell users to grant it in their `[[plugins]]` entry; without both, the plugin does not see it. The trust hash covers the granted value, so a user trusts the plugin again after the value changes, such as after a token rotation. Slopvac redacts exact copies of a granted value of 8 bytes or more from its own output, and leaves a shorter value as it is. The plugin can still write the value elsewhere, so ask users for a credential with the narrowest scope the plugin needs.
 
 To install a published plugin that an index lists, run `slopvac plugins add <name>`. For one that no index lists, give its source: `slopvac plugins add <name> --source oci://ghcr.io/<namespace>/<name>`. [Publishing a plugin](publishing-plugins.md) covers the key and trust steps that follow. The GitHub package page of a published plugin shows a `docker pull` snippet: ignore it, and install with `slopvac plugins add`.

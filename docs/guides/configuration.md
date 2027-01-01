@@ -28,9 +28,9 @@ Then lint the project. The report lists two documents. The `drafts/old.md` file 
 
 Run `slopvac init --skip-agents` in the project directory. It writes a `slopvac.toml` that holds `schema_version = 3` and every other setting as a commented line, next to a comment that explains it. With no `--skip-agents`, `init` also writes steering for an agent harness, which the [agent setup guide](agent-setup.md) describes.
 
-The new config leaves `profile` unset. While no layer sets it, each document takes the strictness tier of its own genre, so a tutorial and a security policy are not held to one bar. Set `profile` only when you want a single tier, whatever the genre.
+The new config leaves `profile` unset. While no layer sets it, each document takes the strictness tier of its own genre, so a tutorial and a security policy are not held to one bar. The exception is a style that sets `genre_settings = false`, such as the `core:legacy-*` compatibility styles that `migrate` writes: while `styles` lists one, no genre sets a profile or a level. Set `profile` only when you want a single tier, whatever the genre.
 
-Unknown keys are errors, and each error names the file, line and nearest valid key. Keys that start with `x-` are ignored, so you can keep your own notes in the file. The exception is a key inside `[rules]` or `[categories]`: those keys name rules and categories, so an `x-` key there is checked like any other name. An unknown category stops the run with exit 2.
+Unknown keys are errors, and each error names the file and line. When the unknown key is a close misspelling of a valid key, the error suggests that key. Keys that start with `x-` are ignored, so you can keep your own notes in the file. The exception is a key inside `[rules]` or `[categories]`: those keys name rules and categories, so an `x-` key there is checked like any other name. An unknown category stops the run with exit 2.
 
 ## Know which config applies
 
@@ -98,6 +98,8 @@ Run `slopvac terms list --patterns` to list patterns in the project terms files.
 
 `extends` lists configs to merge below the current one, lowest first. A later entry wins, and the extending file wins over all of them. Paths are relative to the file that holds them, and an extended file must carry `schema_version = 3`.
 
+These refusals stop the load with exit 2. An `extends` path that does not exist reports `config-extends-missing`: fix the path. A file that exists but cannot be read, or is not UTF-8, reports `config-io`: fix its permissions or encoding. A chain that loops back on itself reports `config-extends-cycle`: remove one link of the loop. A chain deeper than 32 levels, or a graph past its file or byte budgets, reports `config-budget-exceeded` with the budget in `data.budget`: flatten the chain. The limits are in [policies.md, section 1.9](../contract/policies.md#19-input-size-caps).
+
 `extends` is how a nested config keeps the settings of the project root. The nested config of the example sets `extends = ["../../slopvac.toml"]` and changes only the profile. Ask for its resolved settings, and each one names its source:
 
 <!-- embed: scenario/configuration/explain-the-profile-of-a-nested-file -->
@@ -113,7 +115,7 @@ A document can carry its own settings, after the project layers and before the c
 
 The project decides which front matter fields count. `[frontmatter] allow` defaults to `genre`, `locale` and `terms`, and a field outside the list is an error. A stricter project removes `genre` from the list. A document can set `rule_thresholds`, the threshold of a metric rule, only when the project adds `rule_thresholds` to the list. `enabled = false` makes the block ordinary data.
 
-The full order of layers, from the lowest, is: core defaults, styles, the genre chain, `extends`, the project config, matching `[[overrides]]` and `[[genres]]` blocks, front matter, inline directives and command-line flags.
+The full order of layers, from the lowest, is: core defaults, styles, the genre chain, `extends`, the project config, matching `[[overrides]]` and `[[genres]]` blocks, front matter, inline directives and command-line flags. A style with `genre_settings = false` in `styles` turns the genre chain off for every document.
 
 ## Use plugins
 
@@ -133,7 +135,7 @@ The [contract](../contract/config.md) states this under plugin sets.
 
 In CI, name the hash in `SLOPVAC_TRUST` instead of running `plugins trust`. The variable authorizes the run that reads it and stores no trust record. For a directory read in place, the hash covers the plugin id and the path text of its `source`, so it authorizes whatever directory stands at that path in the checkout.
 
-A code plugin starts with a minimal environment. To pass it a variable of your shell, list the name in the `env` key of its `[[plugins]]` entry in the root `slopvac.toml`, as in `env = ["ACME_TOKEN"]`. The plugin receives the variable only when its manifest also lists the name in `env`. Only the root config passes variables, even when a nested config lists them. Trust the plugin again after you change the list, because the trust hash covers the variables it receives.
+A code plugin starts with a minimal environment. To pass it a variable of your shell, list the name in the `env` key of its `[[plugins]]` entry in the root `slopvac.toml`, as in `env = ["ACME_TOKEN"]`. The plugin receives the variable only when its manifest also lists the name in `env`. Only the root config passes variables, even when a nested config lists them. The trust hash covers the names and the values the plugin receives, so trust the plugin again after you change the list or the value, such as after a token rotation. Slopvac replaces an exact copy of a granted value of 8 bytes or more in its own output with `[redacted:<NAME>]`. That does not contain the plugin: it can still write the value to a file or the network, or print it in another encoding. Grant a credential with the narrowest scope that the plugin needs.
 
 All plugins of one run share an output budget: 2 GiB of standard output, 512 MiB of standard error and 4000 messages that match no request. When a plugin crosses a limit, it fails with `plugin-protocol-violation`, and the run starts no further plugin. A binary extractor has its own budgets, such as 32 MiB of extracted text for each document. A breach is `extract-budget`, with `data.budget` and `data.limit`, and the run exits 2. A config that routes the hooks of more than 8 code plugins fails with `config-budget-exceeded` and `data.budget = "plugin-hosts"`.
 
