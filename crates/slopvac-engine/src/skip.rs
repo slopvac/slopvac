@@ -100,7 +100,7 @@ fn touches(ranges: &[Span], span: Span) -> bool {
 /// `front_matter` is the span of the front matter, when the file has one. The parser reads
 /// only the body, so it cannot tell. A `list-item` or `quote` exclusion covers every block
 /// that the parser reports inside such a container. A parser that leaves
-/// [`Block::containers`](slopvac_parse::Block::containers) empty hides nothing for those two.
+/// `Block::containers` empty hides nothing for those two.
 #[must_use]
 pub fn skip_ranges(
     doc: &Document,
