@@ -127,6 +127,7 @@ pub use matcher_work::matcher_entries;
 #[doc(hidden)]
 pub use matching::{allowlist_lowerings, allowlist_occurrence_lists};
 pub use messages::{detail_entries, notice_entries, phrase_entries, refusal_entries, text_entries};
+pub use metrics::{BuiltInMetrics, MetricFacts};
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]
 pub use pos::{

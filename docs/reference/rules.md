@@ -106,6 +106,7 @@ Weight **1.5**. Recommended for `consumer`, `reference`, `internal`, `change-com
 Cut decorative modifiers
 
 - **Kind.** metric (a counted measurement against a threshold)
+- **Part of speech.** The `adjectives_per_noun` metric reads the part-of-speech tags of the text.
 - **Ships as.** warning
 - **Scope.** document
 - **What.** Flags a document where nearly every noun in running prose carries an adjective. Headings, table cells and the bold label that opens a paragraph or a list item are not counted, and a document with fewer than 10 nouns in running prose is not measured.
@@ -1687,6 +1688,7 @@ Write ASCII double-hyphen instead of an em or en dash
 Convert a long paragraph to a list or table
 
 - **Kind.** metric (a counted measurement against a threshold)
+- **Part of speech.** The `enumerating_paragraph_words` metric reads the part-of-speech tags of the text.
 - **Ships as.** warning
 - **Scope.** paragraph
 - **What.** Flags a long paragraph that hides a series of items.
@@ -2095,6 +2097,7 @@ Weight **1.0**. Recommended for `consumer`, `reference`, `internal`, `change-com
 Keep a noun stack to three words
 
 - **Kind.** metric (a counted measurement against a threshold)
+- **Part of speech.** The `multiword_noun_words` metric reads the part-of-speech tags of the text.
 - **Ships as.** off (warning when enabled)
 - **Scope.** sentence
 - **What.** Flags a stack of four or more nouns and adjectives in a row that ends in a noun.
@@ -2416,6 +2419,7 @@ Weight **1.0**. Recommended for `consumer`, `reference`, `internal`, `change-com
 Use a vertical list for complex content
 
 - **Kind.** metric (a counted measurement against a threshold)
+- **Part of speech.** The `coordinated_items` metric reads the part-of-speech tags of the text.
 - **Ships as.** off (warning when enabled)
 - **Scope.** sentence
 - **What.** Flags a sentence that lists four or more items inline. An item that opens with its own subject and verb is a clause and does not count.

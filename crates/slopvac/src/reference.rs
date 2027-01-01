@@ -18,7 +18,7 @@ use crate::guarded_write::write_guarded;
 use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
 use serde::Serialize;
 use slopvac_config::{Presets as _, Resolved, Setting};
-use slopvac_engine::{disable_directive, enable_directive};
+use slopvac_engine::{BuiltInMetrics, MetricFacts, disable_directive, enable_directive};
 use slopvac_fs::{InputKind, MAX_DOCUMENT_BYTES, ReadOptions, WriteOptions};
 use slopvac_messages::Catalog as _;
 use slopvac_model::{CategoryName, NonEmptyString};
@@ -204,6 +204,7 @@ fn write_file(path: &Path, bytes: &[u8], shown: &Path) -> Result<(), CliError> {
 
 /// The reference document for `catalog`.
 pub(crate) fn render(catalog: &Catalog) -> String {
+    let metrics: &dyn MetricFacts = &BuiltInMetrics;
     let mut categories: Vec<(String, &LoadedCategory)> = catalog
         .plugin_categories()
         .map(|(plugin, c)| (format!("{plugin}:{}", c.id()), c))
@@ -286,7 +287,7 @@ pub(crate) fn render(catalog: &Catalog) -> String {
         format!("By kind: {}.", kind_counts(&checked)),
         String::new(),
     ]);
-    lines.extend(part_body(&checked, off));
+    lines.extend(part_body(&checked, off, metrics));
     lines.extend([
         "## Judgement rules".into(),
         String::new(),
@@ -295,7 +296,7 @@ pub(crate) fn render(catalog: &Catalog) -> String {
             .into(),
         String::new(),
     ]);
-    lines.extend(part_body(&judgement, off));
+    lines.extend(part_body(&judgement, off, metrics));
     let mut doc = lines.join("\n");
     let end = doc.trim_end_matches('\n').len();
     doc.truncate(end);
@@ -417,7 +418,11 @@ fn kind_blurb(kind: MatchKind) -> &'static str {
 }
 
 /// The sections of `part`. A rule of a category in `off` ships off.
-fn part_body(part: &Part<'_>, off: &BTreeSet<CategoryName>) -> Vec<String> {
+fn part_body(
+    part: &Part<'_>,
+    off: &BTreeSet<CategoryName>,
+    metrics: &dyn MetricFacts,
+) -> Vec<String> {
     // The core config layer turns some rules off, such as the STE categories. A category entry
     // never sets a judgement rule's level (docs/contract/profiles.md).
     let built_in = built_in_genres();
@@ -447,7 +452,7 @@ fn part_body(part: &Part<'_>, off: &BTreeSet<CategoryName>) -> Vec<String> {
             let ships_off = off
                 .contains(&CategoryName::of(&rule.id().plugin_id(), rule.category()))
                 || core_off(rule);
-            lines.extend(rule_section(rule, ships_off, &built_in));
+            lines.extend(rule_section(rule, ships_off, &built_in, metrics));
         }
     }
     lines.extend([enable_directive().to_owned(), String::new()]);
@@ -722,8 +727,26 @@ fn pos_line(entries: &[slopvac_rules::PosCondition]) -> Option<String> {
     ))
 }
 
+/// The part-of-speech line of a metric rule, when `metrics` says that its metric reads the tags.
+fn metric_pos_line(rule: &Match, metrics: &dyn MetricFacts) -> Option<String> {
+    let Match::Metric(metric) = rule else {
+        return None;
+    };
+    let name = metric.metric.as_str();
+    metrics.reads_tags(name).then(|| {
+        format!(
+            "- **Part of speech.** The `{name}` metric reads the part-of-speech tags of the text."
+        )
+    })
+}
+
 /// The section of `rule`.
-fn rule_section(rule: &LoadedRule, ships_off: bool, genres: &Genres) -> Vec<String> {
+fn rule_section(
+    rule: &LoadedRule,
+    ships_off: bool,
+    genres: &Genres,
+    metrics: &dyn MetricFacts,
+) -> Vec<String> {
     let r = rule.rule();
     let mut lines = vec![
         format!("#### `{}`", rule.id()),
@@ -736,7 +759,7 @@ fn rule_section(rule: &LoadedRule, ships_off: bool, genres: &Genres) -> Vec<Stri
             kind_blurb(rule.kind())
         ),
     ];
-    lines.extend(pos_line(rule.pos_conditions()));
+    lines.extend(pos_line(rule.pos_conditions()).or_else(|| metric_pos_line(&r.match_, metrics)));
     lines.push(format!("- **Ships as.** {}", ships_as(rule, ships_off)));
     lines.extend(genre_line(&genre_levels(rule, ships_off, genres)));
     lines.push(format!("- **Scope.** {}", word(&r.scope)));
@@ -890,6 +913,57 @@ mod tests {
              group takes no part in the match passes.",
             "{doc}"
         );
+    }
+
+    /// A metric rule says after its kind that it reads part-of-speech tags only when its
+    /// metric reads them.
+    #[test]
+    fn a_metric_rule_has_a_part_of_speech_line_only_when_its_metric_reads_tags() {
+        // The one rule of a shipped category file, with its category. The plugin is not
+        // `core`, so the render loads no genre.
+        let shipped = |file: &str, rule: &str| {
+            let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../slopvac-plugin-loader/core/categories")
+                .join(file);
+            let source = std::fs::read_to_string(&path).expect("a shipped category");
+            let mut category: serde_json::Value =
+                serde_json::from_str(&source).expect("a JSON category");
+            let rules = category["rules"].as_array_mut().expect("rules");
+            rules.retain(|entry| entry["id"] == rule);
+            (PathBuf::from(file), category.to_string())
+        };
+        let set = RuleSet::from_sources(
+            &PluginId::new("t").expect("a plugin id"),
+            [
+                shipped("ste-nouns.json", "multiword-noun-too-long"),
+                shipped("ai-tells-structure.json", "blanket-universal-density"),
+            ],
+            // The shipped rules hold patterns that only a trusted load compiles.
+            &CompileOptions {
+                trusted_patterns: true,
+                skip_example_check: true,
+                ..CompileOptions::default()
+            },
+        )
+        .expect("the shipped rules load");
+        let doc = render(&Catalog::from_sets(vec![set]));
+        let after_kind = |id: &str| {
+            let mut lines = doc
+                .lines()
+                .skip_while(|line| *line != format!("#### `{id}`"))
+                .skip_while(|line| !line.starts_with("- **Kind.**"));
+            lines.next().expect("the rule has a kind line");
+            lines.next().unwrap_or_default()
+        };
+
+        let tagged = after_kind("t:ste-nouns.multiword-noun-too-long");
+        assert!(
+            tagged.starts_with("- **Part of speech.**")
+                && tagged.contains("`multiword_noun_words`"),
+            "{tagged}"
+        );
+        let untagged = after_kind("t:ai-tells-structure.blanket-universal-density");
+        assert!(untagged.starts_with("- **Ships as.**"), "{untagged}");
     }
 
     /// A rule of a category that ships off shows `off` with the level it reports at once

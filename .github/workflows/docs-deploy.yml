@@ -25,6 +25,8 @@ on:
       # The install page of the site is the README's install section.
       - "README.md"
       - "docs/contract/compat/removed-rules.toml"
+      # The rule pages take their part-of-speech line from the rules reference.
+      - "docs/reference/rules.md"
       - "docs/reference/plugin-protocol-codes.json"
       - "packages/slopvac-plugin/examples/**"
       - "packages/slopvac-plugin-ts/src/**"
