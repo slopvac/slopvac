@@ -57,8 +57,10 @@ TypeScript packs also need `node`, `npm` and `bun`, and the Python packs need `u
 the script skip only the packs that need it: it prints a `skipping` line and stages the other packs.
 In CI each missing tool fails the script.
 
-So check that each pack you asked for is in `<out>`. Without `--out`, `<out>` is `$VP_STAGED`, else
-`target/validation-plugins`. Each kind of pack leaves its own file:
+Without `--out`, `<out>` is `$VP_STAGED`, else `target/validation-plugins`. A skipped pack keeps
+the output that an earlier run left in `<out>`. So pass a new directory to `--out`, read the
+`skipping` lines, and check that each pack you asked for is in `<out>`. Each kind of pack leaves its
+own file:
 
 - a data pack: `<out>/<id>/slopvac-plugin.toml`, with no `bin/` directory;
 - a Rust or TypeScript pack: `<out>/<id>/bin/probe`;
@@ -81,7 +83,9 @@ env -u SLOPVAC_CACHE_DIR -u SLOPVAC_TRUST HOME=$SCRATCH/home \
 ```
 
 `SLOPVAC_CACHE_DIR` and `SLOPVAC_TRUST` would otherwise carry over from your shell. Then, in that
-shell:
+shell, make a project and install the packs. A case names the packs to install and trust in `packs`.
+These commands install one pack. For a case with more packs, copy and add each of them in order, then
+trust each:
 
 ```fish
 set P (mktemp -d -p $SCRATCH); cd $P; echo 'schema_version = 3' > slopvac.toml
@@ -97,14 +101,26 @@ Then prepare the case and run its steps in order. The runner,
    `args = ["<log file>"]` before `plugins add`. A pack that reads that argument, such as a binary
    extractor pack, appends one line to the file each time it starts, and a `spawns` check counts
    the lines.
-2. Append the case's `config` to `slopvac.toml`.
+2. After the installs, write `slopvac.toml` anew, before the first step: `schema_version = 3`, then
+   the case's `head`, then one `[[plugins]]` entry for each listed pack, then the case's `config`.
+   The listed packs are those in the case's `lists`, or in `packs` when the case has no `lists`, so
+   a pack can be installed and not listed. Each entry has this form:
+
+   ```toml
+   [[plugins]]
+   id = "<id>"
+   source = "./<id>"
+   version = "^1.0.0"
+   ```
+
 3. Copy each entry of `files`: the key is the path in the project, and the value is the file in
    `fixtures/<fixture>/` to copy there.
-4. For each step, apply its `head`, `config` and `lists`. `head` replaces the top-level keys before
-   the `[[plugins]]` entries, `config` appends tables, and `lists` replaces the packs the config
-   lists.
+4. Before each step, apply its `head`, `lists` and `config` to `slopvac.toml`. `head` replaces the
+   top-level keys that the case's `head` or an earlier step set, `lists` replaces the listed
+   entries, and `config` appends tables at the end. A change stays for the later steps.
 5. Run `slopvac` with the step's `run` arguments, and with each variable of the step's `env` set
    for that command only.
+
 To reset, leave the second shell with `exit` and delete only `$SCRATCH`. Each pack is copied into
 the project first, because `plugins add` takes a path source only inside the project
 (`docs/contract/plugins.md`, section 8).

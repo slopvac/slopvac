@@ -98,7 +98,7 @@ Run `slopvac terms list --patterns` to list patterns in the project terms files.
 
 `extends` lists configs to merge below the current one, lowest first. A later entry wins, and the extending file wins over all of them. Paths are relative to the file that holds them, and an extended file must carry `schema_version = 3`.
 
-Three refusals stop the load with exit 2. An entry that names no readable config reports `config-extends-missing`: fix the path. A chain that loops back on itself reports `config-extends-cycle`: remove one link of the loop. A chain deeper than 32 levels, or a graph past its file or byte budgets, reports `config-budget-exceeded` with the budget in `data.budget`: flatten the chain. The limits are in [policies.md, section 1.9](../contract/policies.md#19-input-size-caps).
+These refusals stop the load with exit 2. An `extends` path that does not exist reports `config-extends-missing`: fix the path. A file that exists but cannot be read, or is not UTF-8, reports `config-io`: fix its permissions or encoding. A chain that loops back on itself reports `config-extends-cycle`: remove one link of the loop. A chain deeper than 32 levels, or a graph past its file or byte budgets, reports `config-budget-exceeded` with the budget in `data.budget`: flatten the chain. The limits are in [policies.md, section 1.9](../contract/policies.md#19-input-size-caps).
 
 `extends` is how a nested config keeps the settings of the project root. The nested config of the example sets `extends = ["../../slopvac.toml"]` and changes only the profile. Ask for its resolved settings, and each one names its source:
 

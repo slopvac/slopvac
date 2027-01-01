@@ -101,7 +101,7 @@ Delivery is best effort. A failed reviewdog install or post logs a warning, and 
 
 Writing the reports is not best effort. The lint step runs `slopvac lint` once per format: JSON for the gate, then `rdjsonl`, then SARIF and Code Climate unless you turn them off. `reporter: none` stops the posting only, so the step still writes the `rdjsonl` report. When any of those runs ends with a status other than 0 or 1, the job fails.
 
-A `reporter` value outside the four fails the report step. The action skips that step, and leaves the value unchecked, only when it has no target path, as with `changed-files-only: true` and no changed prose file. A target list that yields zero documents, such as a directory with no prose file, still writes the reports and checks the value.
+A `reporter` value outside the four fails the report step. That step runs only when the lint step wrote the `rdjsonl` report. So the value goes unchecked when there is no target path, as with `changed-files-only: true` and no changed prose file. It also goes unchecked when the install or the plugin sync fails, or when the lint step cannot write the report. A target list that yields zero documents, such as a directory with no prose file, still writes the reports and checks the value.
 
 A separate `Sync plugins` step runs before the lint. When the working directory has a `.slopvac/plugins.lock` lockfile, the step runs `slopvac plugins sync`, which installs what the lockfile pins and checks each digest. Without a lockfile, the step prints a notice and passes. The notice does not show that the project needs no plugins. A project that depends on plugins must commit `.slopvac/plugins.lock`, so the step syncs them before the lint, which runs with `--offline`.
 
@@ -112,12 +112,13 @@ The sync is incomplete, and fails the action, on any nonzero exit or a crash fro
 - A digest does not match.
 - The config and the lockfile list different plugin ids (`lock-mismatch`). A configured plugin has no lock entry, or a lock entry is no longer needed.
 
-To fix a `lock-mismatch`, start from the config and lockfile pair of the last reviewed commit. `slopvac plugins sync` and `slopvac plugins update` leave the set of locked ids as it is, so neither adds a missing entry or removes a stale one. Restore both files from that commit, with `git checkout <commit> -- slopvac.toml .slopvac/plugins.lock`, or rebuild the lock outside CI:
+To fix a `lock-mismatch`, start from the config and lockfile pair of the last reviewed commit. `slopvac plugins sync` and `slopvac plugins update` leave the set of locked ids as it is, so neither adds a missing entry or removes a stale one. Restore both files from that commit, with `git checkout <commit> -- slopvac.toml .slopvac/plugins.lock`, or rebuild the lock outside CI. `plugins add` writes the `id`, `source` and `version` of an entry and no `env`, so keep a copy of the entries first:
 
-1. Delete `.slopvac/plugins.lock`.
-2. Remove the `[[plugins]]` entries from `slopvac.toml`.
-3. Run `slopvac plugins add <id> --source <source>` for each plugin the project needs. It writes the config entry and the lock entry together.
-4. Review the diff of `.slopvac/plugins.lock` against the reviewed commit: each source, version and digest must be one you approve. Then commit `slopvac.toml` and `.slopvac/plugins.lock` together.
+1. Copy the `[[plugins]]` entries of `slopvac.toml` that the project needs, with the `version` and `env` of each.
+2. Delete `.slopvac/plugins.lock`, and remove all `[[plugins]]` entries from `slopvac.toml`.
+3. For each copied entry, in the same order, run `slopvac plugins add <id> --source <source> --version '<version>'`. It writes the config entry and the lock entry together. For an entry that had no `version`, leave out `--version`, then delete the `version` line that `add` writes.
+4. Add the `env` key back to each new entry that had one, such as `env = ["ACME_TOKEN"]`.
+5. Review the diff of `slopvac.toml` and `.slopvac/plugins.lock` against the reviewed commit. You must approve each source, version requirement and `env` grant, and each locked version and digest. Then commit both files together.
 
 The `config` input applies to the lint only. It does not move the sync, which works on the project of the working directory: the nearest `slopvac.toml`, or else the working directory. A nested project with its own lock needs its own sync before the action runs:
 
