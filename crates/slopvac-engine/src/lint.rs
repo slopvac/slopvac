@@ -437,6 +437,9 @@ struct Active {
     pub(crate) rule: usize,
     severity: Severity,
     replacements: LazyReplacements,
+    /// The rule's pattern compiled with the settings' allowed words, when its `allowed-words`
+    /// placeholder takes them (rules.md, "PCRE2 patterns"). The loaded matcher holds `(?!)` there.
+    words: Option<slopvac_rules::LexicalMatcher>,
 }
 
 impl Active {
@@ -447,7 +450,20 @@ impl Active {
             rule,
             severity,
             replacements: LazyReplacements::default(),
+            words: None,
         }
+    }
+
+    /// Byte ranges of every match of `loaded`, this rule as the set holds it, in `text`: through
+    /// the pattern with the settings' allowed words when the rule has one.
+    fn find_all(
+        &self,
+        loaded: &slopvac_rules::LoadedRule,
+        text: &str,
+    ) -> Result<Vec<Range<usize>>, TextError> {
+        self.words
+            .as_ref()
+            .map_or_else(|| loaded.find_all(text), |words| words.find_all(text))
     }
 }
 
@@ -980,6 +996,7 @@ impl Engine {
             code_scorers: Vec::new(),
         };
         engine.resolve();
+        engine.fill_allowed_words()?;
         // The built-in terms also exempt their spans, so they load even when no casing rule
         // runs. They never raise a refusal notice.
         engine.terms = TermSet::builtin();
@@ -1247,6 +1264,30 @@ impl Engine {
             self.checkers
                 .push((Box::new(SignalChecker::from_rules(rules)), ids));
         }
+    }
+
+    /// Compile again, with the settings' allowed words, each active pattern whose
+    /// `allowed-words` placeholder takes them. Each engine serves one settings group, so a
+    /// document's own `terms.allow` list, from an `[[overrides]]` block or front matter, fills
+    /// the placeholder for that document (config.md, section 1.2).
+    fn fill_allowed_words(&mut self) -> Result<(), EngineError> {
+        if self.settings.allowed_words.is_empty() {
+            return Ok(());
+        }
+        for active in &mut self.active {
+            let loaded = &self.sets[active.set].categories()[active.category].rules()[active.rule];
+            active.words = loaded
+                .with_allowed_words(&self.settings.allowed_words)
+                .map_err(|_| {
+                    EngineError::Internal(
+                        crate::messages::EngineText::AllowedWordsCompile {
+                            rule: loaded.id().to_string(),
+                        }
+                        .to_string(),
+                    )
+                })?;
+        }
+        Ok(())
     }
 
     /// Decide which rules run: level, `applies_to`, and whether the engine runs the kind.
@@ -2588,7 +2629,7 @@ impl Run<'_> {
                     Some(check) => check
                         .find(unit.text)
                         .map(|found| found.into_iter().collect()),
-                    None => loaded.find_all(unit.text),
+                    None => active.find_all(loaded, unit.text),
                 }
                 .map_err(|source| EngineError::RuleMatch {
                     rule: loaded.id().clone(),

@@ -103,6 +103,32 @@ impl LoadedRule {
             .map_or_else(|| Ok(Vec::new()), |m| m.find_all(text))
     }
 
+    /// The rule's pattern compiled again with `allowed_words` behind its `allowed-words`
+    /// placeholders, for the interpreter. `None` for a rule whose pattern has no such
+    /// placeholder, and for an empty usable word list, where the loaded matcher's `(?!)` already
+    /// holds. The load checked the pattern as written; the words only add escaped literals.
+    ///
+    /// # Errors
+    /// The pattern with the words does not compile.
+    pub fn with_allowed_words(
+        &self,
+        allowed_words: &[String],
+    ) -> Result<Option<LexicalMatcher>, CompileError> {
+        let usable = allowed_words
+            .iter()
+            .any(|w| !w.is_empty() && w.chars().all(|c| c.is_ascii_alphabetic()));
+        if !usable || !depends_on_options(&self.rule.match_) {
+            return Ok(None);
+        }
+        let options = CompileOptions {
+            allowed_words: allowed_words.to_vec(),
+            ..CompileOptions::default()
+        };
+        plan(&self.rule.match_, &options)
+            .map(|p| p.compile(false))
+            .transpose()
+    }
+
     /// The file the rule was loaded from.
     #[must_use]
     pub fn file(&self) -> &Path {

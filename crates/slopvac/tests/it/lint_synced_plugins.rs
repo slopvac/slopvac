@@ -4930,6 +4930,69 @@ fn nightly_table_cells_and_the_composite_text_draw_on_the_count_of_the_prose(
     assert_sentence_budget(&sandbox, &source, exit);
 }
 
+/// A rule pattern's `allowed-words` placeholder takes the document's `terms.allow` list
+/// (rules.md, "PCRE2 patterns"; config.md, section 1.2), for a plugin rule and for the core
+/// `title-case-heading` rule alike. Two documents of one run with other lists get other results:
+/// an `[[overrides]]` block's list replaces the project's.
+/// PR-justified: a plugin sync and trust, then one lint run. Only a plugin rule can carry a
+/// placeholder other than the core's, so the test must install one.
+#[test]
+fn a_placeholder_takes_the_allow_list_of_each_document() {
+    let place = r#"{"schema_version":3,"id":"c","title":"T","description":"D","rules":[{"id":"place","name":"N","message":"Found {match}.","severity":"warning","match":{"kind":"pattern","pattern":"\\bALLOWED blorpet\\b","placeholders":{"ALLOWED":"allowed-words"}},"citation":{"source":"s"}}]}"#;
+    let sandbox = Sandbox::new();
+    sandbox.install_dir(&[("categories/c.json", place.to_owned())]);
+    let config = sandbox.project().join("slopvac.toml");
+    let mut text = fs::read_to_string(&config).unwrap();
+    text.push_str(
+        "\n[terms]\nallow = [\"Acme\"]\n\n[[overrides]]\nfiles = [\"b.md\"]\n\n\
+         [overrides.terms]\nallow = [\"Other\"]\n",
+    );
+    fs::write(&config, text).unwrap();
+    let body = "# Install Acme\n\nAcme blorpet here. Other blorpet there.\n";
+    fs::write(sandbox.project().join("doc.md"), body).unwrap();
+    fs::write(sandbox.project().join("b.md"), body).unwrap();
+
+    let (code, report, stderr) = sandbox.lint_with_args(&["b.md"]);
+
+    assert_ne!(code, Some(2), "{stderr}");
+    let hits: Vec<(String, String, String)> = report["documents"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|d| {
+            let path = d["path"].as_str().unwrap_or_default().to_owned();
+            d["findings"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(move |f| {
+                    let id = f["rule_id"].as_str()?;
+                    (id == "acme:c.place" || id == "core:ai-tells-formatting.title-case-heading")
+                        .then(|| {
+                            let text = f["matched_text"].as_str().unwrap_or_default();
+                            (path.clone(), id.to_owned(), text.to_owned())
+                        })
+                })
+        })
+        .collect();
+    let hit = |path: &str, id: &str, text: &str| (path.to_owned(), id.to_owned(), text.to_owned());
+    let mut hits = hits;
+    hits.sort();
+    assert_eq!(
+        hits,
+        [
+            hit("b.md", "acme:c.place", "Other blorpet"),
+            hit(
+                "b.md",
+                "core:ai-tells-formatting.title-case-heading",
+                "Install Acme"
+            ),
+            hit("doc.md", "acme:c.place", "Acme blorpet"),
+        ],
+        "{report}"
+    );
+}
+
 /// The trust key of a data plugin read in place (plugins.md, section 8).
 mod in_place_trust;
 
