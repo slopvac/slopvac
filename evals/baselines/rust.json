@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "commit": "a48fcff79514957fb56ebbb4b34d0fb111c71769",
+  "commit": "66c4fae490f4a10a90f5286b005bce4e8d8ea9e2",
   "manifest_sha256": "0546711beca9aa4386c2dfedd841064d22ca535ce90f8871cf7aa4f3379dbd07",
   "human_words": 395045,
   "rules": {
@@ -44,7 +44,7 @@
         "hits": 0,
         "n": 1
       },
-      "human_findings": 12
+      "human_findings": 168
     },
     "core:ai-tells-figurative.colloquial-assessment": {
       "recall": {
