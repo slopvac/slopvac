@@ -16,8 +16,8 @@
 //! the plugin for the rest of the run: every later request of any kind gets `plugin-timeout`,
 //! and the host does not start it again.
 
-use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use slopvac_config::LoadedConfig;
@@ -143,11 +143,39 @@ impl Route {
     }
 }
 
-/// Where `setting` comes from, as `<file>:<line>:<column>`, escaped for one line: a config file
-/// name can hold control characters, and the place reaches stderr.
-pub(crate) fn place_of(setting: &slopvac_config::Setting) -> String {
+/// How the route checks of one config show its config files: each file on disk as the run shows
+/// it, relative to the project root inside the project and as `<external>/<name>` outside it;
+/// a file not on disk as the config names it. A nested config names its own file
+/// `slopvac.toml`, so without these labels a refusal of its setting would point at the root
+/// config (config.md, section 1.4).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct FileLabels(BTreeMap<String, String>);
+
+impl FileLabels {
+    /// The labels of the files of `config`, each shown by `shown`, the run's view of a path.
+    pub(crate) fn of(config: &LoadedConfig, shown: &dyn Fn(&Path) -> String) -> Self {
+        Self(
+            config
+                .files
+                .iter()
+                .filter_map(|file| Some((file.display.clone(), shown(file.resolved.as_deref()?))))
+                .collect(),
+        )
+    }
+
+    /// The label of the config file that a setting names `file`.
+    fn label<'a>(&'a self, file: &'a str) -> &'a str {
+        self.0.get(file).map_or(file, String::as_str)
+    }
+}
+
+/// Where `setting` comes from, as `<file>:<line>:<column>` with the file as `labels` shows it,
+/// escaped for one line: a config file name can hold control characters, and the place reaches
+/// stderr.
+pub(crate) fn place_of(setting: &slopvac_config::Setting, labels: &FileLabels) -> String {
     let source = &setting.source;
-    let place = match (source.file.as_deref(), source.line, source.column) {
+    let file = source.file.as_deref().map(|file| labels.label(file));
+    let place = match (file, source.line, source.column) {
         (Some(file), Some(line), Some(column)) => format!("{file}:{line}:{column}"),
         (Some(file), _, _) => file.to_owned(),
         _ => String::new(),
@@ -158,7 +186,8 @@ pub(crate) fn place_of(setting: &slopvac_config::Setting) -> String {
 /// The `[hooks]` routes of `config`, in key order and, within a key, in list order. Each list
 /// comes from the last layer that sets it, since a later layer replaces each list (config.md,
 /// section 1.3.4). The config validator already refused a value that is not `<plugin>:<hook>`.
-pub(crate) fn hook_routes(config: &LoadedConfig) -> Vec<Route> {
+/// Each place shows its file as `labels` does.
+pub(crate) fn hook_routes(config: &LoadedConfig, labels: &FileLabels) -> Vec<Route> {
     let mut routes = Vec::new();
     let split = |v: &serde_json::Value| -> Option<(String, String)> {
         let (plugin, hook) = v.as_str()?.split_once(':')?;
@@ -187,7 +216,7 @@ pub(crate) fn hook_routes(config: &LoadedConfig) -> Vec<Route> {
                 min: None,
                 rules: Vec::new(),
                 key: format!("hooks.{key}"),
-                place: place_of(setting),
+                place: place_of(setting, labels),
             });
         }
     }
@@ -211,7 +240,7 @@ pub(crate) fn hook_routes(config: &LoadedConfig) -> Vec<Route> {
                     .filter_map(|r| r.as_str().map(|r| slopvac_config::hook_rule(r).to_owned()))
                     .collect(),
                 key: format!("hooks.{key}"),
-                place: place_of(setting),
+                place: place_of(setting, labels),
             });
         }
     }
@@ -229,7 +258,7 @@ pub(crate) fn hook_routes(config: &LoadedConfig) -> Vec<Route> {
                 min: None,
                 rules: Vec::new(),
                 key: format!("hooks.extractors.{}", slopvac_sanitize::line(suffix)),
-                place: place_of(setting),
+                place: place_of(setting, labels),
             });
         }
     }
@@ -254,11 +283,16 @@ fn extractor_settings(config: &LoadedConfig) -> Vec<&slopvac_config::Setting> {
 }
 
 /// Refuse a `[hooks.options."<plugin>:<hook>"]` table for a hook that neither `reporters` nor
-/// `recipes` lists: a table enables nothing (config.md, section 1.3.4).
+/// `recipes` lists: a table enables nothing (config.md, section 1.3.4). The refusal shows its
+/// file as `labels` does.
 ///
 /// # Errors
 /// `config-hook-options-invalid` for the first such table, in key order.
-pub(crate) fn check_options(config: &LoadedConfig, routes: &[Route]) -> Result<(), CliError> {
+pub(crate) fn check_options(
+    config: &LoadedConfig,
+    routes: &[Route],
+    labels: &FileLabels,
+) -> Result<(), CliError> {
     let selectable: BTreeSet<String> = routes
         .iter()
         .filter(|r| matches!(r.kind, RouteKind::Reporter | RouteKind::Recipe))
@@ -273,7 +307,7 @@ pub(crate) fn check_options(config: &LoadedConfig, routes: &[Route]) -> Result<(
             && !selectable.contains(hook.as_str())
         {
             return Err(CliError::from(RuleCatalogError::HookOptionsInvalid {
-                place: place_of(setting),
+                place: place_of(setting, labels),
                 hook: slopvac_sanitize::line(hook),
             }));
         }
@@ -1809,9 +1843,9 @@ mod tests {
                 "schema_version = 3\n[hooks]\n{list}\n[hooks.options.\"acme:html\"]\ntitle = \"x\"\n"
             ),
         );
-        let routes = hook_routes(&config);
+        let routes = hook_routes(&config, &FileLabels::default());
 
-        let result = check_options(&config, &routes);
+        let result = check_options(&config, &routes, &FileLabels::default());
 
         assert_eq!(result.err().map(|e| e.code), code);
     }

@@ -66,6 +66,8 @@ pub(crate) fn command(dir: &Path) -> Command {
     for var in [
         "SLOPVAC_OFFLINE",
         "SLOPVAC_LOG",
+        "SLOPVAC_CACHE_DIR",
+        "SLOPVAC_TRUST",
         "FORCE_COLOR",
         "CLICOLOR_FORCE",
         "GITHUB_ACTIONS",
@@ -96,7 +98,14 @@ pub(crate) fn lint(files: &[(&str, &[u8])], args: &[&str]) -> Run {
 /// Run `slopvac lint --format json <args>` in `dir`. The report must match the published
 /// schema.
 pub(crate) fn lint_in(dir: &Path, args: &[&str]) -> Run {
-    let output = command(dir)
+    lint_at(dir, dir, args)
+}
+
+/// Run `slopvac lint --format json <args>` in `dir` with `home` as `HOME`, for a project that
+/// must not hold the per-user directories. The report must match the published schema.
+pub(crate) fn lint_at(home: &Path, dir: &Path, args: &[&str]) -> Run {
+    let output = command(home)
+        .current_dir(dir)
         .args(["lint", "--format", "json"])
         .args(args)
         .output()

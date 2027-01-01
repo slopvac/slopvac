@@ -59,7 +59,12 @@ pub(crate) fn run(
     let Some(config) = config else {
         return Err(not_allowed());
     };
-    plugin_host::check_options(&config, &plugin_host::hook_routes(&config))?;
+    let labels = plugin_host::FileLabels::default();
+    plugin_host::check_options(
+        &config,
+        &plugin_host::hook_routes(&config, &labels),
+        &labels,
+    )?;
     let root = config.root.clone();
     let allow = m
         .get_many::<String>("allow-path")
@@ -193,7 +198,7 @@ pub(crate) fn resolve_bare(m: &ArgMatches, harness: &str) -> Result<Option<Strin
     let Some(config) = load_config(m)? else {
         return Ok(None);
     };
-    let routes: Vec<_> = plugin_host::hook_routes(&config)
+    let routes: Vec<_> = plugin_host::hook_routes(&config, &plugin_host::FileLabels::default())
         .into_iter()
         .filter(|r| r.kind == RouteKind::Recipe)
         .collect();
@@ -275,8 +280,9 @@ pub(crate) fn list(
     let config = load_config(m)?;
     let mut recipes = Vec::new();
     if let Some(config) = &config {
-        let routes = plugin_host::hook_routes(config);
-        plugin_host::check_options(config, &routes)?;
+        let labels = plugin_host::FileLabels::default();
+        let routes = plugin_host::hook_routes(config, &labels);
+        plugin_host::check_options(config, &routes, &labels)?;
         for route in routes.iter().filter(|r| r.kind == RouteKind::Recipe) {
             let status = plugin_host::route_status(route, Some(config), true, offline_flag);
             let claims = plugin_host::declared_recipes(&route.plugin, config)
@@ -347,7 +353,7 @@ fn routed_hook(
     offline_flag: bool,
 ) -> Option<Result<(String, ExpectedLaunch), CliError>> {
     let mut last: Option<Result<(String, ExpectedLaunch), CliError>> = None;
-    for mut route in plugin_host::hook_routes(config)
+    for mut route in plugin_host::hook_routes(config, &plugin_host::FileLabels::default())
         .into_iter()
         .filter(|r| r.kind == RouteKind::Recipe && r.plugin == plugin)
     {

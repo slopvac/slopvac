@@ -162,6 +162,20 @@ impl RunPlugins {
         self
     }
 
+    /// These plugins with the places of their `[formats]` and `[hooks]` settings shown as the run
+    /// shows a file of `config` (`shown`): relative to the project root, so a refusal of a
+    /// nested config's setting names that config.
+    #[must_use]
+    pub(crate) fn with_shown_places(
+        mut self,
+        config: &LoadedConfig,
+        shown: &dyn Fn(&Path) -> String,
+    ) -> Self {
+        let labels = crate::plugin_host::FileLabels::of(config, shown);
+        self.formats = self.formats.labeled(config, labels);
+        self
+    }
+
     /// These plugins for a run whose `--offline` flag is `offline`.
     #[must_use]
     pub(crate) fn offline(mut self, offline: bool) -> Self {

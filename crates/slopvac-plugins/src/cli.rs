@@ -14,6 +14,7 @@ use slopvac_update::messages::UpdateMessage;
 
 use crate::PluginSpec;
 use crate::cause::{self, withheld};
+use crate::error::{PluginError, TrustTarget};
 use crate::host::{HostConfig, Plugin};
 use crate::index::{
     DEFAULT_INDEX_NAME, Index, IndexCache, IndexKey, IndexNotice, IndexRead, IndexReader,
@@ -35,7 +36,7 @@ use crate::output::{
 };
 use crate::provenance::{DowngradeCause, HeldRecord, ProvenanceError, ProvenanceStore};
 use crate::publish::{PushError, Pushed, Verified, VerifyError};
-use crate::pyenv::{EnvStore, ManifestReader};
+use crate::pyenv::{EnvStore, ManifestReader, PyEnvError};
 use crate::revoke::{RevocationError, RevocationNotice, Revocations};
 use crate::sign::{DEFAULT_REGISTRY, KeyPolicy, PinScope};
 use crate::sync::{
@@ -769,18 +770,60 @@ impl<'a> Runner<'a> {
         &self,
         env: &[Digest],
         vp: &VerifiedPlugin,
-        mut spec: PluginSpec,
+        spec: PluginSpec,
         code: &'static str,
     ) -> Result<(TrustGate, PluginSpec), String> {
+        self.gate_for(env, vp, spec).map_err(|why| why.text(code))
+    }
+
+    /// [`Self::prepared`] for a launch: the gate and spec that [`Self::trust_state`] hashes and
+    /// [`Self::start`] spawns through. A managed Python plugin whose tree, as it is now, has no
+    /// environment that `sync` built has no launch that any trust covers, because the trust
+    /// hash covers the environment. That is the state of a plugin directory edited after `sync`
+    /// and `trust`, so it is refused with `plugin-untrusted`, naming no trust command, before
+    /// anything spawns (plugins.md, section 8; plugin-protocol.md, section 10). The
+    /// synced-plugin load refuses the same plugin the same way.
+    ///
+    /// # Errors
+    /// `plugin-untrusted` as above; `plugin-spawn-failed` with the withheld sentence for any
+    /// other environment that cannot be wired.
+    fn launch_gate(
+        &self,
+        env: &[Digest],
+        vp: &VerifiedPlugin,
+        spec: PluginSpec,
+    ) -> Result<(TrustGate, PluginSpec), Reported> {
+        const SPAWN_FAILED: &str = "plugin-spawn-failed";
+        self.gate_for(env, vp, spec).map_err(|why| match why {
+            Unprepared::EnvMissing => {
+                let refusal = PluginError::Untrusted(TrustTarget::new(vp.name.clone()));
+                Reported::new(refusal.slopvac_code(), refusal.to_string())
+            }
+            why @ Unprepared::Failed(_) => Reported::new(SPAWN_FAILED, why.text(SPAWN_FAILED)),
+        })
+    }
+
+    /// The gate and spec of [`Self::prepared`], with the reason there is none.
+    fn gate_for(
+        &self,
+        env: &[Digest],
+        vp: &VerifiedPlugin,
+        mut spec: PluginSpec,
+    ) -> Result<(TrustGate, PluginSpec), Unprepared> {
         let mut gate = TrustGate::new(self.trust_store(), env.to_vec(), vec![vp.clone()])
             .with_revocation_cache(self.revocations.clone())
             .with_configured(self.configured.iter().map(|p| p.id.clone()));
         // The loader read the runtime from the manifest bytes its hash pass read. A request with
         // no Python form is refused here, where the managed launch is selected.
-        let managed = vp.runtime.clone().map_err(|_| withheld(code))?;
+        let managed = vp.runtime.clone().map_err(|_| Unprepared::Failed(None))?;
         if managed.is_some() {
-            let (envs, _) = self.envs.ok_or_else(|| render(&CliText::WhyNoEnvs))?;
-            gate = gate.with_python_plugins(envs).map_err(|_| withheld(code))?;
+            let (envs, _) = self
+                .envs
+                .ok_or_else(|| Unprepared::Failed(Some(render(&CliText::WhyNoEnvs))))?;
+            gate = gate.with_python_plugins(envs).map_err(|e| match e {
+                PyEnvError::EnvMissing { .. } => Unprepared::EnvMissing,
+                _ => Unprepared::Failed(None),
+            })?;
             if let Some((program, args)) = gate.python_launch(&vp.name) {
                 spec.program = program;
                 spec.args = args;
@@ -863,18 +906,16 @@ impl<'a> Runner<'a> {
     /// of the prepared launch, which [`Runner::start_pinned`] takes as the launch's pin.
     ///
     /// # Errors
-    /// `SLOPVAC_TRUST` does not parse (`trust-env-invalid`), the plugin needs a managed
-    /// environment that is not there (`plugin-spawn-failed`), or the store cannot answer.
+    /// `SLOPVAC_TRUST` does not parse (`trust-env-invalid`), the plugin is a managed Python
+    /// plugin with no environment for its tree as it is now (`plugin-untrusted`), its
+    /// environment cannot be wired (`plugin-spawn-failed`), or the store cannot answer.
     pub fn trust_state(
         &self,
         vp: &VerifiedPlugin,
         spec: PluginSpec,
     ) -> Result<(Digest, TrustState), RunError> {
-        const SPAWN_FAILED: &str = "plugin-spawn-failed";
         let env = self.trusted_hashes()?;
-        let (gate, spec) = self
-            .prepared(env, vp, spec, SPAWN_FAILED)
-            .map_err(|text| Reported::new(SPAWN_FAILED, text))?;
+        let (gate, spec) = self.launch_gate(env, vp, spec)?;
         gate.state(vp, &spec)
             .map_err(|e| store_failed(&self.dirs.project_root, &e))
     }
@@ -884,7 +925,7 @@ impl<'a> Runner<'a> {
     /// gate refuses an untrusted or revoked plugin before anything is spawned.
     ///
     /// # Errors
-    /// The plugin needs a managed environment that is not there (`plugin-spawn-failed`), or
+    /// The refusals of [`Runner::trust_state`] for a managed environment, or
     /// [`Plugin::start`](crate::Plugin::start) failed, under the code of its error. A failure
     /// whose text can carry what the plugin sent keeps its code and shows the withheld sentence
     /// in place of that text.
@@ -920,11 +961,8 @@ impl<'a> Runner<'a> {
         cfg: &HostConfig,
         launch: Option<Digest>,
     ) -> Result<Plugin, RunError> {
-        const SPAWN_FAILED: &str = "plugin-spawn-failed";
         let env = self.trusted_hashes()?;
-        let (gate, spec) = self
-            .prepared(env, vp, spec, SPAWN_FAILED)
-            .map_err(|text| Reported::new(SPAWN_FAILED, text))?;
+        let (gate, spec) = self.launch_gate(env, vp, spec)?;
         let gate = match launch {
             Some(launch) => gate.with_expected_launch(&vp.name, launch),
             None => gate,
@@ -940,6 +978,26 @@ impl<'a> Runner<'a> {
                 source: Reported::new(code, text),
             }
         })
+    }
+}
+
+/// Why [`Runner::prepared`] built no gate.
+enum Unprepared {
+    /// The plugin is a managed Python plugin and `sync` built no environment for its tree as it
+    /// is now.
+    EnvMissing,
+    /// Any other failure: the sentence that says why, or `None` for the withheld sentence of the
+    /// caller's code.
+    Failed(Option<String>),
+}
+
+impl Unprepared {
+    /// The text that a refusal under `code` shows for this reason.
+    fn text(self, code: &'static str) -> String {
+        match self {
+            Self::EnvMissing | Self::Failed(None) => withheld(code),
+            Self::Failed(Some(text)) => text,
+        }
     }
 }
 

@@ -366,7 +366,8 @@ impl PluginSets {
         config: &LoadedConfig,
         shown: &dyn Fn(&Path) -> String,
     ) -> Result<usize, Failure> {
-        let plugins = RunPlugins::of(Some(config), self.run_root.as_deref())?;
+        let plugins = RunPlugins::of(Some(config), self.run_root.as_deref())?
+            .with_shown_places(config, shown);
         if let Some(data) = env_ignored(config, &plugins, shown) {
             self.env_ignored.push(data);
         }
