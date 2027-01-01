@@ -1521,7 +1521,7 @@ Use one space after a period
 Name the noun the demonstrative points at
 
 - **Kind.** pattern (a regular expression)
-- **Part of speech.** The `verb` group is tagged `MD`, `VBD`, `VBP` or `VBZ`; the token after the `sg` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `MD`, `VBD` or `VBZ`; the token after the `pl` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `MD`, `VBD` or `VBP`; the token after the `verb` group is not tagged `MD`, `VBD`, `VBP` or `VBZ`. An entry whose group takes no part in the match passes.
+- **Part of speech.** The `verb` group is tagged `MD`, `VBD`, `VBP` or `VBZ`; the token after the `sg` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `MD`, `VBD` or `VBZ`; the token after the `pl` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `MD`, `VBD` or `VBP`; the token after the `verb` group, past tokens tagged `RB`, `RBR` or `RBS`, is not tagged `MD`, `VBD`, `VBP` or `VBZ`. An entry whose group takes no part in the match passes.
 - **Ships as.** warning
 - **Scope.** prose
 - **What.** Flags a demonstrative that points at nothing named.
@@ -2210,7 +2210,7 @@ Use the possessive only when it is clear
 Give the referent for a bare demonstrative
 
 - **Kind.** pattern (a regular expression)
-- **Part of speech.** The `verb` group is tagged `MD`, `VBD`, `VBP` or `VBZ`; the token after the `sg` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `MD`, `VBD` or `VBZ`; the token after the `pl` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `MD`, `VBD` or `VBP`; the token after the `verb` group is not tagged `MD`, `VBD`, `VBP` or `VBZ`. An entry whose group takes no part in the match passes.
+- **Part of speech.** The `verb` group is tagged `MD`, `VBD`, `VBP` or `VBZ`; the token after the `sg` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `MD`, `VBD` or `VBZ`; the token after the `pl` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `MD`, `VBD` or `VBP`; the token after the `verb` group, past tokens tagged `RB`, `RBR` or `RBS`, is not tagged `MD`, `VBD`, `VBP` or `VBZ`. An entry whose group takes no part in the match passes.
 - **Ships as.** off (suggestion when enabled)
 - **Scope.** sentence
 - **What.** Flags a bare "this" or "that" with no noun after it.
@@ -2363,7 +2363,7 @@ Do not hyphenate more than three words
 Hyphenate a compound modifier before a noun
 
 - **Kind.** pattern (a regular expression)
-- **Part of speech.** The token after the `second` group is tagged `JJ`, `NN`, `NNP`, `NNPS` or `NNS`. An entry whose group takes no part in the match passes.
+- **Part of speech.** The token after the `second` group, past tokens tagged `RBR` or `RBS`, is tagged `JJ`, `JJR`, `JJS`, `NN`, `NNP`, `NNPS` or `NNS`; the `adj` group is tagged `JJ`; the token after the `adj` group is tagged `NN`, `NNP`, `NNPS` or `NNS`. An entry whose group takes no part in the match passes.
 - **Ships as.** off (suggestion when enabled)
 - **Scope.** prose
 - **What.** Flags a two-word modifier before a noun that lacks its hyphen.

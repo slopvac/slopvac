@@ -1117,6 +1117,11 @@
           {
             "group": "verb",
             "token": "next",
+            "skip": [
+              "RB",
+              "RBR",
+              "RBS"
+            ],
             "not_tags": [
               "MD",
               "VBD",
@@ -1150,7 +1155,7 @@
       "citation": {
         "source": "Retired Vale style — prose-craft/UnclearAntecedent.yml",
         "url": "https://github.com/srobroek/slopvac/blob/75f3bf9182c3df40197e3c4ead2432d9da01ca7b/vale-styles/prose-craft/UnclearAntecedent.yml",
-        "note": "From Openly's UnclearAntecedent, tightened. Openly matches only `This is|are`; `That`, `These`, and `Those` have the same failure, and requiring a copula or a light verb keeps \"This flag controls retries\" -- a demonstrative WITH its noun -- clean. Advisory at relaxed: an essay carries a referent forward across sentences by design. GO->PYTHON REGEX NOTE: three lookbehinds, unsupported by Go RE2. A second branch reads part-of-speech tags: the demonstrative, up to two listed adverbs, then a word the tagger reads as a finite verb (`VBZ`, `VBP`, `VBD` or `MD`) that agrees with it (`This` and `That` take `VBZ`, `These` and `Those` take `VBP`), with no finite verb right after that word. It finds the bare demonstratives before verbs that the list does not name (`This increases`, `That keeps`). The agreement and the test of the next word keep out nouns that the tagger reads as verbs (`That run builds the tag`, `That step runs`). The tagger reads some plural verbs as base forms, so `These rarely change` is missed. On the committed eval corpus the findings go from 0.60 to 1.14 per 1,000 words in 483 human documents and from 0.49 to 1.34 in 72 stated-LLM documents. Every match of the list is still reported, and 40 of 40 sampled added matches in those documents were bare demonstratives."
+        "note": "From Openly's UnclearAntecedent, tightened. Openly matches only `This is|are`; `That`, `These`, and `Those` have the same failure, and requiring a copula or a light verb keeps \"This flag controls retries\" -- a demonstrative WITH its noun -- clean. Advisory at relaxed: an essay carries a referent forward across sentences by design. GO->PYTHON REGEX NOTE: three lookbehinds, unsupported by Go RE2. A second branch reads part-of-speech tags: the demonstrative, up to two listed adverbs, then a word the tagger reads as a finite verb (`VBZ`, `VBP`, `VBD` or `MD`) that agrees with it (`This` and `That` take `VBZ`, `These` and `Those` take `VBP`), with no finite verb after that word and any adverbs that follow it. It finds the bare demonstratives before verbs that the list does not name (`This increases`, `That keeps`). The agreement and the test of the next word keep out nouns that the tagger reads as verbs (`That run builds the tag`, `That step runs`, `That read usually takes a second`). The tagger reads some plural verbs as base forms, so `These rarely change` is missed. On the committed eval corpus the findings go from 0.60 to 1.14 per 1,000 words in 483 human documents and from 0.49 to 1.34 in 72 stated-LLM documents. Every match of the list is still reported, and 40 of 40 sampled added matches in those documents were bare demonstratives."
       }
     },
     {

@@ -118,6 +118,7 @@ const COMPLEX: &[(&str, &[&str])] = &[
     ("It has not run yet.", &["has not run"]),
     ("The job hasn't run.", &["hasn't run"]),
     ("They have written the file.", &["have written"]),
+    ("The team has read the file.", &["has read"]),
     ("The flag has been removed.", &["has been"]),
     ("The check has been running for an hour.", &["has been"]),
     ("The check has been slow.", &["has been"]),
@@ -127,6 +128,8 @@ const COMPLEX: &[(&str, &[&str])] = &[
         &["is draining", "is restarting"],
     ),
     ("The step was not running.", &["was not running"]),
+    // A participle the tagger reads as an adjective, listed instead.
+    ("The API has undergone testing.", &["has undergone"]),
     // The future perfect.
     (
         "By the next release, the flag will have been removed.",
@@ -143,6 +146,8 @@ const COMPLEX: &[(&str, &[&str])] = &[
     ("The item is something else.", &[]),
     ("You would have to restart it.", &[]),
     ("The release has open issues.", &[]),
+    // A participle that names a permission, where `has` is possession.
+    ("The installer has read access.", &[]),
     // The allowlist.
     ("The team has released the fix.", &[]),
 ];
@@ -186,6 +191,7 @@ const DEMONSTRATIVE: &[(&str, &[&str])] = &[
     ("That run builds the tag.", &[]),
     ("That step runs only on main.", &[]),
     ("That run plans the job.", &[]),
+    ("That read usually takes a second.", &[]),
 ];
 
 const ANTECEDENT: &[(&str, &[&str])] = &[
@@ -215,6 +221,7 @@ const ANTECEDENT: &[(&str, &[&str])] = &[
     ("That run builds the tag.", &[]),
     ("That step runs only on main.", &[]),
     ("That run plans the job.", &[]),
+    ("That read usually takes a second.", &[]),
 ];
 
 const HYPHEN: &[(&str, &[&str])] = &[
@@ -230,12 +237,20 @@ const HYPHEN: &[(&str, &[&str])] = &[
     ("Start with the high level design.", &["high level"]),
     ("A cross region backup runs nightly.", &["cross region"]),
     ("The server side rendering is slow.", &["server side"]),
+    // A comparative or superlative before the noun, or a degree adverb before an adjective
+    // and a noun.
+    (
+        "Apply the high level best practices first.",
+        &["high level"],
+    ),
+    ("Use a long term more robust strategy.", &["long term"]),
     // The pair before a word of another kind, where it is no modifier.
     ("Read the first line that the tool prints.", &[]),
     ("Once you're ready to post, run the check.", &[]),
     ("Type it on the command line and press enter.", &[]),
     ("The first line is blank.", &[]),
     ("Read the second line carefully.", &[]),
+    ("Read the first line more carefully.", &[]),
 ];
 
 #[rstest]
