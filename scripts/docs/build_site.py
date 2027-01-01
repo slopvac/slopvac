@@ -328,6 +328,23 @@ def _contexts(rule: dict) -> str:
     )
 
 
+@cache
+def part_of_speech_lines() -> dict[str, str]:
+    """The part-of-speech line of each rule of the rules reference, by rule id.
+
+    ``slopvac reference`` writes ``rules.md`` from the shipped rules, and a test fails when
+    the file is stale, so a rule page says what the reference says.
+    """
+    lines: dict[str, str] = {}
+    rule_id = ""
+    for line in (REFERENCE_DIR / "rules.md").read_text(encoding="utf-8").splitlines():
+        if line.startswith("#### `"):
+            rule_id = line.removeprefix("#### `").removesuffix("`")
+        elif line.startswith("- **Part of speech.**"):
+            lines[rule_id] = line
+    return lines
+
+
 def _rule_page(category: dict, rule: dict) -> str:
     return _rule_page_with_specimens(category, rule)[0]
 
@@ -381,6 +398,9 @@ def _rule_page_lines(category: dict, rule: dict) -> list[str]:
     contexts = _contexts(rule)
     if contexts:
         lines.append(f"| Contexts | {contexts} |")
+    pos = part_of_speech_lines().get(rule["id"])
+    if pos:
+        lines += ["", pos]
     lines += [
         "",
         "## Message",

@@ -82,6 +82,28 @@ def test_every_rule_page_belongs_to_a_core_rule_of_the_catalogue(
     assert generated == set(_expected_pages(catalogue).values())
 
 
+def test_a_rule_page_shows_the_part_of_speech_line_of_its_reference_section(
+    catalogue: dict, pages: dict[str, str]
+) -> None:
+    def pos_lines(text: str) -> list[str]:
+        return [
+            line
+            for line in text.splitlines()
+            if line.startswith("- **Part of speech.**")
+        ]
+
+    reference = (ROOT / "docs/reference/rules.md").read_text(encoding="utf-8")
+    # Each part starts with the id of the section that follows the heading marker.
+    sections = {
+        part.split("`", 1)[0]: part for part in reference.split("\n#### `")[1:]
+    }
+    expected = _expected_pages(catalogue)
+    shown = {rule: pos_lines(pages[path]) for rule, path in expected.items()}
+
+    assert shown == {rule: pos_lines(sections[rule]) for rule in expected}
+    assert shown["core:ai-tells-structure.only-verb-restriction"]
+
+
 def test_the_page_of_a_rule_sits_at_the_url_the_binary_prints(
     catalogue: dict,
 ) -> None:

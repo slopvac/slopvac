@@ -194,6 +194,31 @@ pub(crate) struct Counted<'m> {
 /// adjective sets the value (`Plain words here.` would be 1.00), so the document measures 0.
 const MIN_NOUNS: usize = 10;
 
+/// What the rule reference says of a metric, by the metric's name.
+pub trait MetricFacts {
+    /// Whether the metric reads the part-of-speech tags of a document. A metric reads none
+    /// unless the implementation says that it does.
+    fn reads_tags(&self, _metric: &str) -> bool {
+        false
+    }
+}
+
+/// The metrics this engine measures.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct BuiltInMetrics;
+
+impl MetricFacts for BuiltInMetrics {
+    fn reads_tags(&self, metric: &str) -> bool {
+        matches!(
+            metric,
+            "multiword_noun_words"
+                | "coordinated_items"
+                | "enumerating_paragraph_words"
+                | "adjectives_per_noun"
+        )
+    }
+}
+
 /// Whether the engine measures `metric`.
 pub(crate) fn supported(metric: &str) -> bool {
     matches!(
@@ -398,9 +423,8 @@ impl<'a> Subject<'a> {
 
     /// Every hit of `m`. `text_type` is the rule's: a sentence-length rule skips sentences
     /// of another type. `counted` is what a `pattern_per_1000_words` metric counts; without it
-    /// that metric measures nothing. `tags` gives the document's tags to the metrics that read
-    /// them: `multiword_noun_words`, `coordinated_items`, `enumerating_paragraph_words` and
-    /// `adjectives_per_noun`.
+    /// that metric measures nothing. `tags` gives the document's tags to the metrics that
+    /// [`BuiltInMetrics`] says read them.
     pub(crate) fn measure(
         &'a self,
         m: &MetricMatch,
@@ -442,10 +466,7 @@ impl<'a> Subject<'a> {
                         .transpose()
                 },
             )?,
-            "multiword_noun_words"
-            | "coordinated_items"
-            | "enumerating_paragraph_words"
-            | "adjectives_per_noun" => self.tagged(m.metric.as_str(), cmp, limit, tags()?)?,
+            name if BuiltInMetrics.reads_tags(name) => self.tagged(name, cmp, limit, tags()?)?,
             "paragraph_sentences" => {
                 self.paragraphs(cmp, limit, |_, b| Ok(Some(b.sentences.len())))?
             }
@@ -836,5 +857,15 @@ mod tests {
         #[case] counted: usize,
     ) {
         assert_eq!(bold_count(source), counted);
+    }
+
+    #[rstest]
+    #[case("multiword_noun_words", true)]
+    #[case("coordinated_items", true)]
+    #[case("enumerating_paragraph_words", true)]
+    #[case("adjectives_per_noun", true)]
+    #[case("sentence_words", false)]
+    fn built_in_metrics_say_which_metrics_read_tags(#[case] metric: &str, #[case] reads: bool) {
+        assert_eq!(BuiltInMetrics.reads_tags(metric), reads, "{metric}");
     }
 }
