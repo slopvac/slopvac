@@ -268,7 +268,8 @@ impl Legacy {
         &self.defaults[profile_index(profile)]
     }
 
-    /// The 2.x engine state of a rule under a profile with no authored config. It
+    /// The 2.x engine state of a rule under a profile with no authored config, or the
+    /// level 3.x set in its place (docs/contract/profiles.md, section 1). It
     /// equals the level of the rule under the profile's legacy style alone (contract
     /// test M1): the style names every category with a severity.
     pub(crate) fn state(&self, profile: &str, qid: &str) -> Option<String> {

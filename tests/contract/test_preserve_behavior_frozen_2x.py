@@ -111,10 +111,21 @@ def _levels_3x(
     return levels, dials
 
 
+def _expected_3x(qid: str, level_2x: str) -> str:
+    """The frozen 2.x level, or the level 3.x set in its place."""
+    was, now = mapping.LEVEL_CHANGED_IN_3.get(qid, (None, None))
+    return now if level_2x == was else level_2x
+
+
 def _kept_rules(want: dict) -> dict:
-    """The frozen rule levels of rules that 3.0 has: it removed some, and migrate drops them."""
+    """The 3.0 level to expect for each frozen rule that 3.0 has: it removed some, and
+    migrate drops them."""
     removed = mapping.load_removed_rules()
-    return {qid: level for qid, level in want["rules"].items() if qid not in removed}
+    return {
+        qid: _expected_3x(qid, level)
+        for qid, level in want["rules"].items()
+        if qid not in removed
+    }
 
 
 def _differences(want: dict, levels: dict, dials: dict, renames: dict[str, str]) -> dict:

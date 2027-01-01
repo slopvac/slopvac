@@ -30,6 +30,8 @@ The styles set the four vocabulary rules (`ste-verbs.verb-form-not-listed`, `ste
 
 When `slopvac migrate --preserve-behavior` moves a top-level `vocabulary.path` into `terms.blocklists`, it lists the companion after `core:legacy-<profile>` in `styles` and writes no vocabulary rule in any config layer. The levels then sit in the style layer, where 2.x kept its profile defaults, so authored rules, category levels, floors and later overrides resolve as they did in 2.x. An override that changes the path keeps the same levels.
 
+`core:legacy-strict` and `core:legacy-normal` set `ai-tells-content-shape.superficial-ing-analysis` to `warning`, where 2.x gave it `error` through its category. 3.x differs on purpose: the rule reads part-of-speech tags now and matches about 14 times as often. In the human documents of the accuracy corpus, it had 12 findings before that change and has 168 after it. `core:legacy-relaxed` keeps the 2.x `suggestion`. The tier of the rule in each profile and the review checklist are as in 2.x. A layer above the style that sets the level of the rule or its category still wins. A migrated 2.x config that wrote a field of the category `ai-tells-content-shape` therefore gives the rule what 2.x gave it (E1 and E5, section 4). The rule gets the authored category level, or `error` under strict and normal when the config authored no `severity`.
+
 ### Removed rules
 
 The file lists the 2.x rules that 3.0 drops, the rules that it merged into another rule included. [`compat/removed-rules.toml`](compat/removed-rules.toml) is the source of truth for the list: each entry has the rule id, a reason and the decision behind it, and the reason of a merged rule names the rule that holds its check now. `slopvac migrate` drops any config entry or suppression directive that names one of them, and a test checks that each id is a 2.x rule. `mapping.json` copies the list under `removed_rules`, and a test holds the two equal.
@@ -70,7 +72,7 @@ The mapping relies on this precedence for the level of one checked rule. It is a
 
 ## 4. Preserve behavior
 
-`slopvac migrate --preserve-behavior` writes a 3.0 config that reproduces the 2.x gates. Without the flag, `migrate` writes only the profile name and the default 3.0 styles apply. The golden suite pins the output of that config as its `default` snapshots (see `tests/golden/v3/README.md`). The expansion has these steps. The tests in `tests/contract/test_preserve_behavior_frozen_2x.py` run each as a scenario through `migrate --preserve-behavior` and compare the result with frozen 2.x results. One run of the 2.x engine recorded those results on 2026-12-21, from the 2.x source hash `03935a7af572d18ed0c8f54f0b54cc2258ec949e079d97f30ed7db6ead722ca2`, which the header of `tests/contract/fixtures/profile_mapping_2x.json` records. To record them again, check out the oracle commit `f95e45165649e29dd876e60520425b60b53c73b4` and run `tests/contract/profile_mapping_2x.py` there.
+`slopvac migrate --preserve-behavior` writes a 3.0 config that reproduces the 2.x gates, except for the level that section 1 changes on purpose. Without the flag, `migrate` writes only the profile name and the default 3.0 styles apply. The golden suite pins the output of that config as its `default` snapshots (see `tests/golden/v3/README.md`). The expansion has these steps. The tests in `tests/contract/test_preserve_behavior_frozen_2x.py` run each as a scenario through `migrate --preserve-behavior` and compare the result with frozen 2.x results. One run of the 2.x engine recorded those results on 2026-12-21, from the 2.x source hash `03935a7af572d18ed0c8f54f0b54cc2258ec949e079d97f30ed7db6ead722ca2`, which the header of `tests/contract/fixtures/profile_mapping_2x.json` records. To record them again, check out the oracle commit `f95e45165649e29dd876e60520425b60b53c73b4` and run `tests/contract/profile_mapping_2x.py` there.
 
 - **E1.** Set `profile` to the 2.x profile and `styles` to `["core:legacy-<profile>"]`. Copy the authored `categories` and `rules`. All `core:legacy-*` styles set `genre_settings = false`, because 2.x had no genres (config.md, section 1.1), so a genre file cannot change a 2.x level.
 - **E2.** For each category that a layer authors, write into that layer a `rules` entry for each profile default of that category that the layer does not set itself. The value is the default for the profile in force in that layer. In 2.x a per-rule default beat an authored category level.
@@ -116,7 +118,7 @@ The reference for E1 to E6 is `tests/contract/preserve_expansion.py`. Its glob h
 
 | ID | Case | Expect |
 | --- | --- | --- |
-| M1 | Resolve every rule, checked and judgement, under each legacy style. | The level equals the 2.x engine state. |
+| M1 | Resolve every rule, checked and judgement, under each legacy style. | The level equals the 2.x engine state, except for the rule that section 1 sets to `warning`. |
 | M2 | Compare category budgets and weights. | They equal the 2.x resolved config. |
 | M3 | Compare thresholds and shift. | They equal the 2.x values, and the shift is 0. |
 | M4 | Validate each style against `style.schema.json`. | No errors. |

@@ -34,6 +34,14 @@ def style_name(profile: str) -> str:
 # layer sets it off (slopvac-24f4).
 ADDED_IN_3 = ("diagram", "terms")
 
+# Checked rules whose legacy-style level 3.x changed on purpose, as (2.x level, 3.x level)
+# (profiles.md, section 1). superficial-ing-analysis moved to part-of-speech tags and matches
+# about 14 times as often, so strict and normal report it at warning. Relaxed keeps the 2.x
+# `suggestion`.
+LEVEL_CHANGED_IN_3 = {
+    "ai-tells-content-shape.superficial-ing-analysis": ("error", "warning"),
+}
+
 
 def vocabulary_style_name(profile: str) -> str:
     return f"legacy-{profile}-vocabulary"

@@ -188,6 +188,8 @@ severity = "off"
 "ai-tells-content-shape.elegant-variation" = "error"
 "ai-tells-content-shape.one-point-dilution" = "error"
 "ai-tells-content-shape.padded-symmetry" = "error"
+# 3.x changed this level: 2.x gave `error` through the category (docs/contract/profiles.md, section 1).
+"ai-tells-content-shape.superficial-ing-analysis" = "warning"
 "ai-tells-content-shape.textbook-connector-runs" = "error"
 "ai-tells-content-shape.over-writing-remainder" = "error"
 "ai-tells-content-shape.unasked-for-rationale" = "error"
