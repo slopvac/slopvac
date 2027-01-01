@@ -63,8 +63,8 @@ impl<'p> Discovery<'p> {
     /// `slopvac.toml`, then ends if that directory is a ceiling: it holds `.git`, as a directory
     /// or a file, or it is the home directory. A 2.x config met on the way is an error.
     pub fn nearest(&self, dir: &Path) -> Result<Option<Arc<LoadedConfig>>, ConfigError> {
-        let dir = fs::canonicalize(dir)
-            .map_err(|source| ConfigError::io(dir.display().to_string(), source))?;
+        let dir =
+            fs::canonicalize(dir).map_err(|source| ConfigError::io(dir_label(dir), source))?;
         let Some(path) = self.find(&dir)? else {
             return Ok(None);
         };
@@ -132,8 +132,8 @@ impl<'p> Discovery<'p> {
     /// The path of the config that applies to files in `dir`, found as [`Discovery::nearest`]
     /// finds it but not loaded.
     pub fn nearest_path(&self, dir: &Path) -> Result<Option<PathBuf>, ConfigError> {
-        let dir = fs::canonicalize(dir)
-            .map_err(|source| ConfigError::io(dir.display().to_string(), source))?;
+        let dir =
+            fs::canonicalize(dir).map_err(|source| ConfigError::io(dir_label(dir), source))?;
         self.find(&dir)
     }
 
@@ -249,6 +249,17 @@ fn resolve_home(value: Option<std::ffi::OsString>) -> Option<PathBuf> {
         Err(_) => None,
     };
     resolved
+}
+
+/// How an error names the directory `dir` that a walk starts in. A caller whose working
+/// directory was removed has no path for it and passes the empty path, which an error names
+/// `.`: a label is a path the message shows, and a caller that redacts it finds it whole.
+fn dir_label(dir: &Path) -> String {
+    if dir.as_os_str().is_empty() {
+        ".".to_owned()
+    } else {
+        dir.display().to_string()
+    }
 }
 
 /// A copy of `error` for the cache of failed loads. An I/O error keeps its kind and OS code,
