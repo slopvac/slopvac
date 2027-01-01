@@ -23,6 +23,14 @@ slopvac migrate
 
 It prints a diff and the finding count of each rule that changed, from the 3.0 engine on your files before and after migration. On the before side, each 2.x config and `slopvac-allow` rule id reads in its 3.0 form, and a document outside every config reads under the 2.x `normal` profile. Both sides load the terms files and word blocklists of their config and leave out the documents that its `exclude` list names. The counts do not come from 2.x and do not show that 2.x results stay the same. It exits 0 with every file unchanged. `--format=json`: `migrate-output.schema.json`.
 
+The before side can be approximate. When the command cannot reproduce the 2.x settings of a config, it prints a warning for that config and the line `Findings: the comparison is incomplete for <configs>`, and the JSON lists those configs in `incomplete`. An empty `by_rule`, or no counts at all, then does not show that nothing changed. Check the warnings and `incomplete` before you read the counts.
+
+To verify the write later, save the JSON preview first:
+
+```sh
+slopvac migrate --format=json > migrate-preview.json
+```
+
 ## 3. Resolve blockers
 <!-- prime: include -->
 
@@ -90,25 +98,31 @@ A data plugin now needs trust, as a code plugin does, because its data changes l
 ## 5. Verify and undo
 <!-- prime: include -->
 
-Compare `slopvac lint` with the preview report.
+Lint the project after the write:
+
+```sh
+slopvac lint . --format json > lint-after.json
+```
+
+For each rule in the `by_rule` list of `migrate-preview.json`, count the findings with that rule id in `documents[].findings[]` of `lint-after.json`, over the Markdown and MDX documents. Each count should equal the rule's `after` value. `lint .` also lints other file kinds, and the preview lists only the rules whose count changed, so compare those rules and those documents only. A config listed in `incomplete` has no reliable `before`.
 
 To undo a write, run `slopvac migrate --restore`. It uses the backup of the last write, restores backed-up files, removes created files and deletes the backup. It keeps a `.slopvac/` directory you had before. Without `--force`, a file changed since stops it with `migrate-file-changed`. A write that still has changes to make stops until you restore or remove that backup. To keep the migration, remove the backup directory. A second `slopvac migrate` finds nothing to change.
 
 ## 6. Removed in 3.0
 <!-- prime: link -->
 
-These 2.x surfaces fail with exit 2. Update scripts, CI and hooks by hand.
+These 2.x surfaces fail with exit 2. Update scripts, CI and hooks by hand. The [compatibility matrix](contract/compat/matrix.md) ([JSON](contract/compat/matrix.json)) gives the 3.0 disposition of every 2.x command, option, Action input and output, and hook.
 
 | Surface | What to do |
 |---|---|
 | `--profile` on `lint`, `rules`, `explain` and `init` | Set `profile` for the thresholds and `styles = ["core:legacy-<profile>"]` for the 2.x levels in `slopvac.toml`. |
-| `--rules-dir` on `lint`, `rules`, `explain`, `prime` and `reference` | Declare a local plugin in `slopvac.toml`. |
+| `--rules-dir` on `lint`, `rules`, `explain`, `prime` and `reference` | A 2.x rules directory does not load as it is. Convert its rules to 3.0 rule files, list them in the manifest of a local data plugin, and declare that plugin in `slopvac.toml`. |
 | `--no-vale`, `doctor --binary` | Delete the flag. Vale is removed. |
 | `--comments` | Use `--mode code-comments`. |
 | `compile` and its options (`--outdir`, `--profile`, `--config`, `--rules-dir`, `--no-validate`, `--format`) | Delete the call. Vale styles are removed. |
 | `cache` and its options (`--prune`, `--all`) | Delete the call. The Vale cache is removed. |
 | Action inputs `profile`, `vale`, `vale-version` and `rules-dir` | Delete the input. Any value fails the step, including an empty one or `false`; only the reserved value `<removed in 3.0>`, the inputs' default, passes as if omitted. Set `profile`, `styles` and plugins in `slopvac.toml`. |
-| Action inputs `annotate`, `upload-sarif` and `source` | Delete the input and the step fails with exit 2 until you do; any value fails it, including an empty one or `false`, except the reserved value `<removed in 3.0>`, which passes as if omitted. Use `reporter` for `annotate`. Use `sarif: false` to skip the SARIF write and upload; 3.0 has no write-only mode. Build the binary in an earlier step and pass it as `binary`, or pin a release with `version`, for `source`. |
+| Action inputs `annotate`, `upload-sarif` and `source` | Delete the input. The step fails with exit 2 while any of these inputs is set; any value fails it, including an empty one or `false`, except the reserved value `<removed in 3.0>`, which passes as if omitted. Use `reporter` for `annotate`. Use `sarif: false` to skip the SARIF write and upload; 3.0 has no write-only mode. Build the binary in an earlier step and pass it as `binary`, or pin a release with `version`, for `source`. |
 | Hook id `slopvac-no-vale` | Delete the hook. |
 | Hook id `slopvac-strict` | Use the `slopvac` hook with `profile = "strict"` and `styles = ["core:legacy-strict"]` in `slopvac.toml`. |
 

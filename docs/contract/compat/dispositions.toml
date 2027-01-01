@@ -17,7 +17,7 @@
 "opt:lint:--profile" = { disposition = "remove", owner = "slopvac-8l4.2.10", note = "Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. Set the `profile` or `styles` key in `slopvac.toml` instead." }
 "opt:lint:--mode" = { disposition = "preserve", owner = "slopvac-8l4.3.14", note = "code-comments moves to the tree-sitter mode; prose stays the default." }
 "opt:lint:--config" = { disposition = "preserve", owner = "slopvac-8l4.4.2", note = "Same flag; a 2.x config is rejected with a pointer to `slopvac migrate`." }
-"opt:lint:--rules-dir" = { disposition = "remove", owner = "slopvac-8l4.9.1", note = "Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. Add the rules directory as a `plugins` entry in `slopvac.toml`." }
+"opt:lint:--rules-dir" = { disposition = "remove", owner = "slopvac-8l4.9.1", note = "Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. A 2.x rules directory does not load as a plugin as it is. Convert its rules to 3.0 rule files ([rules.md](../rules.md#converting-2x-rules)). List those files in the `slopvac-plugin.toml` manifest of a data plugin ([writing-plugins.md](../../guides/writing-plugins.md#write-a-data-plugin)). Then add that plugin as a `plugins` entry in `slopvac.toml`." }
 "opt:lint:--category" = { disposition = "preserve", owner = "slopvac-8l4.12.1", note = "Category filter stays." }
 "opt:lint:--disable" = { disposition = "preserve", owner = "slopvac-8l4.12.1", note = "Rule disable stays; IDs gain the plugin namespace." }
 "opt:lint:--format" = { disposition = "preserve", owner = "slopvac-8l4.12.2", note = "text, json, github, sarif and html continue; json is schema version 3; rdjsonl, codeclimate, junit, checkstyle and markdown are new." }
@@ -30,7 +30,7 @@
 "opt:lint:--diff-base" = { disposition = "preserve", owner = "slopvac-8l4.3.15", note = "Changed-lines scope." }
 "opt:lint:--diff-working-tree" = { disposition = "preserve", owner = "slopvac-8l4.3.19", note = "Staged, unstaged and untracked scope." }
 "opt:lint:--comments" = { disposition = "remove", owner = "slopvac-8l4.3.14", note = "Errors at 3.0. Use --mode code-comments." }
-"opt:lint:--fix" = { disposition = "preserve", owner = "slopvac-8l4.3.17", note = "Safe substitutions only." }
+"opt:lint:--fix" = { disposition = "preserve", owner = "slopvac-8l4.3.17", note = "Applies the built-in safe substitutions, and the edits of a trusted fixer plugin that `[hooks]` lists. `--dry-run` prints every edit as a diff and leaves the files as they are." }
 "opt:lint:--no-color" = { disposition = "preserve", owner = "slopvac-8l4.12.1", note = "Also honours NO_COLOR." }
 "opt:lint:--verbose" = { disposition = "preserve", owner = "slopvac-8l4.12.1", note = "Verbosity stays." }
 "opt:lint:--explain-config" = { disposition = "preserve", owner = "slopvac-8l4.4.2", note = "Shows layered provenance for each setting." }
@@ -42,13 +42,13 @@
 "opt:rules:--format" = { disposition = "preserve", owner = "slopvac-8l4.12.11", note = "text, json and md stay." }
 "opt:rules:--include-excluded" = { disposition = "preserve", owner = "slopvac-8l4.12.11", note = "Stays." }
 "opt:rules:--config" = { disposition = "preserve", owner = "slopvac-8l4.12.11", note = "Same meaning." }
-"opt:rules:--rules-dir" = { disposition = "remove", owner = "slopvac-8l4.9.1", note = "Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. Add the rules directory as a `plugins` entry in `slopvac.toml`." }
+"opt:rules:--rules-dir" = { disposition = "remove", owner = "slopvac-8l4.9.1", note = "Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. A 2.x rules directory does not load as a plugin as it is. Convert its rules to 3.0 rule files ([rules.md](../rules.md#converting-2x-rules)). List those files in the `slopvac-plugin.toml` manifest of a data plugin ([writing-plugins.md](../../guides/writing-plugins.md#write-a-data-plugin)). Then add that plugin as a `plugins` entry in `slopvac.toml`." }
 "cmd:explain" = { disposition = "preserve", owner = "slopvac-8l4.12.11", note = "Rule explanation." }
 "opt:explain:rule_id" = { disposition = "migrate", owner = "slopvac-8l4.2.3", note = "IDs gain the plugin namespace; bare 2.x IDs error. `slopvac migrate` rewrites directive IDs." }
 "opt:explain:--format" = { disposition = "preserve", owner = "slopvac-8l4.12.11", note = "text, json and md stay." }
 "opt:explain:--profile" = { disposition = "remove", owner = "slopvac-8l4.12.11", note = "Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. Set the `profile` or `styles` key in `slopvac.toml` instead." }
 "opt:explain:--config" = { disposition = "preserve", owner = "slopvac-8l4.12.11", note = "Same meaning." }
-"opt:explain:--rules-dir" = { disposition = "remove", owner = "slopvac-8l4.9.1", note = "Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. Add the rules directory as a `plugins` entry in `slopvac.toml`." }
+"opt:explain:--rules-dir" = { disposition = "remove", owner = "slopvac-8l4.9.1", note = "Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. A 2.x rules directory does not load as a plugin as it is. Convert its rules to 3.0 rule files ([rules.md](../rules.md#converting-2x-rules)). List those files in the `slopvac-plugin.toml` manifest of a data plugin ([writing-plugins.md](../../guides/writing-plugins.md#write-a-data-plugin)). Then add that plugin as a `plugins` entry in `slopvac.toml`." }
 "cmd:init" = { disposition = "preserve", owner = "slopvac-8l4.12.8", note = "Writes 3.0 config templates." }
 "opt:init:--profile" = { disposition = "remove", owner = "slopvac-8l4.2.10", note = "Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. Set the `profile` or `styles` key in `slopvac.toml` instead." }
 "opt:init:--force" = { disposition = "preserve", owner = "slopvac-8l4.12.8", note = "Overwrites an existing file." }
@@ -57,9 +57,9 @@
 "opt:init:--harness" = { disposition = "preserve", owner = "slopvac-8l4.11.2", note = "Harness list gains OpenCode and others." }
 "opt:init:--no-skills" = { disposition = "preserve", owner = "slopvac-8l4.11.2", note = "Stays." }
 "cmd:prime" = { disposition = "preserve", owner = "slopvac-8l4.11.1", note = "Progressive disclosure; same entry point." }
-"opt:prime:topic" = { disposition = "preserve", owner = "slopvac-8l4.11.1", note = "write, review and report stay; migrate and configure are new." }
+"opt:prime:topic" = { disposition = "preserve", owner = "slopvac-8l4.11.1", note = "write, review and report stay; diagrams, configure, migrate, setup and rules are new." }
 "opt:prime:--config" = { disposition = "preserve", owner = "slopvac-8l4.11.1", note = "Same meaning." }
-"opt:prime:--rules-dir" = { disposition = "remove", owner = "slopvac-8l4.9.1", note = "Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. Add the rules directory as a `plugins` entry in `slopvac.toml`." }
+"opt:prime:--rules-dir" = { disposition = "remove", owner = "slopvac-8l4.9.1", note = "Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. A 2.x rules directory does not load as a plugin as it is. Convert its rules to 3.0 rule files ([rules.md](../rules.md#converting-2x-rules)). List those files in the `slopvac-plugin.toml` manifest of a data plugin ([writing-plugins.md](../../guides/writing-plugins.md#write-a-data-plugin)). Then add that plugin as a `plugins` entry in `slopvac.toml`." }
 "cmd:onboard" = { disposition = "preserve", owner = "slopvac-8l4.12.10", note = "Stays." }
 "cmd:setup" = { disposition = "preserve", owner = "slopvac-8l4.11.2", note = "Covers all harnesses including OpenCode." }
 "opt:setup:harness" = { disposition = "preserve", owner = "slopvac-8l4.11.2", note = "Stays." }
@@ -80,7 +80,7 @@
 "cmd:reference" = { disposition = "preserve", owner = "slopvac-8l4.12.10", note = "Stays." }
 "opt:reference:--write" = { disposition = "preserve", owner = "slopvac-8l4.12.10", note = "Stays." }
 "opt:reference:--check" = { disposition = "preserve", owner = "slopvac-8l4.12.10", note = "Stays." }
-"opt:reference:--rules-dir" = { disposition = "remove", owner = "slopvac-8l4.9.1", note = "Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. Add the rules directory as a `plugins` entry in `slopvac.toml`." }
+"opt:reference:--rules-dir" = { disposition = "remove", owner = "slopvac-8l4.9.1", note = "Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. A 2.x rules directory does not load as a plugin as it is. Convert its rules to 3.0 rule files ([rules.md](../rules.md#converting-2x-rules)). List those files in the `slopvac-plugin.toml` manifest of a data plugin ([writing-plugins.md](../../guides/writing-plugins.md#write-a-data-plugin)). Then add that plugin as a `plugins` entry in `slopvac.toml`." }
 "action:input:paths" = { disposition = "preserve", owner = "slopvac-8l4.13.6", note = "Stays." }
 "action:input:profile" = { disposition = "remove", owner = "slopvac-8l4.13.6", note = "Errors at 3.0, exit 2. Any value fails the step except the reserved sentinel `<removed in 3.0>`, the input's default, which counts as omitted. Delete the input from the workflow by hand: `slopvac migrate` does not rewrite workflows. Set the `profile` or `styles` key in `slopvac.toml` instead." }
 "action:input:config" = { disposition = "preserve", owner = "slopvac-8l4.13.6", note = "Stays." }
@@ -96,7 +96,7 @@
 "action:input:vale-version" = { disposition = "remove", owner = "slopvac-8l4.13.6", note = "Errors at 3.0. Any value fails the step except the reserved sentinel `<removed in 3.0>`, the input's default, which counts as omitted." }
 "action:input:version" = { disposition = "preserve", owner = "slopvac-8l4.13.6", note = "Pins the binary version." }
 "action:input:source" = { disposition = "remove", owner = "slopvac-8l4.13.6", note = "Errors at 3.0, exit 2. Any value fails the step except the reserved sentinel `<removed in 3.0>`, the input's default, which counts as omitted. Delete the input from the workflow by hand: `slopvac migrate` does not rewrite workflows. Build the binary in an earlier step and pass it as `binary`, or pin a released one with `version`." }
-"action:input:rules-dir" = { disposition = "remove", owner = "slopvac-8l4.13.6", note = "Errors at 3.0, exit 2. Any value fails the step except the reserved sentinel `<removed in 3.0>`, the input's default, which counts as omitted. Delete the input from the workflow by hand: `slopvac migrate` does not rewrite workflows. Add the rules directory as a `plugins` entry in `slopvac.toml`." }
+"action:input:rules-dir" = { disposition = "remove", owner = "slopvac-8l4.13.6", note = "Errors at 3.0, exit 2. Any value fails the step except the reserved sentinel `<removed in 3.0>`, the input's default, which counts as omitted. Delete the input from the workflow by hand: `slopvac migrate` does not rewrite workflows. A 2.x rules directory does not load as a plugin as it is. Convert its rules to 3.0 rule files ([rules.md](../rules.md#converting-2x-rules)). List those files in the `slopvac-plugin.toml` manifest of a data plugin ([writing-plugins.md](../../guides/writing-plugins.md#write-a-data-plugin)). Then add that plugin as a `plugins` entry in `slopvac.toml`." }
 "action:output:score" = { disposition = "preserve", owner = "slopvac-8l4.13.6", note = "Stays." }
 "action:output:findings" = { disposition = "preserve", owner = "slopvac-8l4.13.6", note = "Stays." }
 "action:output:errors" = { disposition = "preserve", owner = "slopvac-8l4.13.6", note = "Stays." }
@@ -118,8 +118,8 @@
 "behavior:stdin-language" = { summary = "stdin language.", disposition = "preserve", owner = "slopvac-8l4.12.9", note = "--language picks the parser for stdin." }
 "behavior:stdin-invalid-utf8" = { summary = "stdin with invalid UTF-8.", disposition = "preserve", owner = "slopvac-8l4.12.9", note = "Invalid UTF-8 on stdin fails with a clear error and exit code." }
 "behavior:stdin-name-redaction" = { summary = "<stdin> redaction.", disposition = "preserve", owner = "slopvac-8l4.12.9", note = "The path shows as <stdin> in every output." }
-"behavior:fix-safe-substitutions" = { summary = "--fix.", disposition = "preserve", owner = "slopvac-8l4.3.17", note = "--fix rewrites only safe substitutions and reports the rest." }
-"behavior:diff-base-changed-lines" = { summary = "--diff-base scope.", disposition = "preserve", owner = "slopvac-8l4.3.15", note = "--diff-base lints only changed lines." }
+"behavior:fix-safe-substitutions" = { summary = "--fix.", disposition = "preserve", owner = "slopvac-8l4.3.17", note = "The built-in fixes rewrite only safe substitutions and report the rest. A trusted fixer plugin that `[hooks]` lists can also edit findings, and `lint --fix --dry-run` previews every edit as a diff." }
+"behavior:diff-base-changed-lines" = { summary = "--diff-base scope.", disposition = "preserve", owner = "slopvac-8l4.3.15", note = "--diff-base reports the findings on lines the branch added since the base. Each changed file is still parsed and linted whole, in context, and its other findings are filtered out." }
 "behavior:diff-working-tree-staged" = { summary = "--diff-working-tree staged.", disposition = "preserve", owner = "slopvac-8l4.3.19", note = "Staged changes are in scope." }
 "behavior:diff-working-tree-unstaged" = { summary = "--diff-working-tree unstaged.", disposition = "preserve", owner = "slopvac-8l4.3.19", note = "Unstaged changes are in scope." }
 "behavior:diff-working-tree-untracked" = { summary = "--diff-working-tree untracked.", disposition = "preserve", owner = "slopvac-8l4.3.19", note = "Untracked files are in scope." }

@@ -1,6 +1,6 @@
 # 2.x compatibility matrix
 
-`matrix.md` and `matrix.json` list every 2.x command, option, Action input and output, pre-commit hook ID, and hand-listed behaviour. Each row has a disposition, a 3.0 note, and an owning bead.
+[`matrix.md`](matrix.md) and [`matrix.json`](matrix.json) list every 2.x command, option, Action input and output, pre-commit hook ID, and hand-listed behaviour. Each row has a disposition, a 3.0 note, and an owning bead.
 
 The generator reads three recorded 2.x sources, which are frozen: `sources/click-2x.json`, the 2.x click tree recorded at the `slopvac-2x-oracle-final` tag, `sources/action-2x.yml`, a frozen copy of the 2.x `action.yml`, and `sources/pre-commit-hooks-2x.yaml`, a frozen copy of the 2.x `.pre-commit-hooks.yaml`. It merges `dispositions.toml`, the hand-written file that gives each row its disposition, note and owner. Behaviour rows exist only in that file, under `behavior:` keys. It also reads the compat test tags of the Rust and pytest tests, which fill the `test` column. Two other files here are hand-written too: `pending.toml`, the pending rows, and `removed-rules.toml`, the 2.x rules that 3.0 removes. `profiles/` holds the recorded legacy styles ([profiles.md](../profiles.md)).
 

@@ -1,0 +1,9 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+6170	core:prose-craft.redundancy	5830..5844	"group together"
+6173	core:prose-craft.spacing	9879..9883	"t.Is"
+6173	core:prose-craft.versions	9200..9213	"newer version"
+6173	core:prose-craft.versions	9411..9419	"or older"
+6174	core:prose-craft.relative-date	1043..1051	"recently"

@@ -117,7 +117,7 @@
         "default": ""
       },
       "disposition": "remove",
-      "note": "Errors at 3.0, exit 2. Any value fails the step except the reserved sentinel `<removed in 3.0>`, the input's default, which counts as omitted. Delete the input from the workflow by hand: `slopvac migrate` does not rewrite workflows. Add the rules directory as a `plugins` entry in `slopvac.toml`.",
+      "note": "Errors at 3.0, exit 2. Any value fails the step except the reserved sentinel `<removed in 3.0>`, the input's default, which counts as omitted. Delete the input from the workflow by hand: `slopvac migrate` does not rewrite workflows. A 2.x rules directory does not load as a plugin as it is. Convert its rules to 3.0 rule files ([rules.md](../rules.md#converting-2x-rules)). List those files in the `slopvac-plugin.toml` manifest of a data plugin ([writing-plugins.md](../../guides/writing-plugins.md#write-a-data-plugin)). Then add that plugin as a `plugins` entry in `slopvac.toml`.",
       "owner": "slopvac-8l4.13.6",
       "test": "n/a"
     },
@@ -429,7 +429,7 @@
       "summary": "--diff-base scope.",
       "detail": {},
       "disposition": "preserve",
-      "note": "--diff-base lints only changed lines.",
+      "note": "--diff-base reports the findings on lines the branch added since the base. Each changed file is still parsed and linted whole, in context, and its other findings are filtered out.",
       "owner": "slopvac-8l4.3.15",
       "test": [
         "crates/slopvac/tests/it/lint_diff_scope.rs::compat::preserve::the_base_scope_reports_scores_and_gates_only_the_added_lines"
@@ -477,7 +477,7 @@
       "summary": "--fix.",
       "detail": {},
       "disposition": "preserve",
-      "note": "--fix rewrites only safe substitutions and reports the rest.",
+      "note": "The built-in fixes rewrite only safe substitutions and report the rest. A trusted fixer plugin that `[hooks]` lists can also edit findings, and `lint --fix --dry-run` previews every edit as a diff.",
       "owner": "slopvac-8l4.3.17",
       "test": [
         "crates/slopvac/tests/it/lint_fix.rs::compat::preserve::a_gate_that_still_fails_after_the_fix_exits_1"
@@ -1236,7 +1236,7 @@
         "kind": "option"
       },
       "disposition": "remove",
-      "note": "Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. Add the rules directory as a `plugins` entry in `slopvac.toml`.",
+      "note": "Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. A 2.x rules directory does not load as a plugin as it is. Convert its rules to 3.0 rule files ([rules.md](../rules.md#converting-2x-rules)). List those files in the `slopvac-plugin.toml` manifest of a data plugin ([writing-plugins.md](../../guides/writing-plugins.md#write-a-data-plugin)). Then add that plugin as a `plugins` entry in `slopvac.toml`.",
       "owner": "slopvac-8l4.9.1",
       "test": "n/a"
     },
@@ -1457,7 +1457,7 @@
         "flag": true
       },
       "disposition": "preserve",
-      "note": "Safe substitutions only.",
+      "note": "Applies the built-in safe substitutions, and the edits of a trusted fixer plugin that `[hooks]` lists. `--dry-run` prints every edit as a diff and leaves the files as they are.",
       "owner": "slopvac-8l4.3.17",
       "test": [
         "crates/slopvac/tests/it/lint_fix.rs::compat::preserve::a_fixable_finding_is_written_and_the_report_describes_the_fixed_file"
@@ -1642,7 +1642,7 @@
         "kind": "option"
       },
       "disposition": "remove",
-      "note": "Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. Add the rules directory as a `plugins` entry in `slopvac.toml`.",
+      "note": "Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. A 2.x rules directory does not load as a plugin as it is. Convert its rules to 3.0 rule files ([rules.md](../rules.md#converting-2x-rules)). List those files in the `slopvac-plugin.toml` manifest of a data plugin ([writing-plugins.md](../../guides/writing-plugins.md#write-a-data-plugin)). Then add that plugin as a `plugins` entry in `slopvac.toml`.",
       "owner": "slopvac-8l4.9.1",
       "test": "n/a"
     },
@@ -1712,7 +1712,7 @@
         "kind": "option"
       },
       "disposition": "remove",
-      "note": "Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. Add the rules directory as a `plugins` entry in `slopvac.toml`.",
+      "note": "Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. A 2.x rules directory does not load as a plugin as it is. Convert its rules to 3.0 rule files ([rules.md](../rules.md#converting-2x-rules)). List those files in the `slopvac-plugin.toml` manifest of a data plugin ([writing-plugins.md](../../guides/writing-plugins.md#write-a-data-plugin)). Then add that plugin as a `plugins` entry in `slopvac.toml`.",
       "owner": "slopvac-8l4.9.1",
       "test": "n/a"
     },
@@ -1729,7 +1729,7 @@
         ]
       },
       "disposition": "preserve",
-      "note": "write, review and report stay; migrate and configure are new.",
+      "note": "write, review and report stay; diagrams, configure, migrate, setup and rules are new.",
       "owner": "slopvac-8l4.11.1",
       "test": [
         "crates/slopvac/tests/it/owners.rs::compat::preserve::the_2x_topics_print_their_guide_and_new_topics_join"
@@ -1758,7 +1758,7 @@
         "kind": "option"
       },
       "disposition": "remove",
-      "note": "Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. Add the rules directory as a `plugins` entry in `slopvac.toml`.",
+      "note": "Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. A 2.x rules directory does not load as a plugin as it is. Convert its rules to 3.0 rule files ([rules.md](../rules.md#converting-2x-rules)). List those files in the `slopvac-plugin.toml` manifest of a data plugin ([writing-plugins.md](../../guides/writing-plugins.md#write-a-data-plugin)). Then add that plugin as a `plugins` entry in `slopvac.toml`.",
       "owner": "slopvac-8l4.9.1",
       "test": "n/a"
     },
@@ -1922,7 +1922,7 @@
         "kind": "option"
       },
       "disposition": "remove",
-      "note": "Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. Add the rules directory as a `plugins` entry in `slopvac.toml`.",
+      "note": "Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. A 2.x rules directory does not load as a plugin as it is. Convert its rules to 3.0 rule files ([rules.md](../rules.md#converting-2x-rules)). List those files in the `slopvac-plugin.toml` manifest of a data plugin ([writing-plugins.md](../../guides/writing-plugins.md#write-a-data-plugin)). Then add that plugin as a `plugins` entry in `slopvac.toml`.",
       "owner": "slopvac-8l4.9.1",
       "test": "n/a"
     },

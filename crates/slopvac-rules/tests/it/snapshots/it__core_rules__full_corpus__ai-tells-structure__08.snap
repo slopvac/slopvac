@@ -1,0 +1,6 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+6170	core:ai-tells-structure.staccato-negative-parallel-frames	11160..11200	"not be confirmed. No issue was filed.\n  "
+6170	core:ai-tells-structure.negative-guarantee-core	17837..17867	"A category level never reaches"

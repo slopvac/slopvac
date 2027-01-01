@@ -11,3 +11,5 @@ expression: out
 6150	core:ai-tells-structure.absolute-assertion-core	1196..1211	"the only way to"
 6154	core:ai-tells-structure.only-verb-restriction	10..20	"only needs"
 6160	core:ai-tells-structure.negative-guarantee-core	624..642	"Agents never trust"
+6169	core:ai-tells-structure.negative-guarantee-core	4408..4427	"The form never sets"
+6169	core:ai-tells-structure.negative-guarantee-core	8387..8410	"On 3.0.0 it never shows"

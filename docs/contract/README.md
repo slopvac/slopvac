@@ -34,7 +34,7 @@ The schemas in schemas/v3 are generated from the Rust types by slopvac-schemas. 
 - [cli.md](cli.md) records how the commands write file paths in JSON output and how they escape them.
 - [plugins.md](plugins.md) specifies data plugins and code plugins, the `slopvac plugins` commands, namespaces, signing keys, styles, genres, taggers, terms and the lockfile.
 - [profiles.md](profiles.md) maps 2.x profiles and tiers onto the 3.0 model.
-- [compat/](compat/) holds the 2.x to 3.0 compatibility matrix and its dispositions.
+- [compat/](compat/) holds the 2.x to 3.0 compatibility matrix, [matrix.md](compat/matrix.md) and [matrix.json](compat/matrix.json), and its dispositions.
 
 ## Conventions
 
@@ -47,8 +47,7 @@ The schemas in schemas/v3 are generated from the Rust types by slopvac-schemas. 
   `plugin-protocol` (a JSON-RPC frame; `initialize` fixes the protocol version),
   `frontmatter` (the `slopvac` key of a document's front matter), and the code lists
   `error-codes` and `plugin-protocol-codes`. `common` has no root. `slopvac_api` in plugin manifests is a separate version.
-- Shared shapes live in `common.schema.json`. A change to a shared def links the owner
-  bead named in that def's `description`.
+- Shared shapes live in `common.schema.json`.
 - A schema without a root shape, such as `common`, takes instances named
   `<Def>--<name>.<ext>`. The harness validates them against `#/$defs/<Def>`.
 
