@@ -242,6 +242,32 @@ fn rules_of_every_scope_share_the_neighbour_table_of_a_paragraph() {
     assert_eq!(tables, 1);
 }
 
+/// One prose block of about 1 MB, cut into sentences that each hold one candidate. Its one
+/// neighbour table reads each token once, and a token is at least one byte, so the reads stay
+/// within the length of the text.
+#[test]
+fn heavy_a_one_megabyte_block_reads_its_neighbours_once() {
+    let engine = engine(&[rule(
+        "passive",
+        &json!({
+            "kind": "pattern", "ignore_case": false, "pattern": r"\b(?<be>is)\b",
+            "pos": [{"group": "be", "token": "next", "tags": ["VBN"]}],
+        }),
+        &json!({"scope": "sentence"}),
+    )]);
+    let sentence = "It is supported. ";
+    let sentences = 1024 * 1024 / sentence.len();
+    let text = sentence.repeat(sentences);
+    let (tables, visits, found) = neighbour_work(&engine, &text);
+    assert_eq!(found.len(), sentences);
+    assert_eq!(tables, 1);
+    assert!(
+        visits <= text.len(),
+        "{visits} reads for {} bytes",
+        text.len()
+    );
+}
+
 fn tag_passes(engine: &Engine, text: &str) -> usize {
     let before = slopvac_engine::pos_tag_passes();
     engine.lint(&Input::markdown("a.md", text)).unwrap();

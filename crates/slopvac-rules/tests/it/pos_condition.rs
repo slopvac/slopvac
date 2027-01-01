@@ -114,6 +114,35 @@ fn a_candidate_reads_only_the_match_and_its_entry_groups() {
     assert!(found.iter().all(|c| c.groups == [Some(c.range.clone())]));
 }
 
+/// A document of 10 MB with a candidate of a pattern with 257 groups every 16 bytes. The
+/// search reads group 0 and the entry's group of each match, and each candidate keeps one
+/// range for its one entry, so the reads and the kept ranges grow with the matches alone.
+#[test]
+fn nightly_a_ten_megabyte_document_reads_and_keeps_two_groups_of_each_candidate() {
+    let others = "()".repeat(256);
+    let set = load(&rule(
+        &json!({
+            "kind": "pattern",
+            "ignore_case": false,
+            "pattern": format!(r"\b(?<word>x){others}\b"),
+            "pos": [{"group": "word", "tags": ["NN"]}],
+        }),
+        &json!([]),
+    ))
+    .unwrap();
+    let loaded = set.rules().next().unwrap();
+    let line = "x yyyyyyyyyyyyy ";
+    let words = 10 * 1024 * 1024 / line.len();
+    let text = line.repeat(words);
+    let before = slopvac_rules::group_reads();
+    let found = loaded.find_pos_candidates(&text).unwrap();
+    let reads = slopvac_rules::group_reads() - before;
+    assert_eq!(found.len(), words);
+    assert_eq!(reads, 2 * words);
+    let kept: usize = found.iter().map(|c| c.groups.len()).sum();
+    assert_eq!(kept, words);
+}
+
 #[test]
 fn a_rule_without_pos_entries_has_no_candidates() {
     let set = load(&rule(
