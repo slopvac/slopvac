@@ -22,13 +22,30 @@ const OUTPUT_INVALID: &str = "plugin-output-invalid";
 /// `document-path` gets the path (plugin-protocol.md, section 8.1).
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
+/// The hook document of `text`, with `path` when the plugin may see one. A label that cannot be
+/// a protocol path ([`is_protocol_path`]) goes without one, as for a plugin without the grant.
 pub(crate) fn document(path: Option<&str>, text: &str) -> Document {
     Document {
         id: format!("d{}", NEXT_ID.fetch_add(1, Ordering::Relaxed)),
         media_type: None,
-        path: path.filter(|p| !p.is_empty()).map(str::to_owned),
+        path: path.filter(|p| is_protocol_path(p)).map(str::to_owned),
         text: text.to_owned(),
     }
+}
+
+/// Whether `label`, a document's path as the report shows it, fits the published pattern of a
+/// hook request's `path`, [`slopvac_plugins::hooks::RELATIVE_PATH_PATTERN`]: it is not empty, is
+/// one line, and has no leading `/`, no drive letter, no backslash and no `..` segment
+/// (plugin-protocol.md, section 8.1). `<stdin>` and `<external>/<file name>` fit. A POSIX file
+/// name may hold a backslash or start like a drive, and its label does not fit.
+fn is_protocol_path(label: &str) -> bool {
+    let bytes = label.as_bytes();
+    let drive = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
+    !label.is_empty()
+        && !drive
+        && !label.starts_with('/')
+        && !label.contains(['\\', '\n', '\r', '\u{2028}', '\u{2029}'])
+        && !label.split('/').any(|segment| segment == "..")
 }
 
 /// A tagger hook of a code plugin.
@@ -136,5 +153,34 @@ impl CodeScorer for PluginScorer {
             document: document(Some(path), text),
         };
         self.host.score(&self.hook, doc)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::document;
+
+    #[test]
+    fn a_label_that_cannot_be_a_protocol_path_is_not_sent() {
+        for kept in ["docs/a.md", "<stdin>", "<external>/e.md", "a..b.md", "c.md"] {
+            assert_eq!(
+                document(Some(kept), "").path.as_deref(),
+                Some(kept),
+                "{kept}"
+            );
+        }
+        for dropped in [
+            "",
+            "/abs/a.md",
+            "c:x.md",
+            "C:/x.md",
+            "a\\b.md",
+            "../a.md",
+            "docs/../a.md",
+            "docs/..",
+            "a\nb.md",
+        ] {
+            assert_eq!(document(Some(dropped), "").path, None, "{dropped:?}");
+        }
     }
 }

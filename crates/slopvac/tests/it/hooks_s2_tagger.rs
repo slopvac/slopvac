@@ -556,20 +556,22 @@ fn heavy_a_routed_tagger_that_the_reply_omits_is_plugin_hook_missing() {
 
 /// **Document path.** With `document-path` granted, each `Document` carries the path of the file
 /// relative to the project root (plugin-protocol.md, sections 4.2 and 8.1); without the grant it
-/// carries none. A file named by its absolute path still shows relative to the root.
-/// PR-justified: a plugin trust, a lint, a second trust and a lint. The grant is negotiated at
+/// carries no `path` key. A file named by its absolute path still shows relative to the root. A
+/// label that cannot be a protocol path, such as a file name with a backslash, goes without one.
+/// PR-justified: a plugin trust, a lint, a second trust and two lints. The grant is negotiated at
 /// the plugin's start, so only a started code plugin can show what the host sends.
 #[test]
 fn a_tagger_gets_the_document_path_only_when_granted() {
     let world = world();
     world.write("docs/a.md", text());
+    world.write("a\\b.md", text());
     let absolute = world.project().join("docs/a.md");
     let absolute = absolute.to_str().unwrap();
-    let paths = || -> Vec<Option<String>> {
+    let paths = || -> Vec<Option<Value>> {
         world
             .documents("tagger/tag")
             .iter()
-            .map(|d| d["path"].as_str().map(str::to_owned))
+            .map(|d| d.as_object().unwrap().get("path").cloned())
             .collect()
     };
 
@@ -578,9 +580,11 @@ fn a_tagger_gets_the_document_path_only_when_granted() {
     world.offer_document_path();
     world.trust();
     let granted = world.lint(&[absolute]);
+    let unrepresentable = world.lint(&["a\\b.md"]);
 
-    assert_ne!(ungranted.code, Some(2), "{}", ungranted.stderr);
-    assert_ne!(granted.code, Some(2), "{}", granted.stderr);
+    for run in [&ungranted, &granted, &unrepresentable] {
+        assert_ne!(run.code, Some(2), "{}", run.stderr);
+    }
     assert_eq!(before, [None]);
-    assert_eq!(paths(), [None, Some("docs/a.md".to_owned())]);
+    assert_eq!(paths(), [None, Some(json!("docs/a.md")), None]);
 }

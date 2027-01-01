@@ -436,3 +436,36 @@ fn a_scorer_route_to_an_undeclared_hook_is_config_hook_unclaimed() {
     run.assert_refused("config-hook-unclaimed");
     assert_eq!(world.spawns(), 0);
 }
+
+/// **Document path.** With `document-path` granted, a `scorer/score` document carries the path of
+/// the file relative to the project root (plugin-protocol.md, sections 4.2 and 8.1); without the
+/// grant it carries no `path` key. A label that cannot be a protocol path, such as a file name
+/// with a backslash, goes without one.
+/// PR-justified: a plugin trust, a lint, a second trust and two lints. The grant is negotiated at
+/// the plugin's start, so only a started code plugin can show what the host sends.
+#[test]
+fn a_scorer_gets_the_document_path_only_when_granted() {
+    let world = world(&["quality"], &[("acme:quality", None)]);
+    world.script(&answers("quality", &json!({"score": 1.0})));
+    world.write("a\\b.md", CLEAN);
+    let paths = || -> Vec<Option<Value>> {
+        world
+            .documents("scorer/score")
+            .iter()
+            .map(|d| d.as_object().unwrap().get("path").cloned())
+            .collect()
+    };
+
+    let ungranted = world.lint(&["doc.md"]);
+    let before = paths();
+    world.offer_document_path();
+    world.trust();
+    let granted = world.lint(&["doc.md"]);
+    let unrepresentable = world.lint(&["a\\b.md"]);
+
+    for run in [&ungranted, &granted, &unrepresentable] {
+        assert_ne!(run.code, Some(2), "{}", run.stderr);
+    }
+    assert_eq!(before, [None]);
+    assert_eq!(paths(), [None, Some(json!("doc.md")), None]);
+}
