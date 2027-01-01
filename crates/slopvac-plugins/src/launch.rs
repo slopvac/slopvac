@@ -1039,7 +1039,8 @@ mod busy_tests {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod parse_tests {
     use std::ffi::OsString;
 
