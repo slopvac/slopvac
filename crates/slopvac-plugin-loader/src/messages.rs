@@ -190,12 +190,21 @@ pub(crate) enum PackMessage {
     #[code("plugin-loader-manifest-invalid")]
     #[text("the manifest of plugin `{id}` does not meet the plugin contract")]
     LoaderManifestInvalid { id: String },
-    /// Two recipe hooks of one code plugin claim the same harness.
+    /// Recipe hooks of more than one plugin claim the same harness. Each plugin's hook can be
+    /// named with its plugin.
     #[code("setup-harness-collision")]
     #[message(
         "more than one recipe hook claims the harness `{harness}`: {claimants}; `slopvac setup {harness}` cannot pick one, so name it as `slopvac setup <plugin>:{harness}`"
     )]
     HarnessCollision { harness: String, claimants: String },
+    /// Two recipe hooks of one code plugin claim the same harness. The plugin's name does not
+    /// tell them apart, so the text sends the user to the manifest. The refusal reports the
+    /// code of [`PackMessage::HarnessCollision`].
+    #[code("setup-harness-collision-in-plugin")]
+    #[text(
+        "more than one recipe hook claims the harness `{harness}`: {claimants}; they belong to one plugin, so no name for `slopvac setup` picks one: keep one recipe hook per harness in the plugin's manifest"
+    )]
+    HarnessCollisionInPlugin { harness: String, claimants: String },
     /// The command of a code plugin leaves its tree or starts with a dash.
     #[code("plugin-loader-command-unsafe")]
     #[text(
@@ -293,13 +302,28 @@ pub fn message_entries() -> &'static [Entry] {
 pub fn harness_collision(harness: &str, claimants: &[String]) -> String {
     PackMessage::HarnessCollision {
         harness: slopvac_sanitize::line(harness),
-        claimants: claimants
-            .iter()
-            .map(|c| format!("`{}`", slopvac_sanitize::line(c)))
-            .collect::<Vec<_>>()
-            .join(", "),
+        claimants: quoted(claimants),
     }
     .to_string()
+}
+
+/// The refusal of two recipe hooks of one plugin, `claimants`, that claim `harness`. It starts
+/// as [`harness_collision`] does, so [`harness_collision_concerns`] reads both.
+pub(crate) fn harness_collision_in_plugin(harness: &str, claimants: &[String]) -> String {
+    PackMessage::HarnessCollisionInPlugin {
+        harness: slopvac_sanitize::line(harness),
+        claimants: quoted(claimants),
+    }
+    .to_string()
+}
+
+/// `claimants`, each sanitized and in backticks, joined with commas.
+fn quoted(claimants: &[String]) -> String {
+    claimants
+        .iter()
+        .map(|c| format!("`{}`", slopvac_sanitize::line(c)))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// Whether `message`, the text of a [`harness_collision`] refusal, is about `harness` and no

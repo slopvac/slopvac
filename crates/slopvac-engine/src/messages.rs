@@ -1201,10 +1201,11 @@ pub(crate) enum EngineNotice {
         #[count]
         limit: u64,
     },
-    /// An extractor plugin returned invalid output.
+    /// A built-in extractor returned output that the host validator rejects, a slopvac bug.
+    /// Plugin output that fails the validator gets `plugin-output-invalid`.
     #[code($invalid)]
     #[notice("{reason}")]
-    #[expect(dead_code, reason = "reserved for extractor plugin protocol failures; built-in extractors do not emit this notice")]
+    #[expect(dead_code, reason = "the binary path reports the code with `EngineText::BinaryOutputInvalid`; this entry registers the code and its summary")]
     ExtractOutputInvalid { reason: String },
 }
 

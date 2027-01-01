@@ -40,7 +40,7 @@ pub enum ManifestError {
     },
     /// Two recipe hooks of one plugin claim the same harness, so a bare `setup <harness>` could
     /// not name one of them (plugin-protocol.md, section 4.3).
-    #[error("{}: {}", pointer_text(.pointer), crate::messages::harness_collision(.harness, .hooks))]
+    #[error("{}: {}", pointer_text(.pointer), crate::messages::harness_collision_in_plugin(.harness, .hooks))]
     HarnessCollision {
         /// JSON Pointer to the `harnesses` list that repeats a harness.
         pointer: String,

@@ -116,7 +116,7 @@ pub enum CodePluginError {
         id: String,
     },
     /// Two recipe hooks of the plugin claim one harness.
-    #[error("{}", crate::messages::harness_collision(.harness, &claimants(.id, .hooks)))]
+    #[error("{}", crate::messages::harness_collision_in_plugin(.harness, &claimants(.id, .hooks)))]
     HarnessCollision {
         /// The plugin id.
         id: String,

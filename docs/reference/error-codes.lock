@@ -2671,6 +2671,7 @@ self-update-unmanaged error
 self-update-up-to-date text
 settings-invalid error
 setup-harness-collision error
+setup-harness-collision-in-plugin text
 setup-io error
 setup-partial-changed text
 setup-picks-claude text

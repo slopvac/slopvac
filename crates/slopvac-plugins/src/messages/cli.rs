@@ -6,8 +6,6 @@ use std::sync::{Mutex, PoisonError};
 use slopvac_messages::{Arg, Catalog, Entry, Kind, Param, ParamKind, Value};
 use slopvac_update::messages::UpdateMessage;
 
-use crate::oci::OciError;
-
 /// The notices of `plugins search` about an index it could not read fresh (plugin-index.md,
 /// section 9). Each names the index and never its source or text from it.
 #[derive(Debug, Clone, PartialEq, Eq, Catalog)]
@@ -682,16 +680,6 @@ pub enum RunError {
         /// The failure as redacted text with its own code.
         #[from]
         source: Reported,
-    },
-    /// A registry could not be listed.
-    #[code("plugins-fetch-failed")]
-    #[message("{detail}")]
-    Fetch {
-        /// The sentence of the failure.
-        detail: String,
-        /// The registry failure.
-        #[source]
-        source: Box<OciError>,
     },
     /// The trust store or the provenance record failed. The
     /// cause is redacted text: the store's own error names the absolute path of the file.

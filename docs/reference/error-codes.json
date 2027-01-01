@@ -520,7 +520,7 @@
       "kind": "notice",
       "retired": false,
       "source": "EngineNotice",
-      "summary": "An extractor plugin returned invalid output."
+      "summary": "A built-in extractor returned output that the host validator rejects, a slopvac bug. Plugin output that fails the validator gets `plugin-output-invalid`."
     },
     {
       "catalog": "slopvac-engine-notices",
@@ -1399,7 +1399,7 @@
       "kind": "error",
       "retired": false,
       "source": "PluginLoadMessage",
-      "summary": "The refusal has no code of its own. The text renders nowhere today: the code reaches a debug log and the skip reason of a run."
+      "summary": "The refusal has no code of its own. The code labels the refusal's own text on standard error and in the report's `notices`, and is the `code` of the plugin in `plugins list`; the text of this entry renders nowhere."
     },
     {
       "catalog": "slopvac-plugin-loader",
@@ -1682,12 +1682,9 @@
       "summary": "The project config could not be read or written."
     },
     {
-      "catalog": "slopvac-plugins",
       "code": "plugins-fetch-failed",
       "kind": "error",
-      "retired": false,
-      "source": "RunError",
-      "summary": "A registry could not be listed."
+      "retired": true
     },
     {
       "catalog": "slopvac-plugins",
@@ -2524,7 +2521,7 @@
       "kind": "error",
       "retired": false,
       "source": "PackMessage",
-      "summary": "Two recipe hooks of one code plugin claim the same harness."
+      "summary": "Recipe hooks of more than one plugin claim the same harness. Each plugin's hook can be named with its plugin."
     },
     {
       "catalog": "slopvac-agents",
