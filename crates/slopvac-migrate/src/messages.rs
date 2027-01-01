@@ -261,6 +261,13 @@ pub(crate) enum MigrateText {
         line: String,
         reason: String,
     },
+    /// 3.x lowers a default level on purpose, which the finding counts cannot show.
+    #[code("migrate-note-superficial-ing-lowered")]
+    #[text(
+        "{file}: `ai-tells-content-shape.superficial-ing-analysis` was `error` in 2.x and is \
+         `warning` in 3.x. The finding counts do not show levels."
+    )]
+    NoteSuperficialIngLowered { file: String },
     /// A config file was renamed.
     #[code("migrate-note-renamed-dotfile")]
     #[text("{label}: renamed to slopvac.toml")]

@@ -487,6 +487,7 @@ fn plan_dir(
     let loaded = check_loads(&main_cfg, &target.display().to_string(), &rewrite.text)?;
     plan.scopes.insert(dir.clone(), Some(loaded));
     plan.record_before(target, &label, options, &rewrite.text, migrate);
+    plan.note_lowered_superficial_ing(&label, &old, options);
     for n in rewrite.notes {
         plan.notes.push(format!("{label}: {n}"));
     }
@@ -621,6 +622,15 @@ impl Sink {
     /// config above the root applies.
     fn capped(&self, doc: &Path) -> bool {
         capped_by_home(doc, &self.root, self.ceiling.as_deref())
+    }
+
+    /// Note the level that 3.x lowers under the 2.x config `label`, whose text is `old`.
+    fn note_lowered_superficial_ing(&mut self, label: &str, old: &str, options: Options) {
+        if crate::preserve_doc::lowers_superficial_ing(old, options.preserve_behavior) {
+            let file = label.to_owned();
+            self.notes
+                .push(MigrateText::NoteSuperficialIngLowered { file }.to_string());
+        }
     }
 
     /// Record what the 2.x config `label` meant, in 3.0 terms, for the before side of the

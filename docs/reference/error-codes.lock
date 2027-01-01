@@ -1107,6 +1107,7 @@ migrate-note-renamed-dotfile text
 migrate-note-restated-blocks text
 migrate-note-set-rule-level text
 migrate-note-set-rule-level-applied text
+migrate-note-superficial-ing-lowered text
 migrate-out-by-rule text
 migrate-out-incomplete text
 migrate-out-kept text

@@ -288,6 +288,12 @@ fn every_sentence_keeps_its_published_text_and_is_registered() {
             "slopvac.toml:4: the before side for this config is approximate, because its 2.x settings could not be reproduced: r",
         ),
         (
+            MigrateText::NoteSuperficialIngLowered {
+                file: s("slopvac.toml"),
+            },
+            "slopvac.toml: `ai-tells-content-shape.superficial-ing-analysis` was `error` in 2.x and is `warning` in 3.x. The finding counts do not show levels.",
+        ),
+        (
             MigrateText::NoteRenamedDotfile { label: s("l") },
             "l: renamed to slopvac.toml",
         ),
