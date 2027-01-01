@@ -782,7 +782,9 @@ def test_a_dependency_doc_link_that_resolves_to_nothing_points_at_docs_rs(
         '<a href="./trait.Command.html">f</a>'
         '<a href="no-such-page">e</a>'
     )
+    page.chmod(0o644)
     pages_artifact.finish(dist, SITE)
+    assert page.stat().st_mode & 0o777 == 0o644
     links = _Links()
     links.feed(page.read_text())
     assert links.hrefs == [
@@ -801,6 +803,23 @@ def test_a_dependency_doc_link_that_resolves_here_is_kept(dist: Path) -> None:
     page.write_text('<a href="index.html#command-api">b</a>')
     pages_artifact.finish(dist, SITE)
     assert page.read_text() == '<a href="index.html#command-api">b</a>'
+
+
+def test_a_failed_dependency_link_rewrite_leaves_the_page_whole(
+    dist: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page = dist / "api/slopvac/struct.Thing.html"
+    page.write_text('<a href="trait.Command.html">a</a>')
+    before = _files(dist)
+
+    def full_disk(src: str, dst: str) -> None:
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+    monkeypatch.setattr(os, "replace", full_disk)
+    with pytest.raises(OSError):
+        pages_artifact.finish(dist, SITE)
+    assert page.read_text() == '<a href="trait.Command.html">a</a>'
+    assert _files(dist) - before == {"api/index.html"}
 
 
 def test_the_api_index_holds_its_content_in_a_main_landmark(dist: Path) -> None:

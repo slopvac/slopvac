@@ -9,6 +9,9 @@ reports it.
 
 from __future__ import annotations
 
+import os
+import shutil
+import tempfile
 from pathlib import Path
 
 _TRACING = "https://docs.rs/tracing/0.1/tracing/"
@@ -37,6 +40,25 @@ def _resolves(page: Path, href: str) -> bool:
     return not fragment or f'id="{fragment}"' in target.read_text(encoding="utf-8")
 
 
+def _replace(page: Path, text: str) -> None:
+    """Replace ``page`` with ``text`` whole or not at all.
+
+    A page cut short cannot be rebuilt by a second run, so the text goes to a file beside it,
+    on the same mount, which then takes the page's name and mode.
+    """
+    fd, name = tempfile.mkstemp(dir=page.parent, prefix=f".{page.name}.", suffix=".tmp")
+    staged = Path(name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as out:
+            out.write(text)
+            out.flush()
+            os.fsync(out.fileno())
+        shutil.copymode(page, staged)
+        os.replace(staged, page)
+    finally:
+        staged.unlink(missing_ok=True)
+
+
 def repoint(api: Path) -> None:
     """Point each unresolved dependency link of the pages below ``api`` at docs.rs."""
     for page in api.rglob("*.html"):
@@ -48,4 +70,4 @@ def repoint(api: Path) -> None:
                 if attr in new and not _resolves(page, href):
                     new = new.replace(attr, f'href="{url}"')
         if new != text:
-            page.write_text(new, encoding="utf-8")
+            _replace(page, new)

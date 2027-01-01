@@ -79,6 +79,10 @@ def results() -> dict[str, dict]:
 
 
 def test_what_scrolls_is_a_named_tab_stop_and_the_rest_is_not() -> None:
+    """PR-justified: about 1.3 s. It resizes one live page, so a tab stop that stays after its
+    block stops scrolling fails here. The axe step loads each viewport in a context of its own
+    and cannot see that.
+    """
     pages = _browse(A11Y_RUNNER, "", *A11Y_ROUTES)
     narrow = [b for page in pages.values() for b in page["narrow"]]
     wide = [b for page in pages.values() for b in page["wide"]]

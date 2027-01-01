@@ -49,10 +49,7 @@ def _site(
     return dist, dist
 
 
-def _check(
-    tmp_path: Path, prefix: str, target: str, home: str = "/v3/index.html"
-) -> subprocess.CompletedProcess[str]:
-    link_root, site = _site(tmp_path, prefix, target, home)
+def _lychee(tmp_path: Path, link_root: Path, site: Path) -> subprocess.CompletedProcess[str]:
     env = {
         **os.environ,
         "LINK_ROOT": str(link_root),
@@ -67,6 +64,12 @@ def _check(
         text=True,
         check=False,
     )
+
+
+def _check(
+    tmp_path: Path, prefix: str, target: str, home: str = "/v3/index.html"
+) -> subprocess.CompletedProcess[str]:
+    return _lychee(tmp_path, *_site(tmp_path, prefix, target, home))
 
 
 @pytest.mark.parametrize("prefix", ["/slopvac", ""], ids=["pages-base", "root-base"])
@@ -194,21 +197,7 @@ def _sdk_site(
 def _check_sdk(
     tmp_path: Path, prefix: str, staged: tuple[str, ...], pages: dict[str, str]
 ) -> subprocess.CompletedProcess[str]:
-    link_root, site = _sdk_site(tmp_path, prefix, staged, pages)
-    env = {
-        **os.environ,
-        "LINK_ROOT": str(link_root),
-        "LINK_SITE": str(site),
-        "LINK_OUT": str(tmp_path / "out" / "report.md"),
-    }
-    return subprocess.run(
-        ["bash", str(SCRIPT)],
-        cwd=ROOT,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    return _lychee(tmp_path, *_sdk_site(tmp_path, prefix, staged, pages))
 
 
 @pytest.mark.parametrize("prefix", ["/slopvac", ""], ids=["pages-base", "root-base"])
@@ -239,24 +228,10 @@ def test_an_sdk_section_fails_the_check_when_its_api_reference_is_not_staged(
 
 
 @pytest.mark.parametrize("prefix", ["/slopvac", ""], ids=["pages-base", "root-base"])
-def test_a_broken_link_on_an_api_page_fails_the_check(
-    tmp_path, prefix, all_enabled_pages
-):
-    link_root, site = _sdk_site(tmp_path, prefix, API_ARTIFACTS, all_enabled_pages)
-    (site / API_ARTIFACTS[0]).write_text('<a href="no-such-page">x</a>')
-    env = {
-        **os.environ,
-        "LINK_ROOT": str(link_root),
-        "LINK_SITE": str(site),
-        "LINK_OUT": str(tmp_path / "out" / "report.md"),
-    }
-    result = subprocess.run(
-        ["bash", str(SCRIPT)],
-        cwd=ROOT,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+def test_a_broken_link_on_an_api_page_fails_the_check(tmp_path, prefix):
+    link_root, site = _site(tmp_path, prefix, "/v3/index.html")
+    (site / "api").mkdir()
+    (site / "api" / "index.html").write_text('<a href="no-such-page">x</a>')
+    result = _lychee(tmp_path, link_root, site)
     assert result.returncode != 0, result.stdout + result.stderr
     assert "no-such-page" in result.stderr

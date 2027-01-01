@@ -184,6 +184,7 @@ def api_index(api: Path) -> str | None:
         "<!doctype html>\n"
         '<html lang="en">\n'
         '<head><meta charset="utf-8"><title>API reference</title>\n'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
         # Space the list, so that neighbouring links are separate targets (WCAG 2.2, target size).
         "<style>li { line-height: 2 }</style></head>\n"
         "<body><main><h1>API reference</h1>\n"
