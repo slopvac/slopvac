@@ -34,7 +34,9 @@ sys.path.insert(0, sys.argv[2])
 import release_provenance
 
 with zipfile.ZipFile(sys.argv[1]) as wheel:
-    problems = release_provenance.sdk_wheel_problems(wheel, sys.argv[1])
+    problems = release_provenance.sdk_wheel_problems(
+        wheel, sys.argv[1], release_provenance.THIS_CHECKOUT
+    )
 if problems:
     sys.exit("\n".join(problems))
 PY

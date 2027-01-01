@@ -231,6 +231,9 @@ COMMITTED_NOTICES = "crates/slopvac/THIRD-PARTY-NOTICES"
 SDK_PROJECT = "slopvac_plugin"
 SDK_DIRECTORY = "packages/slopvac-plugin"
 SDK_PYPROJECT = f"{SDK_DIRECTORY}/pyproject.toml"
+#: The checkout that check-dist compares the licensing of distributions with by default: the
+#: one this script belongs to. A dry run of an older tag passes the tag's checkout instead.
+THIS_CHECKOUT = Path(__file__).resolve().parents[1]
 MAX_NOTICES_BYTES = 16 << 20
 MAX_LIBRARY_BYTES = 64 << 20
 #: The GCC version that the SDK notices pin for the libgcc_s of the musllinux wheels, and
@@ -275,52 +278,62 @@ def read_notices(stream) -> bytes:
     return data
 
 
-def notices_problem(text: bytes, what: str, source: str = COMMITTED_NOTICES) -> str | None:
-    """Why ``text`` is not the file ``source`` of the release checkout, or None."""
-    committed = Path(__file__).resolve().parents[1] / source
-    with committed.open("rb") as stream:
+def notices_problem(text: bytes, what: str, source: Path, file: str) -> str | None:
+    """Why ``text`` is not the file ``file`` of the checkout ``source``, or None."""
+    with (source / file).open("rb") as stream:
         expected = read_notices(stream)
     if text != expected:
-        return f"{what}: {Path(source).name} differs from {source} of the release checkout"
+        return f"{what}: {Path(file).name} differs from {file} of the release checkout"
     return None
 
 
 def _wheel_notices_problems(
-    wheel: zipfile.ZipFile, metadata: str, name: str, source: str = COMMITTED_NOTICES
+    wheel: zipfile.ZipFile, metadata: str, name: str, source: Path, file: str
 ) -> list[str]:
-    """The licence file of a wheel beside its ``metadata``: the checkout's file ``source``."""
-    file = Path(source).name
-    member = f"{metadata.removesuffix('METADATA')}licenses/{file}"
+    """The licence file of a wheel beside its ``metadata``: the file ``file`` of ``source``."""
+    member = f"{metadata.removesuffix('METADATA')}licenses/{Path(file).name}"
+    shown = f"dist-info/licenses/{Path(file).name}"
     found = [info for info in wheel.infolist() if info.filename == member]
     if not found:
-        return [f"{name}: no dist-info/licenses/{file}"]
+        return [f"{name}: no {shown}"]
     if len(found) > 1:
-        return [f"{name}: {len(found)} dist-info/licenses/{file} members, not one"]
+        return [f"{name}: {len(found)} {shown} members, not one"]
     # A zip member records its Unix mode in the high 16 bits; 0 means none was stored.
     file_type = stat.S_IFMT(found[0].external_attr >> 16)
     if found[0].is_dir() or file_type not in (0, stat.S_IFREG):
-        return [f"{name}: dist-info/licenses/{file} is not a regular file"]
+        return [f"{name}: {shown} is not a regular file"]
     with wheel.open(found[0]) as stream:
-        problem = notices_problem(read_notices(stream), name, source)
+        problem = notices_problem(read_notices(stream), name, source, file)
     return [problem] if problem else []
 
 
-def sdk_licence_files() -> list[str]:
-    """The SDK's licence files, as its pyproject.toml names them, under SDK_DIRECTORY."""
-    with (Path(__file__).resolve().parents[1] / SDK_PYPROJECT).open("rb") as stream:
-        return tomllib.load(stream)["project"]["license-files"]
+def _sdk_project(source: Path) -> dict:
+    with (source / SDK_PYPROJECT).open("rb") as stream:
+        return tomllib.load(stream)["project"]
 
 
-def sdk_metadata_problems(text: bytes, what: str) -> list[str]:
-    """The licence fields of SDK metadata: those that the committed pyproject.toml declares."""
-    with (Path(__file__).resolve().parents[1] / SDK_PYPROJECT).open("rb") as stream:
-        expression = tomllib.load(stream)["project"]["license"]
+def sdk_licence_files(source: Path) -> list[str]:
+    """The SDK's licence files, as the pyproject.toml of ``source`` names them, under
+    SDK_DIRECTORY. A checkout from before the SDK shipped licence files fails closed."""
+    files = _sdk_project(source).get("license-files")
+    if not files:
+        raise ValueError(
+            f"{SDK_PYPROJECT} of {source} names no license-files:"
+            " the tag predates the SDK licensing checks"
+        )
+    return files
+
+
+def sdk_metadata_problems(text: bytes, what: str, source: Path) -> list[str]:
+    """The licence fields of SDK metadata: those that the pyproject.toml of ``source`` declares."""
+    expression = _sdk_project(source)["license"]
     fields = email.parser.BytesParser().parsebytes(text, headersonly=True)
     problems = []
     if fields.get_all("License-Expression") != [expression]:
         problems.append(f"{what}: License-Expression is not the one of {SDK_PYPROJECT}")
-    if sorted(fields.get_all("License-File") or []) != sorted(sdk_licence_files()):
-        problems.append(f"{what}: License-File does not name {', '.join(sdk_licence_files())}")
+    files = sdk_licence_files(source)
+    if sorted(fields.get_all("License-File") or []) != sorted(files):
+        problems.append(f"{what}: License-File does not name {', '.join(files)}")
     return problems
 
 
@@ -370,8 +383,8 @@ def _libgcc_problems(wheel: zipfile.ZipFile, member: str, name: str, notices: st
     return []
 
 
-def sdk_wheel_problems(wheel: zipfile.ZipFile, name: str) -> list[str]:
-    """The licensing of an SDK wheel: its licence fields, the committed licence files, a
+def sdk_wheel_problems(wheel: zipfile.ZipFile, name: str, source: Path) -> list[str]:
+    """The licensing of an SDK wheel: the licence fields and files of the checkout ``source``, a
     notices entry for each library that it bundles, and the pinned GCC of its libgcc_s.
 
     The wheel repair copies a system library into ``slopvac_plugin.libs/`` as
@@ -381,9 +394,11 @@ def sdk_wheel_problems(wheel: zipfile.ZipFile, name: str) -> list[str]:
     metadata = [m for m in members if _DIST_INFO_METADATA.fullmatch(m)]
     if len(metadata) != 1:
         return [f"{name}: no single dist-info/METADATA"]
-    problems = sdk_metadata_problems(_read_capped(wheel.open(metadata[0])), name)
-    for file in sdk_licence_files():
-        problems += _wheel_notices_problems(wheel, metadata[0], name, f"{SDK_DIRECTORY}/{file}")
+    problems = sdk_metadata_problems(_read_capped(wheel.open(metadata[0])), name, source)
+    for file in sdk_licence_files(source):
+        problems += _wheel_notices_problems(
+            wheel, metadata[0], name, source, f"{SDK_DIRECTORY}/{file}"
+        )
     if problems:
         return problems
     notices = f"{metadata[0].removesuffix('METADATA')}licenses/{NOTICES_FILE}"
@@ -400,11 +415,13 @@ def sdk_wheel_problems(wheel: zipfile.ZipFile, name: str) -> list[str]:
     return problems
 
 
-def sdk_sdist_problems(sdist: tarfile.TarFile, name: str, top: str) -> list[str]:
-    """The licensing of an SDK sdist under ``top``: its licence fields, and the committed
-    licence files at the root, where maturin puts them."""
-    problems = sdk_metadata_problems(_read_capped(sdist.extractfile(f"{top}/PKG-INFO")), name)
-    for file in sdk_licence_files():
+def sdk_sdist_problems(sdist: tarfile.TarFile, name: str, top: str, source: Path) -> list[str]:
+    """The licensing of an SDK sdist under ``top``: the licence fields of the checkout
+    ``source``, and its licence files at the root, where maturin puts them."""
+    problems = sdk_metadata_problems(
+        _read_capped(sdist.extractfile(f"{top}/PKG-INFO")), name, source
+    )
+    for file in sdk_licence_files(source):
         try:
             member = sdist.getmember(f"{top}/{file}")
         except KeyError:
@@ -415,13 +432,15 @@ def sdk_sdist_problems(sdist: tarfile.TarFile, name: str, top: str) -> list[str]
             problems.append(f"{name}: {file} is not a regular file")
             continue
         with stream:
-            problem = notices_problem(read_notices(stream), name, f"{SDK_DIRECTORY}/{file}")
+            problem = notices_problem(
+                read_notices(stream), name, source, f"{SDK_DIRECTORY}/{file}"
+            )
         if problem:
             problems.append(problem)
     return problems
 
 
-def _wheel_problems(path: Path, project: str, version: str) -> list[str]:
+def _wheel_problems(path: Path, project: str, version: str, source: Path) -> list[str]:
     try:
         with zipfile.ZipFile(path) as wheel:
             found = [n for n in wheel.namelist() if _DIST_INFO_METADATA.fullmatch(n)]
@@ -433,21 +452,25 @@ def _wheel_problems(path: Path, project: str, version: str) -> list[str]:
             # A platform wheel of slopvac carries the binary; a `py3-none-any` one does not.
             notices = []
             if project == PROJECT and not path.stem.endswith("-any"):
-                notices = _wheel_notices_problems(wheel, found[0], path.name)
+                notices = _wheel_notices_problems(
+                    wheel, found[0], path.name, source, COMMITTED_NOTICES
+                )
             elif project == SDK_PROJECT:
-                notices = sdk_wheel_problems(wheel, path.name)
+                notices = sdk_wheel_problems(wheel, path.name, source)
     except (zipfile.BadZipFile, ValueError, OSError) as err:
         return [f"{path.name}: unreadable wheel: {err}"]
     return _metadata_problems(data, path.name, project, version) + notices
 
 
-def _sdist_problems(path: Path, project: str, version: str) -> list[str]:
+def _sdist_problems(path: Path, project: str, version: str, source: Path) -> list[str]:
     try:
         with tarfile.open(path, "r:gz") as sdist:
             data = _read_capped(sdist.extractfile(f"{project}-{version}/PKG-INFO"))
             licensing = []
             if project == SDK_PROJECT:
-                licensing = sdk_sdist_problems(sdist, path.name, f"{project}-{version}")
+                licensing = sdk_sdist_problems(
+                    sdist, path.name, f"{project}-{version}", source
+                )
     except (tarfile.TarError, KeyError, ValueError, OSError) as err:
         return [f"{path.name}: unreadable sdist: {err}"]
     return _metadata_problems(data, path.name, project, version) + licensing
@@ -521,6 +544,17 @@ def _target_problems(wheel_files: list[Path], targets: Sequence[str]) -> list[st
     return problems
 
 
+def _refuse_inputs(directory: Path, version: str, project: str, source: Path) -> None:
+    """Raise ValueError for a check that cannot start: a bad version, a missing directory, or
+    an SDK ``source`` from before the SDK shipped licence files."""
+    if not (_STABLE_VERSION.fullmatch(version) or _PRE_VERSION.fullmatch(version)):
+        raise ValueError(f"not a version: {version}")
+    if not directory.is_dir():
+        raise ValueError(f"no distribution directory: {directory}")
+    if project == SDK_PROJECT:
+        sdk_licence_files(source)
+
+
 def check_dist(
     directory: Path,
     version: str,
@@ -529,6 +563,7 @@ def check_dist(
     sdist: bool = False,
     wheels: int | None = None,
     targets: Sequence[str] | None = None,
+    source: Path = THIS_CHECKOUT,
 ) -> None:
     """Fail unless ``directory`` holds exactly the files an upload may carry.
 
@@ -537,12 +572,10 @@ def check_dist(
     ``version``. Expect one sdist when ``sdist`` is set and none otherwise, and
     ``wheels`` wheels (at least one when ``wheels`` is None). When ``targets`` is
     given, the wheels must be exactly one per listed Rust target, judged by each
-    wheel's platform tag, so a right count of wrong wheels fails.
+    wheel's platform tag, so a right count of wrong wheels fails. The licensing of
+    each file must be that of ``source``, the checkout the files were built from.
     """
-    if not (_STABLE_VERSION.fullmatch(version) or _PRE_VERSION.fullmatch(version)):
-        raise ValueError(f"not a version: {version}")
-    if not directory.is_dir():
-        raise ValueError(f"no distribution directory: {directory}")
+    _refuse_inputs(directory, version, project, source)
     wheel_name = re.compile(
         rf"{re.escape(project)}-{re.escape(version)}-{_WHEEL_TAGS}\.whl"
     )
@@ -570,9 +603,9 @@ def check_dist(
     if targets is not None:
         problems += _target_problems(wheel_files, targets)
     for path in wheel_files:
-        problems += _wheel_problems(path, project, version)
+        problems += _wheel_problems(path, project, version, source)
     for path in sdist_files:
-        problems += _sdist_problems(path, project, version)
+        problems += _sdist_problems(path, project, version, source)
     if problems:
         raise ValueError("; ".join(problems))
 
@@ -1118,6 +1151,7 @@ def _run_check_dist(args: argparse.Namespace) -> None:
             if args.wheel_targets_from
             else None
         ),
+        source=args.source,
     )
 
 
@@ -1150,6 +1184,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         type=Path,
         default=None,
         help="wheels workflow whose build matrix lists the expected targets",
+    )
+    dist.add_argument(
+        "--source",
+        type=Path,
+        default=THIS_CHECKOUT,
+        help="checkout the distributions were built from (default: this script's)",
     )
     plugin = sub.add_parser("route-plugin")
     plugin.add_argument("tag")

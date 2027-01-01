@@ -29,7 +29,7 @@ import release_provenance
 path = Path(sys.argv[1])
 with tarfile.open(path, "r:gz") as sdist:
     problems = release_provenance.sdk_sdist_problems(
-        sdist, path.name, path.name.removesuffix(".tar.gz")
+        sdist, path.name, path.name.removesuffix(".tar.gz"), release_provenance.THIS_CHECKOUT
     )
 if problems:
     sys.exit("\n".join(problems))

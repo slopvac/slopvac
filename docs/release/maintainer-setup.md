@@ -29,7 +29,11 @@ Before an upload, `release_provenance.py check-dist` refuses an SDK wheel or sdi
 
 - its licence fields differ from `packages/slopvac-plugin/pyproject.toml`, or its licence files differ from the committed ones;
 - the notices do not name a library that the wheel bundles;
-- its `libgcc_s` is not the GCC build that the notices pin.
+- the `.comment` section of its `libgcc_s` names a GCC version other than the one that the notices pin.
+
+The last check reads the version that GCC records in each object it compiles. It does not prove which build of that version made the library: another build of GCC 12.4.0 passes too.
+
+`publish-plugin-sdk.yml` compares each file with the commit it was built from. A dry run of an older tag checks out that tag for the comparison, and takes the check itself from the commit the run started on. The tags `slopvac-plugin-v0.2.0` and `slopvac-plugin-v0.2.1` predate these checks: their `pyproject.toml` names no `license-files`, so a dry run of either fails. Both are already on PyPI.
 
 When Renovate bumps the image digest, check the GCC version, its source and musl-cross-make's patches again in `scripts/third_party_notices.py` and `packages/slopvac-plugin/licenses/musl-cross-make/`.
 

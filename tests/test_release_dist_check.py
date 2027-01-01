@@ -305,6 +305,71 @@ def test_an_sdk_wheel_that_bundles_an_unpinned_library_is_refused(dist, librarie
     assert problem in refused(dist, "1.0.0", project="slopvac_plugin", wheels=1)
 
 
+def sdk_checkout(root: Path, project: str, files: dict[str, bytes | None]) -> Path:
+    """A checkout at ``root`` that holds what check-dist reads of the SDK: its pyproject.toml
+    with the ``[project]`` lines ``project``, and ``files`` beside it."""
+    sdk = root / "packages/slopvac-plugin"
+    sdk.mkdir(parents=True)
+    (sdk / "pyproject.toml").write_text(f"[project]\n{project}\n")
+    for name, data in files.items():
+        if data is not None:
+            (sdk / name).write_bytes(data)
+    return root
+
+
+#: The licensing of a tag that differs from this checkout's in its expression and both files.
+TAG_FILES: dict[str, bytes | None] = {
+    "LICENSE": b"the licence of the tag\n",
+    "THIRD-PARTY-NOTICES": (SDK / "THIRD-PARTY-NOTICES").read_bytes() + b"An entry only the tag has.\n",
+}
+TAG_PROJECT = 'license = "MIT"\nlicense-files = ["LICENSE", "THIRD-PARTY-NOTICES"]'
+
+
+def test_sdk_distributions_are_checked_against_the_checkout_they_were_built_from(dist, tmp_path):
+    source = sdk_checkout(tmp_path / "tag", TAG_PROJECT, TAG_FILES)
+    tag_metadata = sdk_metadata(License_Expression=["MIT"])
+    write_sdk_wheel(dist, TAG_FILES, tag_metadata)
+    write_sdk_sdist(dist, TAG_FILES, tag_metadata)
+    check = {"project": "slopvac_plugin", "sdist": True, "wheels": 1}
+    prov.check_dist(dist, "1.0.0", **check, source=source)
+    problems = refused(dist, "1.0.0", **check)
+    assert "License-Expression is not the one of packages/slopvac-plugin/pyproject.toml" in problems
+    assert "LICENSE differs from packages/slopvac-plugin/LICENSE" in problems
+    assert "THIRD-PARTY-NOTICES differs from packages/slopvac-plugin/THIRD-PARTY-NOTICES" in problems
+
+
+def test_sdk_distributions_of_this_checkout_are_refused_against_another_tag(dist, tmp_path):
+    source = sdk_checkout(tmp_path / "tag", TAG_PROJECT, TAG_FILES)
+    write_sdk_wheel(dist)
+    write_sdk_sdist(dist)
+    problems = refused(dist, "1.0.0", project="slopvac_plugin", sdist=True, wheels=1, source=source)
+    assert "License-Expression is not the one of packages/slopvac-plugin/pyproject.toml" in problems
+    assert "LICENSE differs from packages/slopvac-plugin/LICENSE" in problems
+
+
+def test_a_tag_that_predates_the_sdk_licensing_checks_fails_closed(dist, tmp_path):
+    # slopvac-plugin-v0.2.0 and v0.2.1 declare `Apache-2.0` and commit no licence files.
+    source = sdk_checkout(tmp_path / "tag", 'license = "Apache-2.0"', {})
+    write_sdk_wheel(dist, {}, sdk_metadata(License_Expression=["Apache-2.0"], License_File=[]))
+    problems = refused(dist, "1.0.0", project="slopvac_plugin", wheels=1, source=source)
+    assert problems == (
+        f"packages/slopvac-plugin/pyproject.toml of {source} names no license-files:"
+        " the tag predates the SDK licensing checks"
+    )
+
+
+def test_the_command_line_checks_against_the_source_checkout(dist, tmp_path):
+    source = sdk_checkout(tmp_path / "tag", TAG_PROJECT, TAG_FILES)
+    write_sdk_wheel(dist, TAG_FILES, sdk_metadata(License_Expression=["MIT"]))
+    argv = [sys.executable, str(SCRIPT), "check-dist", str(dist), "--version", "1.0.0"]
+    argv += ["--project", "slopvac_plugin", "--wheels", "1"]
+    ok = subprocess.run([*argv, "--source", str(source)], capture_output=True, text=True, check=False)
+    assert ok.returncode == 0, ok.stderr
+    bad = subprocess.run(argv, capture_output=True, text=True, check=False)
+    assert bad.returncode == 1
+    assert "LICENSE differs from packages/slopvac-plugin/LICENSE" in bad.stderr
+
+
 @pytest.mark.parametrize("name", ["Slopvac", "slopvac", "SLOPVAC"])
 def test_the_project_name_is_compared_after_pep_503_normalisation(dist, name):
     write_wheel(dist, "3.0.0", "any", name=name)

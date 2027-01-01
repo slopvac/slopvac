@@ -9,8 +9,10 @@ name = "slopvac-plugin"
 version = "0.2.1"
 description = "Python SDK and conformance suite for slopvac plugin protocol v1, on the slopvac-plugin Rust driver."
 readme = "README.md"
-# The SPDX expression of what the wheel holds, and the notices of it. scripts/third_party_notices.py
-# writes THIRD-PARTY-NOTICES and refuses an expression that differs from the one it computes.
+# One SPDX expression for every SDK wheel and the sdist: the licences of all that any of them
+# carries. Some terms apply to one kind of file only: libgcc_s's to the musllinux wheels, and
+# the PCRE2 sources' (BSD-3-Clause) to the sdist. scripts/third_party_notices.py writes
+# THIRD-PARTY-NOTICES and refuses an expression that differs from the one it computes.
 license = "Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND GPL-3.0-or-later WITH GCC-exception-3.1 AND MIT AND MPL-2.0 AND Unicode-3.0 AND Unicode-DFS-2016 AND Zlib"
 license-files = ["LICENSE", "THIRD-PARTY-NOTICES"]
 requires-python = ">=3.11"
@@ -19,7 +21,6 @@ keywords = ["slopvac", "plugin", "json-rpc", "conformance"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Intended Audience :: Developers",
-  "License :: OSI Approved :: Apache Software License",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",

@@ -592,8 +592,12 @@ def test_a_write_waits_for_the_writer_that_holds_the_lock(tmp_path):
     assert (tmp_path / notices.OUTPUT_PATH).read_text() == "new notices\n"
 
 
-def test_the_wheel_declares_no_licence_classifier():
-    wheel = tomllib.loads((ROOT / "crates/slopvac/pyproject.toml").read_text())
+# PEP 639 deprecates licence classifiers beside a License-Expression.
+@pytest.mark.parametrize(
+    "manifest", ["crates/slopvac/pyproject.toml", "packages/slopvac-plugin/pyproject.toml"]
+)
+def test_the_wheel_declares_no_licence_classifier(manifest):
+    wheel = tomllib.loads((ROOT / manifest).read_text())
 
     assert not [c for c in wheel["project"]["classifiers"] if c.startswith("License ::")]
 
