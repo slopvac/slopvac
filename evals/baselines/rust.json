@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "commit": "9e80dd4fcf6a403a589a91fae489270f6865f99e",
+  "commit": "71034d783fbfc6ffa3a260b4eaff03d72a3ce2c6",
   "manifest_sha256": "0546711beca9aa4386c2dfedd841064d22ca535ce90f8871cf7aa4f3379dbd07",
   "human_words": 395045,
   "rules": {
@@ -389,7 +389,7 @@
         "hits": 0,
         "n": 1
       },
-      "human_findings": 12
+      "human_findings": 2
     },
     "core:ai-tells-structure.negative-guarantee-core": {
       "precision": {
