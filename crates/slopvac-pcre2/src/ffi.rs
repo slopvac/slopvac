@@ -96,6 +96,21 @@ unsafe extern "C" {
     ) -> c_int;
 }
 
+// The test seam that the vendored `pcre2_match.c` defines when the `slopvac-scan-counter`
+// feature of `pcre2-sys` is on, as `test-support` sets it (see `vendor/pcre2-sys/VENDOR.md`).
+// It takes no arguments and returns and clears a thread-local count, so it is safe to call.
+#[cfg(feature = "test-support")]
+unsafe extern "C" {
+    safe fn slopvac_pcre2_take_scan_count() -> usize;
+}
+
+/// The subject bytes that the start-up searches of `pcre2_match` read on this thread since the
+/// last call, which clears the count.
+#[cfg(feature = "test-support")]
+pub(crate) fn take_scan_count() -> usize {
+    slopvac_pcre2_take_scan_count()
+}
+
 /// The match callout of a metered pattern: it charges the callout to the [`CallMeter`] that
 /// `data` points to and abandons the match with `PCRE2_ERROR_CALLOUT` once the meter is spent.
 ///

@@ -41,6 +41,37 @@ POSSIBILITY OF SUCH DAMAGE.
 
 #include "pcre2_internal.h"
 
+/* slopvac patch (bead slopvac-8l4.23.266): a test build of slopvac defines
+SLOPVAC_SCAN_COUNTER. It then counts, per thread, the subject code units that the
+memchr() searches of the start-of-match optimizations read, and
+slopvac_pcre2_take_scan_count() returns the count and clears it. Other builds call
+memchr() directly. */
+
+#if defined SLOPVAC_SCAN_COUNTER && PCRE2_CODE_UNIT_WIDTH == 8
+static _Thread_local size_t slopvac_scan_count = 0;
+
+size_t slopvac_pcre2_take_scan_count(void);
+size_t
+slopvac_pcre2_take_scan_count(void)
+{
+  size_t count = slopvac_scan_count;
+  slopvac_scan_count = 0;
+  return count;
+}
+
+static const void *
+slopvac_memchr(const void *s, int c, size_t n)
+{
+  const void *found = memchr(s, c, n);
+  slopvac_scan_count +=
+      (found == NULL) ? n : (size_t)((const uint8_t *)found - (const uint8_t *)s) + 1;
+  return found;
+}
+#define SLOPVAC_MEMCHR slopvac_memchr
+#else
+#define SLOPVAC_MEMCHR memchr
+#endif
+
 
 
 /* These defines enable debugging code */
@@ -7812,11 +7843,6 @@ pcre2_match(const pcre2_code *code, PCRE2_SPTR subject, PCRE2_SIZE length, PCRE2
   BOOL has_req_cu = FALSE;
   BOOL startline;
 
-#if PCRE2_CODE_UNIT_WIDTH == 8
-  PCRE2_SPTR memchr_found_first_cu;
-  PCRE2_SPTR memchr_found_first_cu2;
-#endif
-
   PCRE2_UCHAR first_cu = 0;
   PCRE2_UCHAR first_cu2 = 0;
   PCRE2_UCHAR req_cu = 0;
@@ -8431,11 +8457,6 @@ FRAGMENT_RESTART:
   start_partial = match_partial = NULL;
   mb->hitend = FALSE;
 
-#if PCRE2_CODE_UNIT_WIDTH == 8
-  memchr_found_first_cu = NULL;
-  memchr_found_first_cu2 = NULL;
-#endif
-
   for (;;)
   {
     PCRE2_SPTR new_start_match;
@@ -8524,51 +8545,39 @@ FRAGMENT_RESTART:
 #else
             /* In 8-bit mode, the use of memchr() gives a big speed up, even
             though we have to call it twice in order to find the earliest
-            occurrence of the code unit in either of its cases. Caching is used
-            to remember the positions of previously found code units. This can
-            make a huge difference when the strings are very long and only one
-            case is actually present. */
+            occurrence of the code unit in either of its cases.
 
-            PCRE2_SPTR pp1 = NULL;
-            PCRE2_SPTR pp2 = NULL;
-            PCRE2_SIZE searchlength = end_subject - start_match;
+            slopvac patch (bead slopvac-8l4.23.266): search a chunk at a time, the
+            chunk doubling from 16 code units, and search for the other case only
+            up to the first case's hit, so that a search reads about as far as the
+            earlier of the two. Searching each case over the rest of the subject,
+            with a cache that lasts one pcre2_match() call, reads to the end of the
+            subject on every call when one case is absent, and a caller that makes
+            a call per match then spends time quadratic in the subject length. */
 
-            /* If we haven't got a previously found position for first_cu, or if
-            the current starting position is later, we need to do a search. If
-            the code unit is not found, set it to the end. */
+            PCRE2_SPTR scan = start_match;
+            PCRE2_SIZE chunk = 16;
 
-            if (memchr_found_first_cu == NULL || start_match > memchr_found_first_cu)
+            start_match = end_subject;
+            while (scan < end_subject)
             {
-              pp1 = memchr(start_match, first_cu, searchlength);
-              memchr_found_first_cu = (pp1 == NULL) ? end_subject : pp1;
+              PCRE2_SIZE len = (PCRE2_SIZE)(end_subject - scan);
+              PCRE2_SPTR pp1;
+              PCRE2_SPTR pp2;
+
+              if (len > chunk)
+                len = chunk;
+              pp1 = SLOPVAC_MEMCHR(scan, first_cu, len);
+              pp2 = SLOPVAC_MEMCHR(scan, first_cu2, (pp1 == NULL) ? len : (PCRE2_SIZE)(pp1 - scan));
+              if (pp2 != NULL || pp1 != NULL)
+              {
+                start_match = (pp2 != NULL) ? pp2 : pp1;
+                break;
+              }
+              scan += len;
+              if (chunk <= PCRE2_SIZE_MAX / 4)
+                chunk *= 2;
             }
-
-            /* If the start is before a previously found position, use the
-            previous position, or NULL if a previous search failed. */
-
-            else
-              pp1 = (memchr_found_first_cu == end_subject) ? NULL : memchr_found_first_cu;
-
-            /* Do the same thing for the other case. */
-
-            if (memchr_found_first_cu2 == NULL || start_match > memchr_found_first_cu2)
-            {
-              pp2 = memchr(start_match, first_cu2, searchlength);
-              memchr_found_first_cu2 = (pp2 == NULL) ? end_subject : pp2;
-            }
-
-            else
-            {
-              pp2 = (memchr_found_first_cu2 == end_subject) ? NULL : memchr_found_first_cu2;
-            }
-
-            /* Set the start to the end of the subject if neither case was found.
-            Otherwise, use the earlier found point. */
-
-            if (pp1 == NULL)
-              start_match = (pp2 == NULL) ? end_subject : pp2;
-            else
-              start_match = (pp2 == NULL || pp1 < pp2) ? pp1 : pp2;
 
 #endif /* 8-bit handling */
           }
@@ -8581,7 +8590,7 @@ FRAGMENT_RESTART:
             while (start_match < end_subject && *start_match != first_cu)
               start_match++;
 #else
-            start_match = memchr(start_match, first_cu, end_subject - start_match);
+            start_match = SLOPVAC_MEMCHR(start_match, first_cu, end_subject - start_match);
             if (start_match == NULL)
               start_match = end_subject;
 #endif
@@ -8729,13 +8738,33 @@ FRAGMENT_RESTART:
                 }
               }
 #else  /* 8-bit code units */
+              /* slopvac patch (bead slopvac-8l4.23.266): any hit of either case
+              will do, so search a chunk at a time, as for the first code unit
+              above, rather than for one case over the rest of the subject and then
+              for the other. */
+
               PCRE2_SPTR pp = p;
-              p = memchr(pp, req_cu, end_subject - pp);
-              if (p == NULL)
+              PCRE2_SIZE chunk = 16;
+
+              p = end_subject;
+              while (pp < end_subject)
               {
-                p = memchr(pp, req_cu2, end_subject - pp);
-                if (p == NULL)
-                  p = end_subject;
+                PCRE2_SIZE len = (PCRE2_SIZE)(end_subject - pp);
+                PCRE2_SPTR pp1;
+                PCRE2_SPTR pp2;
+
+                if (len > chunk)
+                  len = chunk;
+                pp1 = SLOPVAC_MEMCHR(pp, req_cu, len);
+                pp2 = SLOPVAC_MEMCHR(pp, req_cu2, (pp1 == NULL) ? len : (PCRE2_SIZE)(pp1 - pp));
+                if (pp2 != NULL || pp1 != NULL)
+                {
+                  p = (pp2 != NULL) ? pp2 : pp1;
+                  break;
+                }
+                pp += len;
+                if (chunk <= PCRE2_SIZE_MAX / 4)
+                  chunk *= 2;
               }
 #endif /* PCRE2_CODE_UNIT_WIDTH != 8 */
             }
@@ -8755,7 +8784,7 @@ FRAGMENT_RESTART:
               }
 
 #else /* 8-bit code units */
-              p = memchr(p, req_cu, end_subject - p);
+              p = SLOPVAC_MEMCHR(p, req_cu, end_subject - p);
               if (p == NULL)
                 p = end_subject;
 #endif

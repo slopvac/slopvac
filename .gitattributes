@@ -13,6 +13,9 @@ packages/slopvac-plugin/THIRD-PARTY-NOTICES text eol=lf
 crates/slopvac/licenses/CC-BY-SA-4.0-legalcode.txt whitespace=-blank-at-eof
 # musl-cross-make's GCC patches, copied byte for byte (scripts/third_party_notices.py).
 packages/slopvac-plugin/licenses/musl-cross-make/** -text -whitespace
+# slopvac's PCRE2 patches, applied byte for byte by vendor/pcre2-sys/update-pcre2: a blank
+# context line is a single space, which git would report as trailing whitespace.
+vendor/pcre2-sys/patches/*.patch -text -whitespace
 # The starter config is compared byte for byte with its generator output.
 crates/slopvac/templates/** text eol=lf
 
