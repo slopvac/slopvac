@@ -3,3 +3,4 @@ source: crates/slopvac-rules/tests/it/core_rules.rs
 expression: out
 ---
 5974	core:ste-procedural.multiple-instructions-per-sentence	0..55	"Coding agents use the CLI to inspect findings and apply"
+6089	core:ste-procedural.instruction-not-imperative	0..23	"Each channel below must"

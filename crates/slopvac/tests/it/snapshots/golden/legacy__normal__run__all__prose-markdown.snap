@@ -257,11 +257,11 @@ expression: "run_record(code, &summary)"
       {
         "category": "ste-words",
         "errors": 0,
-        "findings": 41,
-        "per_100_words": 0.265,
-        "score": 98.1,
+        "findings": 42,
+        "per_100_words": 0.271,
+        "score": 98.0,
         "suggestions": 15,
-        "warnings": 26
+        "warnings": 27
       },
       {
         "category": "terms",
@@ -275,18 +275,18 @@ expression: "run_record(code, &summary)"
     ],
     "documents": 47,
     "errors": 132,
-    "findings": 908,
+    "findings": 909,
     "passed": false,
-    "per_100_words": 5.858,
+    "per_100_words": 5.865,
     "prose": {
       "errors": 87,
-      "findings": 759,
-      "per_100_words": 4.897,
-      "warnings": 241
+      "findings": 760,
+      "per_100_words": 4.903,
+      "warnings": 242
     },
     "score": 76.3,
     "suggestions": 479,
-    "warnings": 297,
+    "warnings": 298,
     "words": 15500
   }
 }

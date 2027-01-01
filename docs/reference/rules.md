@@ -2609,9 +2609,10 @@ Use only permitted word forms
 Do not use a domain verb as a noun
 
 - **Kind.** pattern (a regular expression)
+- **Part of speech.** The `that` group is tagged `DT`. An entry whose group takes no part in the match passes.
 - **Ships as.** off (warning when enabled)
 - **Scope.** sentence
-- **What.** Flags one of those verbs used as a noun after an article.
+- **What.** Flags one of those verbs used as a noun after an article or a determiner such as `each`, `no` or `that`.
 - **Why.** A verb used as a noun reads as an action, and a non-native reader or a translator can parse the sentence wrongly.
 - **Fix.** Replace the word with its noun form, or rewrite the sentence around the verb.
 - **Suppressible with.** `identifier-fidelity`, `code-span`, `quotation`, `api-name`. Any other reason is reported, not honoured.

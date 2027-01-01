@@ -61,7 +61,7 @@ fn matches(engine: &Engine, rule: &str, markdown: &str) -> Vec<String> {
 }
 
 /// Run every row of `cases` for `rule` on one engine, and report all rows that differ.
-fn check(category: &str, rule: &str, cases: &[(&str, &[&str])]) {
+pub(crate) fn check(category: &str, rule: &str, cases: &[(&str, &[&str])]) {
     let engine = engine(category, rule);
     let wrong: Vec<String> = cases
         .iter()

@@ -2,6 +2,10 @@
 source: crates/slopvac-rules/tests/it/core_rules.rs
 expression: out
 ---
+3361	core:ste-procedural.instruction-not-imperative	0..16	"Each\u{a0}user\u{a0}must"
+3362	core:ste-procedural.instruction-not-imperative	0..18	"Each\u{3000}user\u{3000}must"
+3365	core:ste-procedural.instruction-not-imperative	0..14	"Each user must"
+3368	core:ste-procedural.instruction-not-imperative	0..15	"Each\r\nuser must"
 3401	core:ste-procedural.condition-after-command	0..73	"Make\u{a0}sure\u{a0}the\u{a0}migration\u{a0}completed\u{a0}before\u{a0}you\u{a0}restart\u{a0}the\u{a0}worker."
 3402	core:ste-procedural.condition-after-command	0..82	"Make\u{3000}sure\u{3000}the\u{3000}migration\u{3000}completed\u{3000}before\u{3000}you\u{3000}restart\u{3000}the\u{3000}worker."
 3405	core:ste-procedural.condition-after-command	0..66	"Make sure the mİgratİon completed before you restart the worker."
@@ -77,3 +81,5 @@ expression: out
 4049	core:ste-procedural.condition-after-command	0..158	"Release archives carry minisign signatures and GitHub attestations, so you can check that a\ndownload came from the slopvac release pipeline before you run it."
 4108	core:ste-procedural.condition-after-command	0..51	"Run these from the repository root before you push:"
 4125	core:ste-procedural.condition-after-command	0..62	"Run the rule-data tests after changing a rule or its examples:"
+4139	core:ste-procedural.instruction-not-imperative	0..22	"Each such account must"
+4271	core:ste-procedural.instruction-not-imperative	0..23	"Each channel below must"

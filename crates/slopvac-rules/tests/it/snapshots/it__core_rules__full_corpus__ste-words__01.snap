@@ -113,6 +113,7 @@ expression: out
 4124	core:ste-words.obligation-word-substitution	429..435	"should"
 4147	core:ste-words.obligation-word-substitution	275..281	"should"
 4160	core:ste-words.approved-word-substitution	251..258	"require"
+4270	core:ste-words.verb-used-as-noun	107..119	"each install"
 4286	core:ste-words.obligation-word-substitution	1301..1307	"should"
 4288	core:ste-words.obligation-word-substitution	799..805	"should"
 4289	core:ste-words.verb-used-as-noun	943..954	"the install"

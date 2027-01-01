@@ -334,13 +334,13 @@ expression: document
       "budget": 1.5,
       "category": "ste-words",
       "errors": 0,
-      "findings": 3,
-      "gating_per_100_words": 0.183,
+      "findings": 4,
+      "gating_per_100_words": 0.244,
       "over_budget": false,
-      "per_100_words": 0.367,
-      "score": 96.3,
+      "per_100_words": 0.489,
+      "score": 95.1,
       "suggestions": 0,
-      "warnings": 3
+      "warnings": 4
     },
     {
       "budget": null,
@@ -1496,6 +1496,22 @@ expression: document
     {
       "ai_signal": "none",
       "category": "ste-words",
+      "column": 56,
+      "end_column": 65,
+      "end_line": 155,
+      "line": 155,
+      "matched_text": "no deploy",
+      "message": "don't use \"no deploy\" as a noun -- readers can parse it as an action. Use the noun form, or rewrite with the verb",
+      "rule_id": "core:ste-words.verb-used-as-noun",
+      "severity": "warning",
+      "span": {
+        "end": 4077,
+        "start": 4068
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-words",
       "column": 57,
       "end_column": 67,
       "end_line": 157,
@@ -1674,26 +1690,26 @@ expression: document
     "passed": false,
     "reasons": [
       "24 error(s), limit 0",
-      "4.28 severity-weighted findings per 100 words, budget 3.0",
-      "score 49.1, minimum 70.0",
+      "4.34 severity-weighted findings per 100 words, budget 3.0",
+      "score 48.6, minimum 70.0",
       "ai-tells-structure at 3.73 severity-weighted findings per 100 words, budget 0.6"
     ]
   },
   "paragraphs": 90,
   "path": "rule-examples-ai-tells-structure.md",
-  "per_100_words": 10.024,
+  "per_100_words": 10.147,
   "profile": "normal",
   "prose": {
     "errors": 2,
-    "findings": 31,
-    "per_100_words": 3.79,
-    "warnings": 5
+    "findings": 32,
+    "per_100_words": 3.912,
+    "warnings": 6
   },
-  "score": 49.1,
+  "score": 48.6,
   "sentences": 111,
   "suggestions": 36,
-  "total_findings": 82,
+  "total_findings": 83,
   "unchecked": [],
-  "warnings": 22,
+  "warnings": 23,
   "words": 818
 }

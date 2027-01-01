@@ -118,7 +118,7 @@
       "scope": "sentence",
       "match": {
         "kind": "pattern",
-        "pattern": "^\\s*(?:(?:The|This|That|A|An)\\s+\\w+(?:\\s+\\w+)?\\s+(?:must|should|shall|needs?\\s+to|has\\s+to|is\\s+required\\s+to|will\\s+need\\s+to)\\b|(?:You|The\\s+user|The\\s+operator|The\\s+reader)\\s+(?:must|should|shall|will|can|may)\\s+\\w+|It\\s+is\\s+(?:necessary|recommended|required|advisable)\\s+to\\b|(?:The|This|That|A|An)\\s+(?:\\x00|(?<w1>(?:\\w+(?:[-.]\\w+)*)))(?:['’]s)?(?:\\s+(?:\\x00|(?<w2>(?:\\w+(?:[-.]\\w+)*)))(?:['’]s)?)??(?:\\s+(?:\\x00|(?<w3>(?:\\w+(?:[-.]\\w+)*)))(?:['’]s)?)??(?:\\s+(?:\\x00|(?<w4>(?:\\w+(?:[-.]\\w+)*)))(?:['’]s)?)??(?:\\s+(?:\\x00|(?<w5>(?:\\w+(?:[-.]\\w+)*)))(?:['’]s)?)??(?:\\s+(?:\\x00|(?<w6>(?:\\w+(?:[-.]\\w+)*)))(?:['’]s)?)??\\s+(?:must|should|shall|needs?\\s+to|has\\s+to|is\\s+required\\s+to|will\\s+need\\s+to)\\b)",
+        "pattern": "^\\s*(?:(?:The|This|That|A|An|Each|Every|All)\\s+\\w+(?:\\s+\\w+)?\\s+(?:must|should|shall|needs?\\s+to|has\\s+to|is\\s+required\\s+to|will\\s+need\\s+to)\\b|(?:You|The\\s+user|The\\s+operator|The\\s+reader)\\s+(?:must|should|shall|will|can|may)\\s+\\w+|It\\s+is\\s+(?:necessary|recommended|required|advisable)\\s+to\\b|(?:The|This|That|A|An|Each|Every|All)\\s+(?:\\x00|(?<w1>(?:\\w+(?:[-.]\\w+)*)))(?:['’]s)?(?:\\s+(?:\\x00|(?<w2>(?:\\w+(?:[-.]\\w+)*)))(?:['’]s)?)??(?:\\s+(?:\\x00|(?<w3>(?:\\w+(?:[-.]\\w+)*)))(?:['’]s)?)??(?:\\s+(?:\\x00|(?<w4>(?:\\w+(?:[-.]\\w+)*)))(?:['’]s)?)??(?:\\s+(?:\\x00|(?<w5>(?:\\w+(?:[-.]\\w+)*)))(?:['’]s)?)??(?:\\s+(?:\\x00|(?<w6>(?:\\w+(?:[-.]\\w+)*)))(?:['’]s)?)??\\s+(?:must|should|shall|needs?\\s+to|has\\s+to|is\\s+required\\s+to|will\\s+need\\s+to)\\b)",
         "ignore_case": false,
         "pos": [
           {
