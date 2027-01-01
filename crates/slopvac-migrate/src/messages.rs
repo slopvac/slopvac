@@ -369,7 +369,7 @@ pub(crate) enum MigrateText {
     /// The legacy style was added for the levels of the profile.
     #[code("migrate-note-added-style")]
     #[text(
-        "added styles = [\"{style}\"] for the levels of the 2.x {profile} profile, but those that 3.x changed on purpose"
+        "added styles = [\"{style}\"] for the levels of the 2.x {profile} profile, but superficial-ing-analysis is a warning rather than an error under strict and normal"
     )]
     NoteAddedStyle { style: String, profile: String },
     /// A profile switch was folded into the override block that selects the profile.

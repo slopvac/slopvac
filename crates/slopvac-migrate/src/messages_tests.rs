@@ -405,7 +405,7 @@ fn every_sentence_keeps_its_published_text_and_is_registered() {
                 style: s("core:legacy-strict"),
                 profile: s("strict"),
             },
-            "added styles = [\"core:legacy-strict\"] for the levels of the 2.x strict profile, but those that 3.x changed on purpose",
+            "added styles = [\"core:legacy-strict\"] for the levels of the 2.x strict profile, but superficial-ing-analysis is a warning rather than an error under strict and normal",
         ),
         (
             MigrateText::NoteAddedVocabularyStyle {
