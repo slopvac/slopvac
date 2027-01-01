@@ -92,12 +92,26 @@ def test_the_site_links_the_tag_of_the_release_a_candidate_leads_to(
     assert release_tag.release_tag(check_out(tmp_path, candidate, "main")) == "v3.1.0"
 
 
-def test_the_deploy_runs_when_the_release_tag_is_on_the_remote(
-    tmp_path: Path, candidate: Path, output: Path
+def test_the_deploy_of_main_runs_at_the_stable_version_when_its_tag_is_on_the_remote(
+    tmp_path: Path, output: Path
 ) -> None:
+    remote = new_remote(tmp_path)
+    commit(remote, "3.1.0")
+    git(remote, "tag", "v3.1.0")
+    commit(remote, "3.1.0", LATER_EXAMPLE)
+    assert run(check_out(tmp_path, remote, "main"), remote) == 0
+    assert output.read_text() == "deploy=true\n"
+
+
+def test_a_candidate_tree_of_main_is_not_deployed_over_its_release(
+    tmp_path: Path, candidate: Path, output: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # A re-run of a deploy from before the release: the release tag exists, and the tree
+    # at the candidate is older than the one the release published.
     git(candidate, "tag", "v3.1.0")
     assert run(check_out(tmp_path, candidate, "main"), candidate) == 0
-    assert output.read_text() == "deploy=true\n"
+    assert output.read_text() == "deploy=false\n"
+    assert "candidate tree is older than the release" in capsys.readouterr().out
 
 
 def test_the_deploy_is_skipped_with_a_notice_until_the_release_tag_exists(
@@ -191,7 +205,7 @@ def test_a_candidate_tag_is_never_deployed(
     root = check_out(tmp_path, remote, "refs/tags/rc/v3.0.0-rc.1")
     assert run(root, remote, tag="rc/v3.0.0-rc.1") == 1
     assert output.read_text() == ""
-    assert "not a stable release tag" in capsys.readouterr().err
+    assert "not a stable tag" in capsys.readouterr().err
 
 
 def test_a_dispatched_tag_that_is_not_on_the_remote_fails_instead_of_skipping(
@@ -217,4 +231,4 @@ def test_a_release_tag_on_a_commit_of_another_version_is_refused(
     root = check_out(tmp_path, remote, "refs/tags/v3.0.0")
     assert run(root, remote, tag="v3.0.0") == 1
     assert output.read_text() == ""
-    assert "3.0.0-rc.1, not 3.0.0" in capsys.readouterr().err
+    assert '"3.0.0-rc.1", not "3.0.0"' in capsys.readouterr().err

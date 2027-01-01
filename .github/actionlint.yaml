@@ -24,3 +24,8 @@ paths:
   .github/workflows/release-smoke.yml:
     ignore:
       - 'label "ubuntu-24\.04-arm" is unknown'
+  # GitHub documents `concurrency.queue`, which actionlint 1.7.12 and earlier do not know
+  # (rhysd/actionlint#657). Remove with the first actionlint release after v1.7.12.
+  .github/workflows/docs-deploy.yml:
+    ignore:
+      - 'unexpected key "queue" for "concurrency" section'

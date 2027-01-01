@@ -6,17 +6,21 @@
 
 The site describes the release that the workspace version leads to, and links its files at
 the tag ``v<release>`` (build_site.py ``RELEASE_TAG``). A site built before that tag is pushed
-would link a missing tag, so the deploy job of docs-deploy.yml publishes only when the tag
-exists on the remote. Without it, the live site stays as it is.
+would link a missing tag, so the deploy job of docs-deploy.yml publishes main only when the tag
+exists on the remote. Without it, the live site stays as it is. It publishes main only at the
+stable version too: the release PR sets ``X.Y.Z`` and its merge commit is the one tagged, so a
+candidate ``X.Y.Z-rc.N`` whose tag exists is a tree the release has replaced, such as a re-run
+of an old deploy.
 
 ``--tag`` is the path of the post-release dispatch (release-after.yml), which publishes the
 announced release while main may already have moved on. The checkout must be the commit that
-the stable tag ``vX.Y.Z`` names on the remote, and its workspace version must be ``X.Y.Z``; a
-candidate tag, a missing tag or any other checkout fails. In both paths ``--built`` is the
+the stable tag ``vX.Y.Z`` names on the remote, and its workspace version must be ``X.Y.Z``
+(scripts/release/stable_version.py, the check of the release workflows); a candidate tag, a
+missing tag or any other checkout fails. In both paths ``--built`` is the
 commit the site was built from, and it must be the checkout's commit.
 
 Writes ``deploy=true`` or ``deploy=false`` to the file that ``GITHUB_OUTPUT`` names, or to
-standard output without it. A missing tag on main also prints a workflow notice. Exit 0 for
+standard output without it. A skipped deploy of main also prints a workflow notice. Exit 0 for
 either answer, and 1 when the remote cannot be read or a check of the post-release path or of
 the built commit fails, so the job fails instead of skipping the deploy. Uses only the standard
 library and git.
@@ -26,19 +30,18 @@ from __future__ import annotations
 
 import argparse
 import os
-import re
 import subprocess
 import sys
 import tomllib
 from collections.abc import Sequence
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "release"))
+import stable_version
+
 ROOT = Path(__file__).resolve().parents[2]
 # `git ls-remote --exit-code` exits 2 when no ref matches.
 NO_MATCHING_REF = 2
-# The tag of a stable release (scripts/release_provenance.py `_STABLE_TAG`).
-_NUM = r"(?:0|[1-9][0-9]*)"
-STABLE_TAG = re.compile(rf"v(?P<version>{_NUM}\.{_NUM}\.{_NUM})")
 
 
 class CheckError(Exception):
@@ -92,18 +95,29 @@ def checkout_commit(root: Path) -> str:
 
 def check_release_checkout(remote: str, tag: str, root: Path) -> None:
     """Require ``root`` to be the commit of the stable ``tag`` on ``remote``, at its version."""
-    stable = STABLE_TAG.fullmatch(tag)
-    if stable is None:
-        raise CheckError(f"{tag} is not a stable release tag (vX.Y.Z): the site publishes none")
     commit = tag_commit(remote, tag, root)
     if commit is None:
         raise CheckError(f"the release tag {tag} is not on {remote}")
     head = checkout_commit(root)
     if head != commit:
         raise CheckError(f"the checkout is {head}, not {commit}, the commit of {tag}")
-    version = workspace_version(root)
-    if version != stable["version"]:
-        raise CheckError(f"the workspace version at {tag} is {version}, not {stable['version']}")
+    try:
+        manifest = (root / "Cargo.toml").read_bytes()
+    except OSError as err:
+        raise CheckError(f"cannot read the Cargo.toml of {tag}: {err}") from err
+    found = stable_version.problem(tag, manifest)
+    if found is not None:
+        raise CheckError(f"{tag}: {found}")
+
+
+def main_skip_reason(remote: str, root: Path) -> str | None:
+    """Why a build of main at ``root`` must not deploy, or None when it may."""
+    tag = release_tag(root)
+    if tag_commit(remote, tag, root) is None:
+        return f"the release tag {tag} is not on {remote}, and the site links it"
+    if workspace_version(root) != tag.removeprefix("v"):
+        return f"the release tag {tag} is on {remote}, so this candidate tree is older than the release"
+    return None
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -119,18 +133,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             raise CheckError(f"the site was built from {args.built!r}, not from the checkout {head}")
         if args.tag:
             check_release_checkout(args.remote, args.tag, args.root)
-            tag, deploy = args.tag, True
+            skipped = None
         else:
-            tag = release_tag(args.root)
-            deploy = tag_commit(args.remote, tag, args.root) is not None
+            skipped = main_skip_reason(args.remote, args.root)
     except CheckError as err:
         print(f"::error::{err}", file=sys.stderr)
         return 1
-    if not deploy:
-        print(
-            f"::notice::The release tag {tag} is not on {args.remote}: the site links it, "
-            "so this run deploys nothing and the live site stays as it is."
-        )
+    deploy = skipped is None
+    if skipped is not None:
+        print(f"::notice::This run deploys nothing and the live site stays as it is: {skipped}.")
     line = f"deploy={'true' if deploy else 'false'}\n"
     output = os.environ.get("GITHUB_OUTPUT")
     if output:

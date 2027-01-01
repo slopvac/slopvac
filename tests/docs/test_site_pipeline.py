@@ -92,16 +92,19 @@ def test_a_page_that_names_a_release_candidate_fails_the_build() -> None:
     pages = {
         "link.md": f"[x]({repo}/blob/rc/v1.2.3-rc.4/x.md)",
         "version.md": "slopvac 1.2.3-rc.4",
+        "code.md": "Install slopvac `3.0.0-rc.17`, or `slopvac` `3.0.0-rc.17`",
         "action.md": f"uses: {slug}@rc/v1.2.3-rc.4",
         "pypi.md": "pip install slopvac==1.2.3rc4",
         "placeholder.md": "slopvac 1.2.3, and `<version>-rc.<n>`",
         # A plugin's own prerelease and another repository's candidate name no slopvac release.
         "inventory.md": "| fence-tagger | 0.3.0-rc.1 |",
         "plugin.md": "slopvac-plugin 1.2.3-rc.4, [y](https://example.test/blob/rc/v1.2.3-rc.4/y.md)",
+        "plugin-code.md": "slopvac-plugin `1.2.3-rc.4`",
     }
     assert [p.split(":", 1)[0] for p in build_site.candidate_pin_problems(pages)] == [
         "link.md",
         "version.md",
+        "code.md",
         "action.md",
         "pypi.md",
     ]

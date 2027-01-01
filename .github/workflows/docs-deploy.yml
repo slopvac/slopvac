@@ -50,9 +50,15 @@ on:
 permissions:
   contents: read
 
+# Each run builds and deploys in turn, oldest first. The Pages site takes one write at a
+# time, so a running deploy is never cancelled. `queue: max` keeps every pending run: with
+# GitHub's default of one pending run, a push would replace the pending post-release run,
+# the only run that publishes the announced tag. The push that follows a release publishes
+# nothing once main leads to an untagged release (scripts/docs/release_tag.py).
 concurrency:
   group: docs-deploy
   cancel-in-progress: false
+  queue: max
 
 jobs:
   build:

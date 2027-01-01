@@ -1088,11 +1088,12 @@ def schema_id_problems(pages: Pages, site: Site) -> list[str]:
 # own prerelease in the bundled inventory or an example passes.
 _CANDIDATE = r"(?:rc/)?v?\d+\.\d+\.\d+(?:-rc\.|rc)\d+"
 # A link into this repository at a candidate ref, the action pinned to a candidate, or a
-# version pin of slopvac (``slopvac 1.2.3-rc.4``, ``slopvac@1.2.3-rc.4``, ``slopvac==1.2.3rc4``).
+# version pin of slopvac (``slopvac 1.2.3-rc.4``, ``slopvac@1.2.3-rc.4``, ``slopvac==1.2.3rc4``),
+# either part possibly in inline code (``slopvac `1.2.3-rc.4` ``).
 _CANDIDATE_PIN = re.compile(
     rf"{re.escape(REPO_URL)}/[^\s)\"'>]*?{_CANDIDATE}"
     rf"|\b{re.escape(REPO_URL.removeprefix('https://github.com/'))}@{_CANDIDATE}"
-    rf"|\bslopvac(?:@|==|\s+){_CANDIDATE}"
+    rf"|\bslopvac`?(?:@|==|\s+)`?{_CANDIDATE}"
 )
 
 
