@@ -13,6 +13,7 @@ extend-exclude = [
   # The licence texts of third parties, generated verbatim (scripts/third_party_notices.py).
   "crates/slopvac/THIRD-PARTY-NOTICES",
   "crates/slopvac-comments/licenses/",
+  "crates/slopvac/licenses/",
   # The bundled fonts' unicode-range values are hex code points (`U+02BA`).
   "site/src/styles/fonts.css",
   # Third-party text kept verbatim as eval data, plus manifests of hashes.

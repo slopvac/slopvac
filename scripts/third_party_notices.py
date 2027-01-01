@@ -4,21 +4,27 @@
 The binary embeds the CC BY-SA 4.0 tagger model, code ported from prose, PCRE2 and every
 Rust dependency, and a redistributed binary must carry their notices. cargo-about reads the
 licence of each crate that reaches a release target (about.toml); this script adds the
-notices that no crate declares and writes crates/slopvac/THIRD-PARTY-NOTICES. The wheel
+notices that no crate declares and writes crates/slopvac/THIRD-PARTY-NOTICES. Those are
+the model's and the ported code's, the Rust standard library's (from the toolchain of
+rust-toolchain.toml), musl's (the version that toolchain links) and the Unicode licence for
+slopvac's own tables. The wheel
 (`license-files` in crates/slopvac/pyproject.toml) and each cargo-dist archive (`include`
 in dist-workspace.toml) ship that file.
 
     python3 scripts/third_party_notices.py
 
-The file is committed, since maturin and `dist build` cannot generate it; the `notices`
-entry of scripts/generated.py regenerates it and fails on a difference. A missing cargo-about
-is installed under target/tools/ by scripts/install_cargo_about.sh.
+The file is committed, since maturin and `dist build` cannot generate it; the
+`third-party-notices` entry of scripts/generated.py regenerates it and fails on a difference.
+A missing cargo-about is installed under target/tools/ by scripts/install_cargo_about.sh, and
+a missing musl target is added with rustup.
 """
 
 from __future__ import annotations
 
+import html
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -45,6 +51,17 @@ SECTIONS: tuple[tuple[str, str], ...] = (
 UNPUBLISHED = {"tree-sitter-java": "crates/slopvac-comments/licenses/tree-sitter-java.txt"}
 #: In a licence text, the sign that it is a template and not the crate's own file.
 PLACEHOLDER = "<copyright holders>"
+
+#: The musl target of the releases, whose self-contained libc.a their binaries link.
+MUSL_TARGET = "x86_64-unknown-linux-musl"
+#: Upstream licence files that neither a crate nor the toolchain carries.
+LICENSES = "crates/slopvac/licenses"
+#: slopvac's own generated tables of Unicode data; each header names its Unicode version.
+UNICODE_TABLES = (
+    "crates/slopvac-pos/src/unicode_tables.rs",
+    "crates/slopvac-sanitize/src/tables.rs",
+    "crates/slopvac-text/src/unicode_data.rs",
+)
 
 #: Names of licence and notice files that a crate carries beside code it bundles.
 NOTICE_NAMES = ("license", "licence", "copying", "copyright", "notice")
@@ -221,7 +238,107 @@ def is_bundled_notice(path: Path) -> bool:
     return len(path.parts) > 1 or name.startswith("notice")
 
 
-def render(report: dict) -> str:
+def toolchain() -> tuple[Path, str]:
+    """The sysroot and release of the toolchain that rust-toolchain.toml pins."""
+    env = {k: v for k, v in os.environ.items() if k != "RUSTUP_TOOLCHAIN"}
+
+    def run(*args: str) -> str:
+        done = subprocess.run(
+            args, cwd=ROOT, env=env, check=True, stdout=subprocess.PIPE, text=True
+        )
+        return done.stdout
+
+    sysroot = Path(run("rustc", "--print", "sysroot").strip())
+    if not (sysroot / "lib/rustlib" / MUSL_TARGET / "lib/self-contained").is_dir():
+        run("rustup", "target", "add", MUSL_TARGET)
+    return sysroot, run("rustc", "--version").split()[1]
+
+
+def std_section(sysroot: Path, release: str) -> str:
+    """The standard library's two licences, as the toolchain ships them."""
+    doc = sysroot / "share/doc/rust"
+    listing = (doc / "COPYRIGHT-library.html").read_text(encoding="utf-8")
+    # The entry for the directory "." names the holders of the library as a whole.
+    holder = re.search(
+        r"<code>\.</code>.*?<b>Copyright:</b>([^<]+)<", listing, re.DOTALL
+    )
+    if holder is None:
+        raise SystemExit("COPYRIGHT-library.html names no holder of the Rust standard library")
+    mit = plain((doc / "licenses/MIT.txt").read_text(encoding="utf-8")).replace(
+        "<year> <copyright holders>", html.unescape(holder[1].strip())
+    )
+    return "\n\n".join(
+        [
+            heading(f"Rust standard library {release}: MIT or Apache-2.0"),
+            f"From share/doc/rust/ of the Rust {release} toolchain. Some of its files and\n"
+            "dependencies carry other licences, which the toolchain lists in\n"
+            "share/doc/rust/COPYRIGHT-library.html.",
+            mit,
+            plain((doc / "licenses/Apache-2.0.txt").read_text(encoding="utf-8")),
+        ]
+    )
+
+
+def musl_section(sysroot: Path) -> str:
+    """The COPYRIGHT file of the musl version that the toolchain's libc.a holds."""
+    libc = sysroot / "lib/rustlib" / MUSL_TARGET / "lib/self-contained/libc.a"
+    version = musl_version(libc.read_bytes())
+    url = f"https://musl.libc.org/releases/musl-{version}.tar.gz"
+    path = ROOT / LICENSES / f"musl-{version}-COPYRIGHT.txt"
+    if not path.is_file():
+        raise SystemExit(
+            f"the toolchain links musl {version}: copy COPYRIGHT from {url} to "
+            f"{path.relative_to(ROOT).as_posix()}"
+        )
+    return "\n\n".join(
+        [
+            heading(f"musl libc {version}, linked into the static musl binaries: MIT"),
+            f"The file COPYRIGHT of {url}",
+            plain(path.read_text(encoding="utf-8")),
+        ]
+    )
+
+
+def musl_version(archive: bytes) -> str:
+    """The release that musl's version.o holds in ``archive``, a GNU ar file."""
+    offset = len(b"!<arch>\n")
+    while offset + 60 <= len(archive):
+        header = archive[offset : offset + 60]
+        size = int(header[48:58])
+        if header[:16].rstrip() == b"version.lo/":
+            member = archive[offset + 60 : offset + 60 + size]
+            found = re.search(rb"\x00(\d+\.\d+\.\d+)\x00", member)
+            if found:
+                return found[1].decode()
+        offset += 60 + size + size % 2
+    raise SystemExit("libc.a has no version.lo that names a musl release")
+
+
+def unicode_version(table: Path) -> str:
+    """The Unicode version that the header of a generated table names."""
+    head = "\n".join(table.read_text(encoding="utf-8").splitlines()[:5])
+    found = re.search(r"Unicode (?:Character Database )?(\d+\.\d+\.\d+)", head)
+    if found is None:
+        raise SystemExit(f"{table} names no Unicode version in its header")
+    return found[1]
+
+
+def unicode_section() -> str:
+    tables = "\n".join(
+        f"{table}: Unicode {unicode_version(ROOT / table)}" for table in UNICODE_TABLES
+    )
+    return "\n\n".join(
+        [
+            heading("Unicode data in slopvac's own tables: Unicode License V3"),
+            "These generated tables are built from Unicode data:",
+            tables,
+            "The licence, from https://www.unicode.org/license.txt",
+            plain((ROOT / LICENSES / "UNICODE-LICENSE-V3.txt").read_text(encoding="utf-8")),
+        ]
+    )
+
+
+def render(report: dict, sysroot: Path, release: str) -> str:
     parts = [HEADER.rstrip("\n")]
     for title, path in SECTIONS:
         parts += [heading(title), plain((ROOT / path).read_text(encoding="utf-8"))]
@@ -229,11 +346,12 @@ def render(report: dict) -> str:
     parts += [heading("Licence texts of the Rust crates"), licence_texts(report)]
     bundled = bundled_notices(report, "\n\n".join(parts))
     parts += [heading("Licences of code that the Rust crates bundle"), bundled]
+    parts += [std_section(sysroot, release), musl_section(sysroot), unicode_section()]
     return "\n\n".join(parts) + "\n"
 
 
 def main() -> int:
-    OUTPUT.write_text(render(licence_report()), encoding="utf-8")
+    OUTPUT.write_text(render(licence_report(), *toolchain()), encoding="utf-8")
     return 0
 
 

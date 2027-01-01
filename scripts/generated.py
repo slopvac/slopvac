@@ -195,7 +195,8 @@ ENTRIES: tuple[Entry, ...] = (
         outputs=("release-please-config.json", ".release-please-manifest.json"),
     ),
     # The third-party notices that the wheel and the archives ship: every crate's licence from
-    # cargo-about, and the model, prose, PCRE2 and sljit notices.
+    # cargo-about, and the notices of the model, prose, PCRE2, sljit, the Rust standard
+    # library, musl and the Unicode data in the generated tables.
     Entry(
         "third-party-notices",
         (*UV_PY, "scripts/third_party_notices.py"),
