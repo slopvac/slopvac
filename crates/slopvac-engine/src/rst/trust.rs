@@ -11,7 +11,12 @@
 //! - A world-writable directory is skipped.
 //!
 //! The user can name an interpreter in `SLOPVAC_RST_CONVERTER`. It needs an absolute path
-//! outside every project root. Project files never set it.
+//! outside every project root. Project files never set it. A link inside a project root is
+//! under the repository's control, so the path as given must not pass through one either.
+//!
+//! Whichever way it was found, the interpreter runs by the file the check resolved, so a link
+//! that changes after the check cannot redirect the run. The child still sees the path as
+//! named in `argv[0]`, which a virtual environment needs to find its `pyvenv.cfg`.
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -73,11 +78,28 @@ pub struct Skipped {
     pub reason: SkipReason,
 }
 
+/// An interpreter that passed the checks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Trusted {
+    /// The file that runs: the one the check resolved, every link followed.
+    pub program: PathBuf,
+    /// The path as found or named. The child gets it as `argv[0]`, and reports show it.
+    pub named: PathBuf,
+}
+
+impl Trusted {
+    /// `named`, which resolves to `program`.
+    #[must_use]
+    pub const fn new(program: PathBuf, named: PathBuf) -> Self {
+        Self { program, named }
+    }
+}
+
 /// What discovery found.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Discovery {
-    /// The interpreter to run, as found on the search path.
-    pub interpreter: Option<PathBuf>,
+    /// The interpreter to run.
+    pub interpreter: Option<Trusted>,
     /// Everything it passed over.
     pub skipped: Vec<Skipped>,
 }
@@ -115,7 +137,7 @@ fn inside(path: &Path, roots: &[PathBuf]) -> Option<PathBuf> {
 pub fn discover(
     search_path: &OsStr,
     project_roots: &[PathBuf],
-    mut usable: impl FnMut(&Path) -> bool,
+    mut usable: impl FnMut(&Trusted) -> bool,
 ) -> Discovery {
     let roots = canonical_roots(project_roots);
     let mut found = Discovery::default();
@@ -154,52 +176,68 @@ pub fn discover(
         }
         trusted.push(entry);
     }
-    for name in INTERPRETER_NAMES {
-        for dir in &trusted {
-            let Some(candidate) = executable_in(dir, name) else {
-                continue;
-            };
-            // A symlink can lead into the project even from a system directory.
-            if let Some(root) = std::fs::canonicalize(&candidate)
-                .ok()
-                .and_then(|real| inside(&real, &roots))
-            {
-                found.skipped.push(Skipped {
-                    path: candidate,
-                    reason: SkipReason::InsideProject(root),
-                });
-                continue;
-            }
-            if usable(&candidate) {
-                found.interpreter = Some(candidate);
+    let candidates = INTERPRETER_NAMES.iter().flat_map(|name| {
+        trusted
+            .iter()
+            .filter_map(move |dir| executable_in(dir, name))
+    });
+    for candidate in candidates.filter_map(|candidate| resolve_candidate(candidate, &roots)) {
+        match candidate {
+            Ok(trusted) if usable(&trusted) => {
+                found.interpreter = Some(trusted);
                 return found;
             }
-            found.skipped.push(Skipped {
-                path: candidate,
+            Ok(trusted) => found.skipped.push(Skipped {
+                path: trusted.named,
                 reason: SkipReason::NoDocutils,
-            });
+            }),
+            Err(skipped) => found.skipped.push(skipped),
         }
     }
     found
 }
 
+/// `candidate` with its links resolved, or why it is passed over. `None` when it no longer
+/// resolves.
+fn resolve_candidate(candidate: PathBuf, roots: &[PathBuf]) -> Option<Result<Trusted, Skipped>> {
+    let real = std::fs::canonicalize(&candidate).ok()?;
+    // A symlink can lead into the project even from a system directory.
+    Some(match inside(&real, roots) {
+        Some(root) => Err(Skipped {
+            path: candidate,
+            reason: SkipReason::InsideProject(root),
+        }),
+        None => Ok(Trusted::new(real, candidate)),
+    })
+}
+
 /// Check an interpreter the user named.
+///
+/// The path is refused when it, or any directory on it, resolves inside a project root, and
+/// when the file it resolves to lies there.
 ///
 /// # Errors
 /// Returns the reason the path cannot be trusted.
-pub fn check_override(path: &Path, project_roots: &[PathBuf]) -> Result<PathBuf, OverrideError> {
+pub fn check_override(path: &Path, project_roots: &[PathBuf]) -> Result<Trusted, OverrideError> {
     if !path.is_absolute() {
         return Err(OverrideError::NotAbsolute);
     }
-    if !is_executable(path) {
+    let real = std::fs::canonicalize(path).map_err(|_| OverrideError::NotExecutable)?;
+    if !is_executable(&real) {
         return Err(OverrideError::NotExecutable);
     }
     let roots = canonical_roots(project_roots);
-    let real = std::fs::canonicalize(path).map_err(|_| OverrideError::NotExecutable)?;
-    if let Some(root) = inside(&real, &roots) {
+    let steps = path
+        .ancestors()
+        .skip(1)
+        .filter_map(|dir| std::fs::canonicalize(dir).ok());
+    if let Some(root) = std::iter::once(real.clone())
+        .chain(steps)
+        .find_map(|step| inside(&step, &roots))
+    {
         return Err(OverrideError::InsideProject(root));
     }
-    Ok(path.to_owned())
+    Ok(Trusted::new(real, path.to_owned()))
 }
 
 /// `dir/name` when it is an executable file.

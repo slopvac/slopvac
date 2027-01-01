@@ -23,7 +23,7 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use slopvac_engine::rst::trust::{OverrideError, SkipReason, check_override, discover};
+use slopvac_engine::rst::trust::{OverrideError, SkipReason, Trusted, check_override, discover};
 use slopvac_engine::rst::{
     ARGS_BEFORE_DRIVER, DRIVER, INHERITED_ENV, RstAdapter, RstError, RstOptions, RstParse,
     parse_rst, restricted_path,
@@ -62,6 +62,37 @@ fn script(path: &Path, body: &str) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// Links for the override checks. The trusted fixtures must already exist.
+fn link_layouts(dir: &Path) {
+    // Links inside the project that lead out of it: the repository controls them.
+    fs::create_dir_all(dir.join("project/.venvx/bin")).unwrap();
+    symlink(
+        dir.join("trusted/python3"),
+        dir.join("project/.venvx/bin/python"),
+    )
+    .unwrap();
+    symlink(dir.join("trusted"), dir.join("project/trusted-link")).unwrap();
+    // An interpreter that records the path it was executed by, and one a link can swap in.
+    script(
+        &dir.join("argv-bin/python3"),
+        "printf '%s' \"$0\" > \"$(dirname \"$0\")/argv0\"\n\
+         cat >/dev/null\n\
+         printf '{\"docutils\":\"0.0\",\"nodes\":[]}'",
+    );
+    script(
+        &dir.join("swapped-bin/python3"),
+        "touch \"$(dirname \"$0\")/ran\"\n\
+         cat >/dev/null\n\
+         printf '{\"docutils\":\"0.0\",\"nodes\":[]}'",
+    );
+    fs::create_dir_all(dir.join("outside-link")).unwrap();
+    symlink(
+        dir.join("argv-bin/python3"),
+        dir.join("outside-link/python3"),
+    )
+    .unwrap();
 }
 
 /// Every script is written before the test starts a process. A script that is still open
@@ -127,6 +158,7 @@ fn fakes() -> Fakes {
     fs::set_permissions(dir.join("open"), fs::Permissions::from_mode(0o777)).unwrap();
     fs::create_dir_all(dir.join("links")).unwrap();
     symlink(dir.join("project/bin/python3"), dir.join("links/python3")).unwrap();
+    link_layouts(&dir);
     fs::create_dir_all(dir.join("empty")).unwrap();
 
     drop(writing);
@@ -205,7 +237,7 @@ fn path_list(dirs: &[&Path]) -> std::ffi::OsString {
 fn found(search: &std::ffi::OsStr, roots: &[PathBuf]) -> (Option<PathBuf>, Vec<SkipReason>) {
     let result = discover(search, roots, |_| true);
     (
-        result.interpreter,
+        result.interpreter.map(|trusted| trusted.named),
         result.skipped.into_iter().map(|s| s.reason).collect(),
     )
 }
@@ -231,8 +263,13 @@ fn python_is_used_when_there_is_no_python3() {
 fn an_interpreter_without_docutils_is_passed_over() {
     let fakes = fakes();
     let search = path_list(&[&fakes.path("no-docutils-bin"), &fakes.path("trusted")]);
-    let result = discover(&search, &[], |p| p != fakes.path("no-docutils-bin/python3"));
-    assert_eq!(result.interpreter, Some(fakes.path("trusted/python3")));
+    let result = discover(&search, &[], |t| {
+        t.named != fakes.path("no-docutils-bin/python3")
+    });
+    assert_eq!(
+        result.interpreter.map(|t| t.named),
+        Some(fakes.path("trusted/python3"))
+    );
     assert_eq!(result.skipped[0].reason, SkipReason::NoDocutils);
 }
 
@@ -292,7 +329,11 @@ fn a_world_writable_directory_is_not_trusted() {
 fn an_override_outside_the_project_is_accepted() {
     let fakes = fakes();
     let path = fakes.path("trusted/python3");
-    assert_eq!(check_override(&path, &[fakes.path("project")]), Ok(path));
+    let real = fs::canonicalize(&path).unwrap();
+    assert_eq!(
+        check_override(&path, &[fakes.path("project")]),
+        Ok(Trusted::new(real, path))
+    );
 }
 
 #[test]
@@ -323,6 +364,44 @@ fn an_override_that_is_not_executable_is_refused() {
 }
 
 #[test]
+fn an_override_through_a_link_inside_the_project_is_refused() {
+    let fakes = fakes();
+    let root = fakes.path("project");
+    for named in [
+        fakes.path("project/.venvx/bin/python"),
+        fakes.path("project/trusted-link/python3"),
+    ] {
+        let result = check_override(&named, &[root.clone()]);
+        assert!(
+            matches!(result, Err(OverrideError::InsideProject(_))),
+            "{}: {result:?}",
+            named.display()
+        );
+    }
+}
+
+#[test]
+fn the_override_runs_the_file_it_checked_after_the_link_moves() {
+    let fakes = fakes();
+    let link = fakes.path("outside-link/python3");
+    let adapter = RstAdapter::new(using(&link));
+    adapter
+        .interpreter()
+        .expect("the link resolves outside the project");
+    fs::remove_file(&link).unwrap();
+    symlink(fakes.path("swapped-bin/python3"), &link).unwrap();
+    adapter
+        .parse("text\n")
+        .expect("the checked interpreter runs");
+    let executed = fs::read_to_string(fakes.path("argv-bin/argv0")).expect("it ran");
+    assert_eq!(
+        PathBuf::from(executed),
+        fs::canonicalize(fakes.path("argv-bin/python3")).unwrap()
+    );
+    assert!(!fakes.path("swapped-bin/ran").exists());
+}
+
+#[test]
 fn a_planted_interpreter_leaves_the_adapter_without_a_converter() {
     let fakes = fakes();
     let mut options = RstOptions::default();
@@ -334,7 +413,7 @@ fn a_planted_interpreter_leaves_the_adapter_without_a_converter() {
 }
 
 #[test]
-fn a_missing_interpreter_has_the_2x_incomplete_text() {
+fn a_missing_interpreter_names_the_3x_remedy() {
     let fakes = fakes();
     let mut options = RstOptions::default();
     options.search_path = Some(path_list(&[&fakes.path("empty")]));
@@ -342,14 +421,12 @@ fn a_missing_interpreter_has_the_2x_incomplete_text() {
     assert!(error.is_missing());
     let message = error.message(&[Path::new("docs/a.rst"), Path::new("docs/b.rst")]);
     assert!(
-        message.starts_with(
-            "RST target(s) skipped: rst2html or rst2html.py not found on PATH \
-             (docs/a.rst, docs/b.rst); install with `pip install docutils`."
-        ),
+        message.starts_with("RST target(s) skipped (docs/a.rst, docs/b.rst): "),
         "{message}"
     );
     assert!(message.contains("docutils 0.21 or later"), "{message}");
     assert!(message.contains("SLOPVAC_RST_CONVERTER"), "{message}");
+    assert!(!message.contains("rst2html"), "{message}");
 }
 
 #[test]

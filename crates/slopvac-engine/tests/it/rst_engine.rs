@@ -118,10 +118,10 @@ fn a_missing_interpreter_makes_the_document_incomplete() {
     assert_eq!(warnings[0].code.as_str(), "rst-converter-missing");
     assert_eq!(warnings[0].path.as_deref(), Some("docs/notes.rst"));
     assert!(
-        warnings[0].message.as_str().starts_with(
-            "RST target(s) skipped: rst2html or rst2html.py not found on PATH (docs/notes.rst); \
-             install with `pip install docutils`."
-        ),
+        warnings[0]
+            .message
+            .as_str()
+            .contains("SLOPVAC_RST_CONVERTER"),
         "{}",
         warnings[0].message
     );

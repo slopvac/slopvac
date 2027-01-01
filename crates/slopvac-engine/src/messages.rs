@@ -732,7 +732,7 @@ pub(crate) enum EngineDetails {
     /// RST targets need a converter.
     #[code("engine-rst-missing-targets")]
     #[text(
-        "RST target(s) skipped: rst2html or rst2html.py not found on PATH ({paths}); install with `pip install docutils`. slopvac 3.0 reads RST through a Python interpreter that can import docutils 0.21 or later ({detail}). Set {variable} to an absolute interpreter path to choose one."
+        "RST target(s) skipped ({paths}): no trusted Python interpreter can import docutils 0.21 or later ({detail}). Install docutils 0.21 or later in a virtual environment outside the project, and set {variable} to the absolute path of its Python interpreter."
     )]
     RstMissingTargets {
         paths: String,
