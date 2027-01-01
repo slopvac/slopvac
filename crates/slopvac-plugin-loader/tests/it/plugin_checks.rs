@@ -219,6 +219,46 @@ fn a_genre_style_whose_parents_do_not_resolve_is_refused(
     }
 }
 
+/// A style that a genre's `styles` lists applies once, at its place in the list, however a later
+/// style spells it as a parent: a bare `base` and `acme:base` are one style. So `strict`, listed
+/// after `base`, still wins over it.
+#[rstest]
+#[case::bare("base")]
+#[case::qualified("acme:base")]
+fn a_listed_style_keeps_its_place_when_a_later_style_extends_it(#[case] parent: &str) {
+    let leaf = format!("schema_version = 3\nextends = [\"{parent}\"]\n");
+    let dir = plugin(
+        "acme",
+        "genres = [\"g.yaml\"]\nstyles = [\"base.toml\", \"strict.toml\", \"leaf.toml\"]",
+        &[
+            (
+                "g.yaml",
+                "schema_version: 3\nid: g\nstyles: [base, strict, leaf]\n",
+            ),
+            (
+                "base.toml",
+                "schema_version = 3\n[rules]\n\"c.r\" = \"warning\"\n",
+            ),
+            (
+                "strict.toml",
+                "schema_version = 3\n[rules]\n\"c.r\" = \"error\"\n",
+            ),
+            ("leaf.toml", &leaf),
+        ],
+    );
+    let plugins = Plugins::new(vec![load(&dir, Source::Data).unwrap()], &[]).unwrap();
+
+    let chain = plugins.genre_chain("g");
+
+    let levels: Vec<&str> = chain
+        .iter()
+        .flatten()
+        .filter(|s| s.path.first().is_some_and(|h| h == "rules"))
+        .map(|s| s.value.as_str().unwrap_or_default())
+        .collect();
+    assert_eq!(levels, ["warning", "error"], "{chain:?}");
+}
+
 #[test]
 fn a_diamond_of_parents_is_not_a_cycle() {
     let plugins = plugins_with(&[("a", "b, c"), ("b", "d"), ("c", "d"), ("d", "")]).unwrap();

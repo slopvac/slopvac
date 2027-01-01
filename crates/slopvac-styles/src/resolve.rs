@@ -100,7 +100,9 @@ pub fn conflicts(applied: &[(String, Style)], source: &dyn StyleSource) -> Vec<C
 }
 
 /// The styles that `names` activate, in application order: each style after its `extends`,
-/// each once.
+/// each once. Two spellings that [`StyleSource::canonical`] gives one identity, such as a bare
+/// parent `base` and a listed `acme:base`, are one style, shown by the spelling that first
+/// reached it.
 ///
 /// # Errors
 /// Missing or malformed styles and `extends` cycles.
@@ -116,7 +118,7 @@ pub fn apply_order(
         // A style listed explicitly takes the position of its listing even if
         // an earlier style already pulled it in as an ancestor.
         let loaded = &mut state.out;
-        if let Some(pos) = name::listing_position(loaded, name)
+        if let Some(pos) = name::listing_position(loaded, &source.canonical(name))
             && pos + 1 != loaded.len()
         {
             let entry = loaded.remove(pos);
@@ -126,22 +128,24 @@ pub fn apply_order(
     Ok(state
         .out
         .into_iter()
-        .map(|(name, style)| (name.into_string(), style))
+        .map(|(_, name, style)| (name, style))
         .collect())
 }
 
 /// The state threaded through [`expand`].
 #[derive(Default)]
 struct Expansion {
-    /// The styles expanded so far, in application order.
-    out: Vec<(StyleName, Style)>,
-    /// The names in `out`, for constant-time membership.
+    /// The styles expanded so far, in application order: the identity, the spelling that first
+    /// reached the style, and the style.
+    out: Vec<(StyleName, String, Style)>,
+    /// The identities in `out`, for constant-time membership.
     done: HashSet<StyleName>,
-    /// The chain of styles being expanded, for cycle detection.
+    /// The chain of styles being expanded, as spelled, for the cycle error.
     stack: Vec<StyleName>,
-    /// The names in `stack`, for constant-time cycle checks.
+    /// The identities in `stack`, for constant-time cycle checks.
     on_stack: HashSet<StyleName>,
-    /// The styles whose expansion failed with a missing name; one entry per failed style.
+    /// The identities of the styles whose expansion failed with a missing name; one entry per
+    /// failed style.
     failed: HashSet<StyleName>,
     /// The first `NotFound`, the only copy of the missing name.
     first_missing: Option<StyleError>,
@@ -179,14 +183,15 @@ impl Expansion {
 /// - A parent that fails with any other error (cycle, parse, invalid, too large, invalid name)
 ///   stops at once. If a `NotFound` was already recorded, the caller returns that instead;
 ///   otherwise it returns this error.
-/// - Each name is expanded at most once: loaded styles are in `out`, and a style that failed with
-///   a missing name is in `failed`, so a shared ancestor costs one visit and the work stays
-///   linear in the number of styles. The missing name is stored once, not per failed style.
+/// - Each style is expanded at most once, by its identity ([`StyleSource::canonical`]): loaded
+///   styles are in `out`, and a style that failed with a missing name is in `failed`, so a shared
+///   ancestor costs one visit and the work stays linear in the number of styles. The missing name
+///   is stored once, not per failed style.
 fn expand(name: &str, source: &dyn StyleSource, state: &mut Expansion) -> Result<(), Stop> {
-    let key = StyleName::new(name);
+    let key = StyleName::new(&source.canonical(name));
     if state.on_stack.contains(&key) {
         let mut cycle: Vec<String> = state.stack.iter().map(|n| n.as_str().to_owned()).collect();
-        cycle.push(key.into_string());
+        cycle.push(name.to_owned());
         return Err(Stop::Hard(StyleError::Cycle(cycle)));
     }
     if state.done.contains(&key) {
@@ -195,7 +200,7 @@ fn expand(name: &str, source: &dyn StyleSource, state: &mut Expansion) -> Result
     if state.failed.contains(&key) {
         return Err(Stop::Missing);
     }
-    let result = expand_parents(key.clone(), source, state);
+    let result = expand_parents(name, key.clone(), source, state);
     if matches!(result, Err(Stop::Missing)) {
         state.failed.insert(key);
     }
@@ -227,19 +232,16 @@ mod name {
             count(&MEMBERSHIP_WORK);
             &self.0
         }
-
-        /// The name's text, consumed. Counts as one unit of membership work.
-        pub(super) fn into_string(self) -> String {
-            count(&MEMBERSHIP_WORK);
-            self.0
-        }
     }
 
-    /// The position of `name` in `entries`, uncounted. Only `apply_order` calls this: its scan
-    /// is O(listed x styles) by design and is outside the membership bound. Expansion must use
-    /// the counted comparisons above.
-    pub(super) fn listing_position<T>(entries: &[(StyleName, T)], name: &str) -> Option<usize> {
-        entries.iter().position(|(n, _)| n.0 == name)
+    /// The position of the style whose identity is `key` in `entries`, uncounted. Only
+    /// `apply_order` calls this: its scan is O(listed x styles) by design and is outside the
+    /// membership bound. Expansion must use the counted comparisons above.
+    pub(super) fn listing_position<T, U>(
+        entries: &[(StyleName, T, U)],
+        key: &str,
+    ) -> Option<usize> {
+        entries.iter().position(|(n, _, _)| n.0 == key)
     }
 
     impl PartialEq for StyleName {
@@ -277,12 +279,14 @@ mod name {
 #[cfg(test)]
 use name::MEMBERSHIP_WORK;
 
+/// Load `name`, whose identity is `key`, expand its parents into `state.out`, then add it.
 fn expand_parents(
+    name: &str,
     key: StyleName,
     source: &dyn StyleSource,
     state: &mut Expansion,
 ) -> Result<(), Stop> {
-    let style = match source.load(key.as_str()) {
+    let style = match source.load(name) {
         Ok(style) => style,
         Err(err @ StyleError::NotFound(_)) => {
             state.first_missing.get_or_insert(err);
@@ -290,7 +294,7 @@ fn expand_parents(
         }
         Err(err) => return Err(Stop::Hard(err)),
     };
-    state.stack.push(key.clone());
+    state.stack.push(StyleName::new(name));
     state.on_stack.insert(key.clone());
     let mut missing = false;
     for parent in &style.extends {
@@ -310,7 +314,7 @@ fn expand_parents(
         return Err(Stop::Missing);
     }
     state.done.insert(key.clone());
-    state.out.push((key, style));
+    state.out.push((key, name.to_owned(), style));
     Ok(())
 }
 
