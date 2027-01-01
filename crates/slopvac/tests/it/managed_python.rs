@@ -477,6 +477,45 @@ fn nightly_live_add_sync_trust_and_lint_run_the_sdk_plugin_in_its_managed_enviro
     assert_the_plugin_runs_in_its_managed_environment(&world);
 }
 
+/// The plugin directory edited after `sync` and `trust`, with neither run again: its tree has no
+/// environment, so no trust covers its launch, and the reporter's route refuses it with
+/// `plugin-untrusted`, exit 2, before anything spawns (plugins.md, section 8). The plugin lists
+/// no data file here, so the synced-plugin load does not refuse it first.
+#[test]
+fn nightly_live_a_plugin_edited_after_trust_is_refused_as_untrusted_before_it_spawns() {
+    let Some(world) = live() else {
+        return;
+    };
+    let plugin = world.project().join("plugins/acme");
+    fs::write(
+        plugin.join("slopvac-plugin.toml"),
+        MANIFEST.replace("[provides]\ncategories = [\"categories/c.json\"]\n", ""),
+    )
+    .unwrap();
+    for args in [
+        &["plugins", "add", "acme", "--source", "plugins/acme"][..],
+        &["plugins", "sync"],
+        &["plugins", "trust", "acme"],
+    ] {
+        let out = world.slopvac(args);
+        assert_eq!(out.status.code(), Some(0), "{args:?}: {}", stderr(&out));
+    }
+    let mut source = fs::read_to_string(plugin.join("plugin.py")).unwrap();
+    source.push_str("\n# local identity changed\n");
+    fs::write(plugin.join("plugin.py"), source).unwrap();
+
+    let linted = world.slopvac(&["lint", "--format", "plugin:acme:where", "notes.md"]);
+
+    let text = stderr(&linted);
+    assert_eq!(linted.status.code(), Some(2), "{text}");
+    let codes: Vec<&str> = text
+        .lines()
+        .filter_map(|l| l.strip_prefix("error[")?.split_once(']').map(|(c, _)| c))
+        .collect();
+    assert_eq!(codes, ["plugin-untrusted"], "{text}");
+    assert!(linted.stdout.is_empty(), "the reporter rendered");
+}
+
 /// A uv that slopvac already trusts runs from where it is installed, so a launcher that needs
 /// the files beside it keeps working: here a `uv` wrapper that runs `uv-real` from its own
 /// directory, first on `PATH` in a directory only the current user can write.

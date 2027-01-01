@@ -149,6 +149,7 @@ mod lsp_framing;
 mod lsp_project;
 mod lsp_synced_plugins;
 mod managed_python;
+mod managed_python_routes;
 mod messages_registry;
 mod migrate;
 mod migrate_blocklist;
