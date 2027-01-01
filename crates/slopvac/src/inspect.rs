@@ -781,6 +781,32 @@ mod tests {
         assert_eq!(count(true), 2);
     }
 
+    /// profiles.md, "Judgement rules": the review checklist lists a core judgement rule at its
+    /// default level and leaves it out under `explanation`, the genre that turns it off.
+    #[test]
+    fn the_checklist_leaves_out_a_judgement_rule_only_where_the_genre_turns_it_off() {
+        const RULE: &str = "ai-tells-structure.contrastive-inversion-remainder";
+        let core = crate::rule_catalog::core(crate::rule_catalog::Purpose::Describe).unwrap();
+        let catalog = Catalog::from_sets(vec![core]);
+        let picked: Vec<_> = catalog
+            .category_rules()
+            .into_iter()
+            .filter(|(_, r)| r.id().to_string().ends_with(RULE))
+            .collect();
+        assert_eq!(picked.len(), 1, "the core ships {RULE}");
+        let presets = crate::lint_settings::presets();
+        let default = Severities::unconfigured(presets);
+        assert!(
+            rules_md(&picked, &default).contains(RULE),
+            "listed at its default level"
+        );
+        let explanation = default.in_genre("explanation", presets);
+        assert!(
+            !rules_md(&picked, &explanation).contains(RULE),
+            "left out where it is off"
+        );
+    }
+
     /// A rule set of `plugin` with one category `style` that has no rules.
     fn empty_category_of(plugin: &str) -> RuleSet {
         let text = r#"{"schema_version":3,"id":"style","title":"T","description":"D","rules":[]}"#;

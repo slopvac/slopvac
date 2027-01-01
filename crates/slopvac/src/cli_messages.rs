@@ -782,7 +782,7 @@ pub(crate) enum CliPhrase {
     /// Help for `rules --genre`.
     #[code("cli-help-rules-genre")]
     #[text(
-        "Only rules in categories recommended for this genre or a genre it extends, at the levels a document of the genre gets."
+        "Only rules in categories recommended for this genre or a genre it extends, at the levels the genre gives; an override for some files only does not apply."
     )]
     HelpRulesGenre,
     /// Help for `rules --include-excluded`.

@@ -94,7 +94,7 @@ Usage: slopvac rules [OPTIONS]
 | --- | --- |
 | `--category <CATEGORY>` | Only this category. Repeatable. A value that names no category is a usage error (exit 2). |
 | `--kind <KIND>` | Only this match kind. Values: `tokens`, `pattern`, `substitution`, `metric`, `structure`, `capitalization`, `vocabulary`, `judgement`. |
-| `--genre <GENRE>` | Only rules in categories recommended for this genre or a genre it extends, at the levels a document of the genre gets. |
+| `--genre <GENRE>` | Only rules in categories recommended for this genre or a genre it extends, at the levels the genre gives; an override for some files only does not apply. |
 | `--include-excluded` | With --genre, keep rules whose applies_to excludes the genre. |
 | `--format <FORMAT>` | Output format. JSON spells C1 controls and bidirectional characters as `\uXXXX` escapes ([`docs/contract/lint-report.md`](../contract/lint-report.md)). Values: `text`, `json`, `md`. Default: `text`. |
 | `--config <FILE>` | Use this slopvac.toml instead of the nearest one. |

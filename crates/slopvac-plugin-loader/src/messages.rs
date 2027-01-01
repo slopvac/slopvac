@@ -190,8 +190,10 @@ pub(crate) enum PackMessage {
     #[code("plugin-loader-manifest-invalid")]
     #[text("the manifest of plugin `{id}` does not meet the plugin contract")]
     LoaderManifestInvalid { id: String },
-    /// Recipe hooks of more than one plugin claim the same harness. Each plugin's hook can be
-    /// named with its plugin.
+    /// Recipe hooks claim the same harness, so a bare `slopvac setup <harness>` cannot pick one.
+    /// When the hooks belong to more than one plugin, naming a hook with its plugin picks it;
+    /// when they belong to one plugin, no name picks one, and the plugin's manifest has to keep
+    /// one recipe hook per harness.
     #[code("setup-harness-collision")]
     #[message(
         "more than one recipe hook claims the harness `{harness}`: {claimants}; `slopvac setup {harness}` cannot pick one, so name it as `slopvac setup <plugin>:{harness}`"

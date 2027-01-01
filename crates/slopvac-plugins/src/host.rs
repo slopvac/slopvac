@@ -346,6 +346,12 @@ pub struct HostConfig {
     #[cfg(any(test, feature = "test-support"))]
     #[doc(hidden)]
     pub cleanup_hook: Option<CleanupHook>,
+    /// Test seam: called on the thread that looks up the interpreter of a `#!` line, before the
+    /// lookup, so a test can hold the lookup as a mount that does not answer would. A
+    /// production build has no such field.
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub interpreter_lookup_hook: Option<DrainHook>,
     /// Test seam: how long shutdown and a drop wait for the reap and the cleanup after it, from
     /// the start of the wait. Shutdown gives the reap itself five seconds whatever this says. A
     /// production build has no such field and keeps five seconds.
@@ -396,6 +402,8 @@ impl Default for HostConfig {
             written_hook: None,
             #[cfg(any(test, feature = "test-support"))]
             cleanup_hook: None,
+            #[cfg(any(test, feature = "test-support"))]
+            interpreter_lookup_hook: None,
             #[cfg(any(test, feature = "test-support"))]
             cleanup_wait: REAP_WAIT,
         }
@@ -1905,6 +1913,13 @@ impl Plugin {
             error,
             teardown: Teardown::default(),
         })?;
+        #[cfg(unix)]
+        if let Some(error) = interpreter_refusal(spec, &launch, cfg) {
+            return Err(StartError {
+                error,
+                teardown: Teardown::default(),
+            });
+        }
         // The breach is published under the lock that guards the spawn, so a
         // start that waited in its gate cannot spawn after a breach.
         let conn = cfg
@@ -2692,6 +2707,42 @@ fn wait_writable(_stdin: &ChildStdin) {
     thread::sleep(Duration::from_millis(1));
 }
 
+/// Why `launch` cannot start, when its program's `#!` line names an interpreter that does not
+/// exist ([`crate::launch::missing_interpreter`]). The lookup can wait on a mount that does not
+/// answer, so it runs on a thread of its own, outside the run budget's lock, and the start waits
+/// for it no longer than the `initialize` timeout, which a plugin whose `exec` waited as long
+/// would miss too. A lookup past that wait fails the start with `plugin-timeout`; a lookup
+/// thread that cannot start leaves the answer to the launcher.
+#[cfg(unix)]
+fn interpreter_refusal(
+    spec: &PluginSpec,
+    launch: &Launch,
+    cfg: &HostConfig,
+) -> Option<PluginError> {
+    let program = launch.program().to_path_buf();
+    #[cfg(any(test, feature = "test-support"))]
+    let hook = cfg.interpreter_lookup_hook.clone();
+    let (found_tx, found) = bounded::<Option<String>>(1);
+    thread::Builder::new()
+        .spawn(move || {
+            #[cfg(any(test, feature = "test-support"))]
+            if let Some(hook) = &hook {
+                hook.call();
+            }
+            // The start may have stopped waiting; the answer then has no reader.
+            let _ = found_tx.send(crate::launch::missing_interpreter(&program));
+        })
+        .ok()?;
+    match found.recv_timeout(cfg.timeouts.initialize) {
+        Ok(detail) => detail.map(|d| PluginError::SpawnFailed(messages::named(&spec.name, &d))),
+        Err(RecvTimeoutError::Timeout) => Some(PluginError::Timeout {
+            plugin: spec.name.clone(),
+            what: HostPhrase::InterpreterLookup.as_static().to_owned(),
+        }),
+        Err(RecvTimeoutError::Disconnected) => None,
+    }
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "the catalog calls take more lines than the former literals; the body is unchanged"
@@ -2701,13 +2752,6 @@ fn spawn(spec: &PluginSpec, mut launch: Launch, cfg: &HostConfig) -> Result<Conn
         error: PluginError::SpawnFailed(messages::named(&spec.name, &e.to_string())),
         teardown: Teardown::default(),
     };
-    #[cfg(unix)]
-    if let Some(detail) = crate::launch::missing_interpreter(launch.program()) {
-        return Err(StartError {
-            error: PluginError::SpawnFailed(messages::named(&spec.name, &detail)),
-            teardown: Teardown::default(),
-        });
-    }
     let mut cmd = plugin_command(spec, &launch, cfg).map_err(|error| StartError {
         error,
         teardown: Teardown::default(),

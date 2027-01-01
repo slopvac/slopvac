@@ -1878,22 +1878,12 @@ fn rules_for_a_genre_shows_the_levels_lint_resolves_for_that_genre() {
         dir.path(),
         &["lint", "--explain-config", "--format", "json", "doc.md"],
     );
-    let settings = explained["inputs"][0]["settings"]
+    let key = format!("rules.\"{GENRE_OFF_RULE}\"");
+    let lint_level = explained["inputs"][0]["settings"]
         .as_array()
-        .expect("settings");
-    let mut compared = 0;
-    for setting in settings {
-        let key = setting["key"].as_str().expect("key");
-        let Some(rule) = key
-            .strip_prefix("rules.\"")
-            .and_then(|k| k.strip_suffix('"'))
-        else {
-            continue;
-        };
-        if let (Some(level), Some(value)) = (levels.get(rule), setting["value"].as_str()) {
-            assert_eq!(*level, value, "rules level of {rule}");
-            compared += 1;
-        }
-    }
-    assert!(compared > 0, "no rule level to compare: {explained}");
+        .expect("settings")
+        .iter()
+        .find(|setting| setting["key"] == key.as_str())
+        .and_then(|setting| setting["value"].as_str());
+    assert_eq!(lint_level, Some("off"), "lint level: {explained}");
 }

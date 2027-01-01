@@ -951,6 +951,11 @@ pub(crate) enum HostPhrase {
     #[code("plugins-host-write-blocked")]
     #[text("the write to the plugin blocked")]
     WriteBlocked,
+    /// The lookup of the interpreter that a plugin program's `#!` line names did not end in
+    /// time, so the plugin was not started.
+    #[code("plugins-host-interpreter-lookup")]
+    #[text("the lookup of the `#!` interpreter did not end")]
+    InterpreterLookup,
     /// No request slot became free.
     #[code("plugins-host-no-slot")]
     #[text("no request slot became free")]
