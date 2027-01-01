@@ -177,6 +177,71 @@ fn a_neighbour_search_reads_each_token_of_a_block_a_bounded_number_of_times() {
     );
 }
 
+/// The neighbour tables built and the tokens read for them while linting `text`.
+fn neighbour_work(engine: &Engine, text: &str) -> (usize, usize, Vec<String>) {
+    let before = slopvac_engine::pos_neighbour_tables();
+    let (visits, found) = neighbour_visits(engine, text);
+    (
+        slopvac_engine::pos_neighbour_tables() - before,
+        visits,
+        found,
+    )
+}
+
+/// A rule whose scope cuts one paragraph into sentences or lines reads the neighbours of the
+/// paragraph's tagged tokens. Each sentence or line holds one candidate, and the table of the
+/// paragraph is built once for all of them: doubling the paragraph at most doubles the reads.
+#[rstest]
+#[case::sentence("sentence", "It is supported. ")]
+#[case::body_sentence("body-sentence", "It is supported. ")]
+#[case::raw_with_soft_breaks("raw", "It is supported.\n")]
+fn a_paragraph_builds_one_neighbour_table_for_all_its_match_units(
+    #[case] scope: &str,
+    #[case] sentence: &str,
+) {
+    let engine = engine(&[rule(
+        "passive",
+        &json!({
+            "kind": "pattern", "ignore_case": false, "pattern": r"\b(?<be>is)\b",
+            "pos": [{"group": "be", "token": "next", "tags": ["VBN"]}],
+        }),
+        &json!({"scope": scope}),
+    )]);
+    let (short_tables, short, found) = neighbour_work(&engine, &sentence.repeat(100));
+    assert_eq!(found, vec!["is"; 100]);
+    let (long_tables, long, found) = neighbour_work(&engine, &sentence.repeat(200));
+    assert_eq!(found, vec!["is"; 200]);
+    assert_eq!((short_tables, long_tables), (1, 1));
+    assert!(
+        long <= 2 * short + 2,
+        "{long} reads at 200 sentences, {short} at 100"
+    );
+}
+
+/// Rules of different scopes whose entries look the same way past the same tags read one
+/// table for the paragraph they share.
+#[test]
+fn rules_of_every_scope_share_the_neighbour_table_of_a_paragraph() {
+    let passive_in = |id: &str, scope: &str| {
+        rule(
+            id,
+            &json!({
+                "kind": "pattern", "ignore_case": false, "pattern": r"\b(?<be>is)\b",
+                "pos": [{"group": "be", "token": "next", "tags": ["VBN"]}],
+            }),
+            &json!({"scope": scope}),
+        )
+    };
+    let engine = engine(&[
+        passive_in("in-prose", "prose"),
+        passive_in("in-sentence", "sentence"),
+        passive_in("in-raw", "raw"),
+    ]);
+    let (tables, _, found) = neighbour_work(&engine, &"It is supported.\n".repeat(10));
+    assert_eq!(found.len(), 30);
+    assert_eq!(tables, 1);
+}
+
 fn tag_passes(engine: &Engine, text: &str) -> usize {
     let before = slopvac_engine::pos_tag_passes();
     engine.lint(&Input::markdown("a.md", text)).unwrap();

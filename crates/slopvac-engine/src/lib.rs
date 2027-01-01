@@ -129,7 +129,7 @@ pub use matching::{allowlist_lowerings, allowlist_occurrence_lists};
 pub use messages::{detail_entries, notice_entries, phrase_entries, refusal_entries, text_entries};
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]
-pub use pos::{pos_neighbour_visits, pos_tag_passes};
+pub use pos::{pos_neighbour_tables, pos_neighbour_visits, pos_tag_passes};
 pub use score::{CategoryInfo, Scoring, score_document, score_document_counting};
 pub use settings::{CategoryDials, Level, Mode, Settings, Thresholds};
 #[cfg(feature = "test-counters")]

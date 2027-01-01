@@ -2247,6 +2247,8 @@ struct Memo {
     gates: RefCell<HashMap<(usize, usize), Rc<PreparedGate>>>,
     /// The part-of-speech tags of the document.
     pos_tags: std::cell::OnceCell<crate::pos::DocumentTags>,
+    /// The neighbour tags of the document's prose units that the `pos` rules read.
+    pos_neighbours: RefCell<crate::pos::Neighbours>,
 }
 
 /// A rule's context gate, prepared for one tag index.
@@ -2757,10 +2759,10 @@ impl Run<'_> {
             return Ok(Vec::new());
         }
         let tags = self.pos_tags()?;
-        let mut neighbours = crate::pos::Neighbours::default();
+        let neighbours = &mut *self.memo.pos_neighbours.borrow_mut();
         Ok(candidates
             .into_iter()
-            .filter(|c| tags.passes(loaded.pos_conditions(), &c.groups, unit, &mut neighbours))
+            .filter(|c| tags.passes(loaded.pos_conditions(), &c.groups, unit, neighbours))
             .map(|c| c.range)
             .collect())
     }

@@ -6,6 +6,7 @@
 //! see the same word as Vale. A document is tagged only when a rule asks, so a run without a
 //! vocabulary rule or a `pos` rule never calls the tagger.
 
+use std::collections::HashMap;
 use std::ops::Range;
 
 use slopvac_model::Span;
@@ -89,7 +90,7 @@ impl DocumentTags {
     /// Whether every entry of `conditions` passes for a match whose entry groups span
     /// `groups` in `unit`: a group's token has a tag the entry accepts, or its neighbour has.
     /// An unset group passes; a group that spans no single token fails. `neighbours` keeps the
-    /// neighbour tags of each entry across the matches of one rule.
+    /// neighbour tags of each prose unit across the rules and match units of one document.
     pub(crate) fn passes(
         &self,
         conditions: &[PosCondition],
@@ -97,61 +98,55 @@ impl DocumentTags {
         unit: &Unit<'_>,
         neighbours: &mut Neighbours,
     ) -> bool {
-        conditions
-            .iter()
-            .enumerate()
-            .zip(groups)
-            .all(|((index, entry), group)| {
-                let Some(range) = group else { return true };
-                let Some((u, i)) = self.token_at(unit.span(range)) else {
-                    return false;
-                };
-                let tokens = self.unit(u);
-                let tag = match entry.token {
-                    None => tokens[i].tag,
-                    Some(direction @ (PosNeighbour::Previous | PosNeighbour::Next)) => {
-                        neighbours.of(index, entry, direction, u, tokens)[i]
-                    }
-                    // A neighbour this engine does not know cannot be read, so the entry fails.
-                    Some(_) => return false,
-                };
-                match tag {
-                    Some(tag) => entry.accepts(tag),
-                    // No token, or a tag no list names: none of the listed tags.
-                    None => entry.accepts_none(),
+        conditions.iter().zip(groups).all(|(entry, group)| {
+            let Some(range) = group else { return true };
+            let Some((u, i)) = self.token_at(unit.span(range)) else {
+                return false;
+            };
+            let tokens = self.unit(u);
+            let tag = match entry.token {
+                None => tokens[i].tag,
+                Some(direction @ (PosNeighbour::Previous | PosNeighbour::Next)) => {
+                    neighbours.of(entry, direction, u, tokens)[i]
                 }
-            })
+                // A neighbour this engine does not know cannot be read, so the entry fails.
+                Some(_) => return false,
+            };
+            match tag {
+                Some(tag) => entry.accepts(tag),
+                // No token, or a tag no list names: none of the listed tags.
+                None => entry.accepts_none(),
+            }
+        })
     }
 }
 
-/// The neighbour tag that each token of one prose unit reads for each entry of one rule, built
-/// for an entry and unit on first use. Each match of the rule then reads its neighbour at once,
-/// and a block of matches does not rescan, for each match, the tokens an entry skips.
+/// The neighbour tag that each token of a prose unit reads, for each direction and skip set
+/// that an entry of a rule asks. A table is built for a prose unit on first use and kept for the
+/// document, so the sentences or lines a rule's scope cuts from one unit, and every rule with the
+/// same direction and skip set, read one table: a block of matches does not rescan the tokens an
+/// entry skips for each match or for each match unit.
 #[derive(Default)]
 pub(crate) struct Neighbours {
-    /// By entry index: the unit the tags are for, and the neighbour tag of each of its tokens.
-    entries: Vec<Option<(usize, Vec<Option<PennTag>>)>>,
+    /// By direction, sorted skip tags and prose unit: the neighbour tag of each token.
+    tables: HashMap<(PosNeighbour, Vec<PennTag>, usize), Vec<Option<PennTag>>>,
 }
 
 impl Neighbours {
-    /// The neighbour tag of each token of `tokens`, unit `u`, for `entry` at `index`, looking
-    /// in `direction`.
+    /// The neighbour tag of each token of `tokens`, prose unit `u`, for `entry`, looking in
+    /// `direction`.
     fn of(
         &mut self,
-        index: usize,
         entry: &PosCondition,
         direction: PosNeighbour,
         u: usize,
         tokens: &[Token],
     ) -> &[Option<PennTag>] {
-        if self.entries.len() <= index {
-            self.entries.resize_with(index + 1, || None);
-        }
-        let slot = &mut self.entries[index];
-        if slot.as_ref().is_none_or(|(built, _)| *built != u) {
-            *slot = Some((u, neighbour_tags(entry, direction, tokens)));
-        }
-        slot.as_ref().map_or(&[], |(_, tags)| tags.as_slice())
+        let mut skip: Vec<PennTag> = entry.skip.iter().flatten().copied().collect();
+        skip.sort_unstable();
+        self.tables
+            .entry((direction, skip, u))
+            .or_insert_with(|| neighbour_tags(entry, direction, tokens))
     }
 }
 
@@ -164,6 +159,7 @@ fn neighbour_tags(
     direction: PosNeighbour,
     tokens: &[Token],
 ) -> Vec<Option<PennTag>> {
+    count_neighbour_table();
     let mut tags = vec![None; tokens.len()];
     let mut nearest = None;
     let mut visit = |i: usize| {
@@ -228,3 +224,27 @@ fn count_neighbour_visit() {
 
 #[cfg(not(feature = "test-counters"))]
 const fn count_neighbour_visit() {}
+
+#[cfg(feature = "test-counters")]
+thread_local! {
+    /// Neighbour tables built on this thread, one for each `pos` entry test and prose unit.
+    static NEIGHBOUR_TABLES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The neighbour tables built so far on this thread. A test lints a document and reads the
+/// difference to see that a prose unit's table is built once, not once for each sentence or
+/// line of it that a rule reads.
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+#[must_use]
+pub fn pos_neighbour_tables() -> usize {
+    NEIGHBOUR_TABLES.get()
+}
+
+#[cfg(feature = "test-counters")]
+fn count_neighbour_table() {
+    NEIGHBOUR_TABLES.set(NEIGHBOUR_TABLES.get() + 1);
+}
+
+#[cfg(not(feature = "test-counters"))]
+const fn count_neighbour_table() {}
