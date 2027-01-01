@@ -259,6 +259,7 @@ FLAG_ENV = {
     "LINT": "lint",
     "DOCS": "docs",
     "DOCS_SITE": "docs-site",
+    "SDK_SDIST": "sdk-sdist",
     "DIAGRAM_ADAPTER": "diagram-adapter",
     "PLUGINS": "plugins",
     "A11Y": "a11y",
@@ -350,6 +351,27 @@ def test_an_example_workflow_alone_selects_the_docs_site_build(path):
     assert "docs-site" in selected(classes_of([path]))
 
 
+# The sdist keeps the root manifest and lockfile, so a change to either alone can break it.
+@pytest.mark.parametrize(
+    "path",
+    [
+        "Cargo.toml",
+        "Cargo.lock",
+        "vendor/pcre2-sys/build.rs",
+        "packages/slopvac-plugin/pyproject.toml",
+        "crates/slopvac-plugin-py/src/lib.rs",
+        "crates/slopvac-plugin/Cargo.toml",
+        "crates/slopvac-fs/src/lib.rs",
+    ],
+)
+def test_a_change_to_what_the_sdk_sdist_packs_alone_selects_the_sdist_build(path):
+    assert "sdk-sdist" in selected(classes_of([path]))
+
+
+def test_a_change_outside_the_sdk_sdist_does_not_select_the_sdist_build():
+    assert "sdk-sdist" not in selected(classes_of(["crates/slopvac-engine/src/lib.rs"]))
+
+
 LANES = {"test-sdk", "test-tools", "test-contracts"}
 RUST_JOBS = {
     "rust-static",
@@ -364,6 +386,7 @@ RUST_JOBS = {
     [
         (set(), set()),
         ({"docs-site"}, {"docs-site"}),
+        ({"sdk-sdist"}, {"sdk-sdist"}),
         ({"action"}, {"action-contract"}),
         ({"diagram-adapter"}, {"pytest"}),
         # The plugin checks are steps of fast-checks, which always runs.
