@@ -7,3 +7,4 @@ expression: out
 6173	core:prose-craft.versions	9200..9213	"newer version"
 6173	core:prose-craft.versions	9411..9419	"or older"
 6174	core:prose-craft.relative-date	1043..1051	"recently"
+6204	core:prose-craft.redundancy	5830..5844	"group together"

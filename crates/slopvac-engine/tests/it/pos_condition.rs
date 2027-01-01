@@ -1,0 +1,188 @@
+//! The `pos` entries of a pattern rule: each tests the Penn tag of one token of a match, and
+//! the engine tags a document once, only when a rule asks.
+//!
+//! The expected tags are linguistic facts worked out apart from the code: a verb follows a
+//! subject pronoun (`it prints`), a noun follows a determiner or a verb (`the plan`, `writes
+//! reports`), `not` and `very` are adverbs, and `supported` after `is` is a participle.
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+
+use crate::common;
+
+use common::{category, engine, matched, rule, ruleset, settings};
+use rstest::rstest;
+use serde_json::{Value, json};
+use slopvac_engine::{Engine, Input};
+use slopvac_rules::PennTag;
+
+const VERBS: [&str; 7] = ["MD", "VB", "VBD", "VBG", "VBN", "VBP", "VBZ"];
+
+fn pattern(id: &str, pattern: &str, pos: &Value) -> Value {
+    rule(
+        id,
+        &json!({"kind": "pattern", "ignore_case": false, "pattern": pattern, "pos": pos}),
+        &json!({}),
+    )
+}
+
+/// A word in `-s` that the tagger reads as a verb in the third person.
+fn verb_in_s() -> Value {
+    pattern(
+        "verb-s",
+        r"\b(?<word>[a-z]+s)\b",
+        &json!([{"group": "word", "tags": ["VBZ"]}]),
+    )
+}
+
+/// `only` before a verb in `-s`, with no verb just before `only`.
+fn only_verb() -> Value {
+    pattern(
+        "only-verb",
+        r"\b(?<only>only)\s+(?<verb>[a-z]+s)\b",
+        &json!([
+            {"group": "verb", "tags": ["VBZ"]},
+            {"group": "only", "token": "previous", "not_tags": VERBS},
+        ]),
+    )
+}
+
+/// `is` or `are` before a participle, past any adverbs, `not` included.
+fn passive() -> Value {
+    pattern(
+        "passive",
+        r"\b(?<be>is|are)\b",
+        &json!([{"group": "be", "token": "next", "skip": ["RB", "RBR", "RBS"], "tags": ["VBN"]}]),
+    )
+}
+
+fn lint(engine: &Engine, text: &str) -> Vec<String> {
+    matched(&engine.lint(&Input::markdown("a.md", text)).unwrap())
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
+}
+
+#[rstest]
+#[case::verb_after_a_pronoun(verb_in_s(), "It prints files.", &["prints"])]
+#[case::noun_after_a_determiner(verb_in_s(), "Read the logs.", &[])]
+#[case::verb_not_after_a_verb(only_verb(), "It only prints the plan.", &["only prints"])]
+#[case::noun_after_a_verb(only_verb(), "Slopvac writes only reports.", &[])]
+#[case::start_of_the_text_has_no_previous_token(only_verb(), "only prints the plan", &["only prints"])]
+#[case::participle_after_be(passive(), "It is supported.", &["is"])]
+#[case::participle_past_not(passive(), "It is not supported.", &["is"])]
+#[case::participle_past_two_adverbs(passive(), "It is very well supported.", &["is"])]
+#[case::adjective_past_not(passive(), "It is not ready.", &[])]
+#[case::no_next_token(passive(), "It is", &[])]
+fn an_entry_tests_the_tag_of_its_token(
+    #[case] rule: Value,
+    #[case] text: &str,
+    #[case] want: &[&str],
+) {
+    assert_eq!(lint(&engine(&[rule]), text), want);
+}
+
+#[test]
+fn a_group_that_spans_part_of_a_token_fails() {
+    let rule = pattern(
+        "part",
+        r"\b(?<stem>print)s\b",
+        &json!([{"group": "stem", "not_tags": ["NN"]}]),
+    );
+    assert_eq!(
+        lint(&engine(&[rule]), "It prints files."),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn an_unset_optional_group_passes_its_entry() {
+    let rule = pattern(
+        "optional",
+        r"\b(?:(?<adverb>very)\s+)?(?<verb>prints)\b",
+        &json!([
+            {"group": "adverb", "tags": ["NN"]},
+            {"group": "verb", "tags": ["VBZ"]},
+        ]),
+    );
+    let engine = engine(&[rule]);
+    assert_eq!(lint(&engine, "It prints files."), ["prints"]);
+    assert_eq!(lint(&engine, "It very prints files."), Vec::<String>::new());
+}
+
+#[test]
+fn inline_code_is_masked_before_tagging() {
+    // The masked span reads as a word, so `prints` after it is read in context; the code
+    // itself has no token, so a group inside it never aligns.
+    let engine = engine(&[verb_in_s()]);
+    assert_eq!(lint(&engine, "It prints `files`."), ["prints"]);
+    assert_eq!(lint(&engine, "Run `it prints` now."), Vec::<String>::new());
+}
+
+fn tag_passes(engine: &Engine, text: &str) -> usize {
+    let before = slopvac_engine::pos_tag_passes();
+    engine.lint(&Input::markdown("a.md", text)).unwrap();
+    slopvac_engine::pos_tag_passes() - before
+}
+
+#[test]
+fn a_document_is_tagged_once_for_every_pos_rule() {
+    let engine = engine(&[verb_in_s(), only_verb(), passive()]);
+    let text = "It only prints the plan.\n\nIt is not supported.\n\nIt reads files.\n";
+    assert_eq!(tag_passes(&engine, text), 1);
+    let mut found = lint(&engine, text);
+    found.sort();
+    // `is` is a verb in `-s` too.
+    assert_eq!(found, ["is", "is", "only prints", "prints", "reads"]);
+}
+
+#[test]
+fn a_run_without_a_pos_rule_never_tags() {
+    let engine = engine(&[common::tokens("plain", "prints", &json!({}))]);
+    assert_eq!(tag_passes(&engine, "It only prints the plan."), 0);
+}
+
+#[test]
+fn a_document_without_a_candidate_is_not_tagged() {
+    let engine = engine(&[passive()]);
+    assert_eq!(tag_passes(&engine, "It was not supported."), 0);
+}
+
+#[test]
+fn the_vocabulary_sweep_reads_the_same_tags() {
+    let vocabulary = rule(
+        "word-outside-controlled-vocabulary",
+        &json!({"kind": "vocabulary", "check": "word-outside-controlled-vocabulary"}),
+        &json!({}),
+    );
+    let blocklist = slopvac_terms::Blocklist::parse(
+        "b.toml",
+        "toml",
+        "schema_version = 3\n[[entries]]\nword = \"prints\"\npos = \"verb\"\nreason = \"r\"\n",
+    )
+    .unwrap();
+    let engine = Engine::new(
+        vec![ruleset(vec![
+            category("cat", &[verb_in_s()]),
+            category("ste-words", &[vocabulary]),
+        ])],
+        settings(),
+    )
+    .unwrap()
+    .with_blocklist(&blocklist)
+    .unwrap();
+    let text = "It prints files.";
+    assert_eq!(tag_passes(&engine, text), 1);
+    assert_eq!(lint(&engine, text), ["prints", "prints"]);
+}
+
+/// The rule schema's tag set is the set of tags the shipped model can give, so no rule names
+/// a tag that never occurs and no token carries a tag a rule cannot name.
+#[test]
+fn the_tag_set_is_the_models() {
+    let names: Vec<&str> = PennTag::ALL.iter().map(|t| t.as_str()).collect();
+    assert_eq!(names, slopvac_pos::Tagger::english().tagset());
+}

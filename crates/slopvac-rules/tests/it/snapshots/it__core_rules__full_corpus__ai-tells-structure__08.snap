@@ -4,3 +4,9 @@ expression: out
 ---
 6170	core:ai-tells-structure.staccato-negative-parallel-frames	11160..11200	"not be confirmed. No issue was filed.\n  "
 6170	core:ai-tells-structure.negative-guarantee-core	17837..17867	"A category level never reaches"
+6173	core:ai-tells-structure.only-verb-restriction	5230..5242	"only reports"
+6204	core:ai-tells-structure.staccato-negative-parallel-frames	11160..11200	"not be confirmed. No issue was filed.\n  "
+6204	core:ai-tells-structure.negative-guarantee-core	17824..17854	"A category level never reaches"
+6206	core:ai-tells-structure.only-verb-restriction	5307..5315	"only its"
+6206	core:ai-tells-structure.only-verb-restriction	5393..5401	"only its"
+6207	core:ai-tells-structure.contrastive-appositive	4456..4517	"The error is a parser failure, not a syntax error in the file"

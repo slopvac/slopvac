@@ -180,6 +180,28 @@ impl Pattern {
     pub fn is_match(&self, text: &str) -> Result<bool, TextError> {
         Ok(self.0.is_match(text)?)
     }
+
+    /// The index of the capture group that `name` names, or `None` when no group has that
+    /// name or several groups share it.
+    #[must_use]
+    pub fn group_index(&self, name: &str) -> Option<usize> {
+        self.0.group_index(name)
+    }
+
+    /// Every non-overlapping match, left to right, as [`Pattern::find_all`] finds them, each
+    /// with the byte range of every capture group: index 0 is the match, and an unset group
+    /// is `None`.
+    pub fn captures_all(
+        &self,
+        text: &str,
+    ) -> Result<Vec<Vec<Option<std::ops::Range<usize>>>>, TextError> {
+        Ok(self
+            .0
+            .captures_all(text)?
+            .into_iter()
+            .map(|c| (0..c.len()).map(|i| c.get(i)).collect())
+            .collect())
+    }
 }
 
 /// Why a search of a [`MeteredPattern`] did not complete.

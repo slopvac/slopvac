@@ -2,6 +2,7 @@
 source: crates/slopvac-rules/tests/it/core_rules.rs
 expression: out
 ---
+5905	core:ai-tells-structure.only-verb-restriction	4771..4783	"only reports"
 5971	core:ai-tells-structure.staccato-negative-parallel-frames	10623..10663	"not be confirmed. No issue was filed.\n  "
 5971	core:ai-tells-structure.negative-guarantee-core	16971..17001	"A category level never reaches"
 5972	core:ai-tells-structure.negative-guarantee-nothing	4669..4683	"writes nothing"
@@ -35,9 +36,12 @@ expression: out
 6065	core:ai-tells-structure.only-verb-restriction	10..22	"only returns"
 6068	core:ai-tells-structure.only-verb-restriction	10..22	"only returns"
 6069	core:ai-tells-structure.only-verb-restriction	14..26	"only returns"
+6070	core:ai-tells-structure.only-verb-restriction	19..31	"only returns"
 6093	core:ai-tells-structure.negative-guarantee-core	4232..4251	"The form never sets"
 6093	core:ai-tells-structure.negative-guarantee-core	8211..8234	"On 3.0.0 it never shows"
 6097	core:ai-tells-structure.negative-guarantee-core	512..546	"a collision for `zed` never blocks"
 6099	core:ai-tells-structure.staccato-negative-parallel-frames	11160..11200	"not be confirmed. No issue was filed.\n  "
 6099	core:ai-tells-structure.negative-guarantee-core	17654..17684	"A category level never reaches"
+6101	core:ai-tells-structure.only-verb-restriction	5078..5090	"only reports"
+6102	core:ai-tells-structure.only-verb-restriction	1221..1231	"only fixes"
 6104	core:ai-tells-structure.contrastive-appositive	9743..9850	"That grant authorizes whatever directory stands at that path in any checkout, not a given content (policies"

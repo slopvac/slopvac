@@ -78,6 +78,21 @@ mod conformance {
             "invalid placeholder name",
         ),
         ("placeholder-unknown-source.json", "unknown variant `env`"),
+        ("pos-empty.json", "expected at least 1 item(s), got 0"),
+        (
+            "pos-no-test.json",
+            "names exactly one of `tags` and `not_tags`",
+        ),
+        ("pos-on-tokens.json", "unknown field `pos`"),
+        (
+            "pos-skip-without-token.json",
+            "a `pos` entry that sets `skip` needs `token`",
+        ),
+        (
+            "pos-two-tests.json",
+            "names exactly one of `tags` and `not_tags`",
+        ),
+        ("pos-unknown-tag.json", "unknown part-of-speech tag `VBX`"),
         ("qualified-id-in-rule.json", "invalid rule id"),
         ("severity-off.json", "unknown variant `off`"),
         ("ste-ref-trailing-newline.json", "invalid STE reference"),

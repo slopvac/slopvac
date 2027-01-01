@@ -435,6 +435,29 @@ impl Regex {
         Ok(matches)
     }
 
+    /// The index of the capture group that `name` names, for [`Captures::get`], or `None`
+    /// when no group has that name or several groups share it.
+    #[must_use]
+    pub fn group_index(&self, name: &str) -> Option<usize> {
+        self.code
+            .group_number(name)
+            .and_then(|n| usize::try_from(n).ok())
+    }
+
+    /// Every non-overlapping match left to right, as [`Regex::find_all`] finds them, each
+    /// with all its capture groups.
+    pub fn captures_all(&self, subject: &str) -> Result<Vec<Captures>, MatchError> {
+        let mut matches = Vec::new();
+        self.scan(subject, |data, _| {
+            let groups = (0..data.group_count())
+                .map(|index| span(subject, data.group(index)))
+                .collect::<Result<Vec<_>, _>>()?;
+            matches.push(Captures(groups));
+            Ok(())
+        })?;
+        Ok(matches)
+    }
+
     /// Hand each non-overlapping match, left to right with Python `re.finditer` semantics, to
     /// `f` as it is found, so a caller that counts the matches keeps none of them. The scan
     /// holds this thread's contexts while `f` runs, so `f` must not search.
@@ -442,6 +465,19 @@ impl Regex {
         &self,
         subject: &str,
         mut f: impl FnMut(Range<usize>),
+    ) -> Result<(), MatchError> {
+        self.scan(subject, |_, found| {
+            f(found);
+            Ok(())
+        })
+    }
+
+    /// Hand the match data and group 0 of each non-overlapping match, left to right with
+    /// Python `re.finditer` semantics, to `f`. `f` must not search.
+    fn scan(
+        &self,
+        subject: &str,
+        mut f: impl FnMut(&MatchData, Range<usize>) -> Result<(), MatchError>,
     ) -> Result<(), MatchError> {
         self.run(|re, data, contexts| {
             let mut position = 0;
@@ -458,7 +494,7 @@ impl Regex {
                 }
                 position = found.end;
                 not_empty = found.is_empty();
-                f(found);
+                f(data, found)?;
             }
             Ok(())
         })

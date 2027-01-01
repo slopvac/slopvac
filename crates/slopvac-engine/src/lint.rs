@@ -56,7 +56,9 @@ use crate::terms;
 
 mod casing;
 mod vocabulary;
+
 use vocabulary::Vocabulary;
+pub(crate) use vocabulary::masks as vocabulary_masks;
 
 /// The id of the finding for a directive that does not hold.
 const INVALID_SUPPRESSION: &str = "meta.invalid-suppression";
@@ -1658,7 +1660,7 @@ impl Engine {
             subject: &subject,
             index,
             genre: &genre,
-            gates: RefCell::default(),
+            memo: Memo::default(),
             scratch: DetectorScratch::default(),
         };
         let mut findings = run.lexical()?;
@@ -2151,11 +2153,20 @@ struct Run<'a> {
     subject: &'a Subject<'a>,
     index: SourceIndex<'a>,
     genre: &'a GenreResult,
+    /// What the run works out once for the document and reads again.
+    memo: Memo,
+    /// What the exception detectors keep between the matches of this document.
+    scratch: DetectorScratch,
+}
+
+/// What a [`Run`] works out once for its document, on the first read.
+#[derive(Default)]
+struct Memo {
     /// The kinds each rule's context gate names, prepared once for each tag index the rule
     /// asks, by the addresses of the index and the rule.
     gates: RefCell<HashMap<(usize, usize), Rc<PreparedGate>>>,
-    /// What the exception detectors keep between the matches of this document.
-    scratch: DetectorScratch,
+    /// The part-of-speech tags of the document.
+    pos_tags: std::cell::OnceCell<crate::pos::DocumentTags>,
 }
 
 /// A rule's context gate, prepared for one tag index.
@@ -2584,16 +2595,7 @@ impl Run<'_> {
             };
             for unit in self.prepared.units(scope)? {
                 matcher_work::entered(loaded.kind());
-                let ranges: Vec<Range<usize>> = match &sentence_case {
-                    Some(check) => check
-                        .find(unit.text)
-                        .map(|found| found.into_iter().collect()),
-                    None => loaded.find_all(unit.text),
-                }
-                .map_err(|source| EngineError::RuleMatch {
-                    rule: loaded.id().clone(),
-                    source,
-                })?;
+                let ranges = self.unit_matches(loaded, sentence_case.as_ref(), &unit)?;
                 if ranges.is_empty() {
                     continue;
                 }
@@ -2620,6 +2622,63 @@ impl Run<'_> {
             }
         }
         Ok(out)
+    }
+
+    /// The matches of a lexical or capitalization rule in `unit`. A pattern rule with a `pos`
+    /// list keeps only the matches whose tags pass it.
+    fn unit_matches(
+        &self,
+        loaded: &LoadedRule,
+        sentence_case: Option<&SentenceCase>,
+        unit: &crate::prepare::Unit<'_>,
+    ) -> Result<Vec<Range<usize>>, EngineError> {
+        if !loaded.pos_conditions().is_empty() {
+            return self.pos_ranges(loaded, unit);
+        }
+        match sentence_case {
+            Some(check) => check
+                .find(unit.text)
+                .map(|found| found.into_iter().collect()),
+            None => loaded.find_all(unit.text),
+        }
+        .map_err(|source| EngineError::RuleMatch {
+            rule: loaded.id().clone(),
+            source,
+        })
+    }
+
+    /// The part-of-speech tags of the document, tagged on the first call.
+    fn pos_tags(&self) -> Result<&crate::pos::DocumentTags, EngineError> {
+        if let Some(tags) = self.memo.pos_tags.get() {
+            return Ok(tags);
+        }
+        let built = crate::pos::DocumentTags::build(self.prepared, self.input.source)?;
+        Ok(self.memo.pos_tags.get_or_init(|| built))
+    }
+
+    /// The matches in `unit` of a pattern rule with a `pos` list whose tags pass every entry.
+    /// The document is tagged only once a candidate is found.
+    fn pos_ranges(
+        &self,
+        loaded: &LoadedRule,
+        unit: &crate::prepare::Unit<'_>,
+    ) -> Result<Vec<Range<usize>>, EngineError> {
+        let candidates =
+            loaded
+                .find_pos_candidates(unit.text)
+                .map_err(|source| EngineError::RuleMatch {
+                    rule: loaded.id().clone(),
+                    source,
+                })?;
+        if candidates.is_empty() {
+            return Ok(Vec::new());
+        }
+        let tags = self.pos_tags()?;
+        Ok(candidates
+            .into_iter()
+            .filter(|c| tags.passes(loaded.pos_conditions(), &c.groups, unit))
+            .map(|c| c.range)
+            .collect())
     }
 
     /// The term occurrences and terms-pattern matches in the text that `frame` is cut from,
@@ -2750,7 +2809,8 @@ impl Run<'_> {
             std::ptr::from_ref(rule).addr(),
         );
         Rc::clone(
-            self.gates
+            self.memo
+                .gates
                 .borrow_mut()
                 .entry(key)
                 .or_insert_with(|| Rc::new(PreparedGate::new(tags, gate))),

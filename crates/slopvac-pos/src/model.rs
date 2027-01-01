@@ -223,6 +223,16 @@ impl Model {
         self.meta.get(key).map_or("", |v| &**v)
     }
 
+    /// Every tag the model can give a token: its classes and the tags of [`fixed`], sorted
+    /// and without repeats.
+    pub(crate) fn tagset(&self) -> Vec<&str> {
+        let mut tags: Vec<&str> = self.classes.iter().map(|c| &**c).collect();
+        tags.extend(FIXED_TAGS);
+        tags.sort_unstable();
+        tags.dedup();
+        tags
+    }
+
     /// Tags one sentence; the result has one tag per word.
     pub(crate) fn tag<'a>(&'a self, words: &[&str]) -> Vec<&'a str> {
         work::tick(words.len() + 4);
@@ -418,6 +428,9 @@ fn is_decimal_int(s: &str) -> bool {
     let digits = s.strip_prefix(['+', '-']).unwrap_or(s);
     !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
 }
+
+/// The tags that [`fixed`] gives.
+const FIXED_TAGS: [&str; 5] = ["-", "NN", "-NONE-", "-LRB-", "-RRB-"];
 
 /// Tags the model never decides: `-` itself, mentions (`@name`), Penn Treebank
 /// traces (`*T*-1`, `0`, `*`) and bracket literals (`-LRB-`).

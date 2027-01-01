@@ -63,6 +63,41 @@ fn captures_of_a_missing_match_is_none() {
 }
 
 #[test]
+fn captures_all_gives_the_groups_of_each_match_find_all_finds() {
+    let re = regex(r"(?<w>[a-z])(?<d>\d)?");
+    let all = re.captures_all("a1 b").unwrap();
+    let groups: Vec<Vec<Option<std::ops::Range<usize>>>> = all
+        .iter()
+        .map(|c| (0..c.len()).map(|i| c.get(i)).collect())
+        .collect();
+    assert_eq!(
+        groups,
+        [
+            vec![Some(0..2), Some(0..1), Some(1..2)],
+            vec![Some(3..4), Some(3..4), None]
+        ]
+    );
+    assert_eq!(
+        all.iter().map(|c| c.get(0).unwrap()).collect::<Vec<_>>(),
+        re.find_all("a1 b").unwrap()
+    );
+}
+
+#[rstest]
+#[case(r"(?<w>a)(?<d>b)", "d", Some(2))]
+#[case(r"(?<w>a)", "missing", None)]
+// Two groups share the name, so it names no single group.
+#[case(r"(?J)(?<w>a)|(?<w>b)", "w", None)]
+#[case(r"(?<w>a)", "w\0", None)]
+fn group_index_names_one_group(
+    #[case] pattern: &str,
+    #[case] name: &str,
+    #[case] want: Option<usize>,
+) {
+    assert_eq!(regex(pattern).group_index(name), want);
+}
+
+#[test]
 fn ucp_changes_what_a_word_character_is() {
     let plain = Regex::new(r"\w+", Options::new()).unwrap();
     let ucp = Regex::new(r"\w+", Options::new().ucp(true)).unwrap();

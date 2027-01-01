@@ -12,9 +12,9 @@ expression: document
     },
     "weak": {
       "errors": 6,
-      "findings": 45,
-      "per_100_words": 5.501,
-      "warnings": 38
+      "findings": 46,
+      "per_100_words": 5.623,
+      "warnings": 39
     }
   },
   "categories": [
@@ -94,13 +94,13 @@ expression: document
       "budget": null,
       "category": "ai-tells-structure",
       "errors": 10,
-      "findings": 52,
-      "gating_per_100_words": 3.729,
+      "findings": 53,
+      "gating_per_100_words": 3.79,
       "over_budget": false,
-      "per_100_words": 6.357,
-      "score": 62.4,
+      "per_100_words": 6.479,
+      "score": 61.8,
       "suggestions": 1,
-      "warnings": 41
+      "warnings": 42
     },
     {
       "budget": null,
@@ -1218,6 +1218,22 @@ expression: document
     {
       "ai_signal": "weak",
       "category": "ai-tells-structure",
+      "column": 26,
+      "end_column": 40,
+      "end_line": 173,
+      "line": 173,
+      "matched_text": "only registers",
+      "message": "only restriction: only registers -- a restrictive only is the tell, even when the restriction is true. State the full behaviour in positive terms, or state the restriction as its own fact",
+      "rule_id": "core:ai-tells-structure.only-verb-restriction",
+      "severity": "warning",
+      "span": {
+        "end": 4621,
+        "start": 4607
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-structure",
       "column": 1,
       "end_column": 17,
       "end_line": 175,
@@ -1270,7 +1286,7 @@ expression: document
   },
   "paragraphs": 90,
   "path": "rule-examples-ai-tells-structure.md",
-  "per_100_words": 6.968,
+  "per_100_words": 7.09,
   "profile": "relaxed",
   "prose": {
     "errors": 2,
@@ -1278,11 +1294,11 @@ expression: document
     "per_100_words": 0.611,
     "warnings": 3
   },
-  "score": 84.1,
+  "score": 83.9,
   "sentences": 111,
   "suggestions": 1,
-  "total_findings": 57,
+  "total_findings": 58,
   "unchecked": [],
-  "warnings": 44,
+  "warnings": 45,
   "words": 818
 }

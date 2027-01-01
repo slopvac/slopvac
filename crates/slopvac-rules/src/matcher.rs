@@ -14,6 +14,7 @@ use slopvac_text::{Pattern, TextError, escape};
 use crate::model::{
     Match, MatchKind, MetricMatch, PatternMatch, PlaceholderSource, SubstitutionMatch, TokensMatch,
 };
+use crate::pos::PosCandidate;
 
 /// Values the loader substitutes into patterns, and how it compiles them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -148,6 +149,38 @@ impl LexicalMatcher {
     /// A match limit was exhausted.
     pub fn is_match(&self, text: &str) -> Result<bool, TextError> {
         self.pattern.is_match(text)
+    }
+
+    /// The index of the capture group that `name` names, or `None` when the pattern defines
+    /// no group of that name or more than one.
+    #[must_use]
+    pub fn group_index(&self, name: &str) -> Option<usize> {
+        self.pattern.group_index(name)
+    }
+
+    /// Every non-overlapping match, left to right, with the byte range of each group of
+    /// `groups`, by index: `None` for an unset group.
+    ///
+    /// # Errors
+    /// A match limit was exhausted.
+    pub fn find_all_with_groups(
+        &self,
+        text: &str,
+        groups: &[usize],
+    ) -> Result<Vec<PosCandidate>, TextError> {
+        Ok(self
+            .pattern
+            .captures_all(text)?
+            .into_iter()
+            .filter_map(|caps| {
+                let range = caps.first().cloned().flatten()?;
+                let groups = groups
+                    .iter()
+                    .map(|&i| caps.get(i).cloned().flatten())
+                    .collect();
+                Some(PosCandidate { range, groups })
+            })
+            .collect())
     }
 }
 

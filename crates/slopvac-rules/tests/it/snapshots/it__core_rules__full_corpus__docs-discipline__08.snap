@@ -1,0 +1,5 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+6206	core:docs-discipline.status-language	3912..3917	"draft"
