@@ -149,7 +149,8 @@ def _fake_slopvac(url: str = PUBLISHED_RULE_URL, *, seam: bool = False, exit_cod
     )
 
 
-NOTICES = {"THIRD-PARTY-NOTICES": "The tagger model is licensed CC BY-SA 4.0.\n"}
+#: The notices that the release checkout commits, which every archive must ship as is.
+NOTICES = {"THIRD-PARTY-NOTICES": (ROOT / "crates/slopvac/THIRD-PARTY-NOTICES").read_text()}
 
 
 def _pack(distrib: Path, target: str, members: dict[str, str]) -> Path:
@@ -208,6 +209,10 @@ def test_the_packaged_binary_check_passes_the_binary_in_a_good_archive(tmp_path,
         pytest.param({"slopvac": _fake_slopvac("https://example.com/")} | NOTICES, id="other-docs"),
         pytest.param({"slopvac": _fake_slopvac(exit_code=3)} | NOTICES, id="binary-fails"),
         pytest.param({"slopvac": _fake_slopvac()}, id="no-notices"),
+        pytest.param(
+            {"slopvac": _fake_slopvac(), "THIRD-PARTY-NOTICES": "The model is CC BY-SA 4.0.\n"},
+            id="model-licence-only-notices",
+        ),
     ],
 )
 def test_the_packaged_binary_check_fails_closed(tmp_path, distrib, archives):

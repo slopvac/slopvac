@@ -7,9 +7,11 @@ item selects `-m compat`, which replaces the addopts selection and runs it.
 
 from __future__ import annotations
 
+import email.parser
 import json
 import os
 import subprocess
+import tomllib
 import zipfile
 from pathlib import Path
 
@@ -28,14 +30,22 @@ def test_uvx_runs_the_binary_of_the_maturin_wheel(tmp_path: Path) -> None:
         check=True,
     )
     (wheel,) = dist.glob("slopvac-*.whl")
-    # The wheel ships the notices of what its binary embeds, the tagger model's among them.
+    # The wheel ships the notices of what its binary embeds, byte for byte the committed file,
+    # and its metadata declares the expression of their licences and both licence files.
+    committed = ROOT / "crates/slopvac/THIRD-PARTY-NOTICES"
+    declared = tomllib.loads((ROOT / "crates/slopvac/pyproject.toml").read_text())
     with zipfile.ZipFile(wheel) as archive:
         (notices,) = [
             name
             for name in archive.namelist()
             if name.endswith(".dist-info/licenses/THIRD-PARTY-NOTICES")
         ]
-        assert "CC BY-SA 4.0" in archive.read(notices).decode("utf-8")
+        assert archive.read(notices) == committed.read_bytes()
+        (metadata,) = [n for n in archive.namelist() if n.endswith(".dist-info/METADATA")]
+        headers = email.parser.BytesHeaderParser().parsebytes(archive.read(metadata))
+    assert headers["License-Expression"] == declared["project"]["license"]
+    assert sorted(headers.get_all("License-File", [])) == ["LICENSE", "THIRD-PARTY-NOTICES"]
+    assert not [c for c in headers.get_all("Classifier", []) if c.startswith("License ::")]
     _ = (tmp_path / "ok.md").write_text("# Title\n\nThe cat sat on the mat.\n", encoding="utf-8")
     env = {**os.environ, "SLOPVAC_NO_UPDATE_CHECK": "1"}
 

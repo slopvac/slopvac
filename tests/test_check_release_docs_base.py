@@ -12,14 +12,15 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "ci" / "check_release_docs_base.py"
 GOOD = "https://slopvac.dev/v3/rules/ai-residue/chat-leakage/"
-NOTICES = "The tagger model is licensed CC BY-SA 4.0.\n"
+#: The notices that the release checkout commits, which every archive must ship as is.
+NOTICES = (ROOT / "crates/slopvac/THIRD-PARTY-NOTICES").read_bytes()
 
 
 @pytest.fixture(autouse=True)
 def notices(tmp_path: Path) -> Path:
     """The notices file as an archive holds it, beside the binary."""
     path = tmp_path / "THIRD-PARTY-NOTICES"
-    path.write_text(NOTICES)
+    path.write_bytes(NOTICES)
     return path
 
 
@@ -62,12 +63,23 @@ def test_only_the_exact_published_address_passes(tmp_path, stdout, exit_code, ex
     assert _check(_fake_binary(tmp_path, stdout, exit_code)) == expected
 
 
-@pytest.mark.parametrize("text", [None, "MIT only.\n"], ids=["absent", "no-model-licence"])
+@pytest.mark.parametrize(
+    "text",
+    [None, b"MIT only.\n", b"The tagger model is licensed CC BY-SA 4.0.\n", NOTICES[:-1]],
+    ids=["absent", "no-model-licence", "model-licence-only", "truncated"],
+)
 def test_a_binary_without_its_third_party_notices_fails(tmp_path, notices, text):
     if text is None:
         notices.unlink()
     else:
-        notices.write_text(text)
+        notices.write_bytes(text)
+    assert _check(_fake_binary(tmp_path, f'{{"url": "{GOOD}"}}')) == 1
+
+
+def test_a_binary_beside_a_link_to_the_notices_fails(tmp_path, notices):
+    real = tmp_path / "elsewhere"
+    notices.rename(real)
+    notices.symlink_to(real)
     assert _check(_fake_binary(tmp_path, f'{{"url": "{GOOD}"}}')) == 1
 
 

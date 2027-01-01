@@ -5,36 +5,44 @@ The binary embeds the CC BY-SA 4.0 tagger model, code ported from prose, PCRE2 a
 Rust dependency, and a redistributed binary must carry their notices. cargo-about reads the
 licence of each crate that reaches a release target (about.toml); this script adds the
 notices that no crate declares and writes crates/slopvac/THIRD-PARTY-NOTICES. Those are
-the model's and the ported code's, the Rust standard library's (from the toolchain of
-rust-toolchain.toml), musl's (the version that toolchain links) and the Unicode licence for
-slopvac's own tables. The wheel
-(`license-files` in crates/slopvac/pyproject.toml) and each cargo-dist archive (`include`
-in dist-workspace.toml) ship that file. The script also writes the SPDX expression of every
-licence that the file prints, joined by AND, as the `license` of the wheel and of the
-slopvac crate.
+the model's and the ported code's, the Rust standard library's, musl's (the version that the
+toolchain links) and the Unicode licence for slopvac's own tables. The standard library's
+come from the inventory of the toolchain of rust-toolchain.toml
+(share/doc/rust/COPYRIGHT-library.html): every in-tree file and out-of-tree crate it lists,
+with every notice text it carries. The wheel (`license-files` in
+crates/slopvac/pyproject.toml) and each cargo-dist archive (`include` in
+dist-workspace.toml) ship that file. The script also writes the SPDX expression of the
+file's licences, joined by AND, as the `license` of the wheel and of the slopvac crate. For
+a licence choice (OR) it takes the alternative that comes first in the `accepted` list of
+about.toml, and the notices record each such election.
 
-    python3 scripts/third_party_notices.py
+    python3 scripts/third_party_notices.py          # write the notices and both manifests
+    python3 scripts/third_party_notices.py --check  # exit 1 when any of the three differs
 
 The file is committed, since maturin and `dist build` cannot generate it; the
-`third-party-notices` entry of scripts/generated.py regenerates it and the two manifests and
-fails on a difference.
+`third-party-notices` entry of scripts/generated.py runs the check. A write prepares all
+three files first and replaces none when one cannot be written; it replaces each file
+atomically, and refuses one that changed while the notices were rendered.
 A missing cargo-about is installed under target/tools/ by scripts/install_cargo_about.sh, and
 a missing musl target is added with rustup.
 """
 
 from __future__ import annotations
 
+import argparse
 import html
 import json
 import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = ROOT / "crates/slopvac/THIRD-PARTY-NOTICES"
+OUTPUT_PATH = "crates/slopvac/THIRD-PARTY-NOTICES"
 VERSION = "0.9.3"  # keep in step with scripts/install_cargo_about.sh
 REPOSITORY = "https://github.com/slopvac/slopvac"
 
@@ -311,29 +319,195 @@ def toolchain() -> tuple[Path, str]:
     return sysroot, run("rustc", "--version").split()[1]
 
 
-def std_section(sysroot: Path, release: str) -> str:
-    """The standard library's two licences, as the toolchain ships them."""
+def accepted_licences() -> list[str]:
+    """The `accepted` list of about.toml, in its order of preference."""
+    return tomllib.loads((ROOT / "about.toml").read_text(encoding="utf-8"))["accepted"]
+
+
+class LicenceElection:
+    """A reader of one SPDX expression that elects the licences which satisfy it: every
+    term of an AND, and of an OR the alternative whose licences come first in ``accepted``.
+    Each method returns None for a part that no accepted licence satisfies."""
+
+    def __init__(self, expression: str, accepted: list[str]) -> None:
+        self.expression = expression
+        self.accepted = accepted
+        self.tokens = re.findall(r"\(|\)|[^\s()]+", expression.replace("/", " OR "))
+        self.position = 0
+
+    def peek(self) -> str | None:
+        return self.tokens[self.position] if self.position < len(self.tokens) else None
+
+    def take(self) -> str:
+        if self.peek() is None:
+            raise SystemExit(f"cannot read the licence expression: {self.expression}")
+        self.position += 1
+        return self.tokens[self.position - 1]
+
+    def term(self) -> list[str] | None:
+        if self.peek() == "(":
+            self.take()
+            inner = self.any_of()
+            if self.take() != ")":
+                raise SystemExit(f"unbalanced licence expression: {self.expression}")
+            return inner
+        licence = self.take()
+        if self.peek() == "WITH":
+            self.take()
+            licence = f"{licence} WITH {self.take()}"
+        return [licence] if licence in self.accepted else None
+
+    def all_of(self) -> list[str] | None:
+        terms = [self.term()]
+        while self.peek() == "AND":
+            self.take()
+            terms.append(self.term())
+        if None in terms:
+            return None
+        return [licence for t in terms if t is not None for licence in t]
+
+    def any_of(self) -> list[str] | None:
+        options = [self.all_of()]
+        while self.peek() == "OR":
+            self.take()
+            options.append(self.all_of())
+        found = [o for o in options if o is not None]
+        return min(found, key=self.rank) if found else None
+
+    def rank(self, licences: list[str]) -> list[int]:
+        return sorted(self.accepted.index(licence) for licence in licences)
+
+
+def elect(expression: str) -> list[str]:
+    """The licences that satisfy an SPDX ``expression``, by about.toml's `accepted` list.
+    Cargo's legacy ``A/B`` reads as ``A OR B``."""
+    reader = LicenceElection(expression, accepted_licences())
+    elected = reader.any_of()
+    if reader.peek() is not None:
+        raise SystemExit(f"cannot read the licence expression: {expression}")
+    if elected is None:
+        raise SystemExit(f"no licence of about.toml's `accepted` list satisfies {expression}")
+    return list(dict.fromkeys(elected))
+
+
+def election(expression: str, elected: list[str]) -> str:
+    """``expression`` as SPDX writes it, and the licences that slopvac elects from it."""
+    spdx = " ".join(expression.replace("/", " OR ").split())
+    return f"{spdx}  (elected: {' AND '.join(sorted(elected))})"
+
+
+def inventory_field(chunk: str, name: str) -> list[str]:
+    return [
+        html.unescape(value.strip())
+        for value in re.findall(rf"<b>{name}:</b>([^<]*)</p>", chunk)
+    ]
+
+
+def in_tree_entries(listing: str) -> list[tuple[list[str], str, list[str]]]:
+    """Each in-tree entry of the inventory: its files, its licence and its holders."""
+    section = listing.partition('<h2 id="in-tree-files">')[2].partition(
+        '<h2 id="out-of-tree-dependencies">'
+    )[0]
+    entries = []
+    # An entry's exceptions nest inside it, so each entry runs to the next entry's start.
+    for chunk in section.split("<b>File/Directory:</b>")[1:]:
+        files = re.findall(r"<code>([^<]*)</code>", chunk.partition("</p>")[0])
+        licence = inventory_field(chunk, "License")
+        if len(licence) != 1:
+            raise SystemExit(f"an in-tree entry of the Rust inventory has {len(licence)} licences")
+        entries.append(([html.unescape(f) for f in files], licence[0], inventory_field(chunk, "Copyright")))
+    return entries
+
+
+def out_of_tree_crates(listing: str) -> list[tuple[str, str, str, list[tuple[str, str]]]]:
+    """Each out-of-tree crate of the inventory: name, version, licence and notice texts."""
+    section = listing.partition('<h2 id="out-of-tree-dependencies">')[2]
+    crates = []
+    for chunk in section.split("<h3>")[1:]:
+        url = re.search(r'href="https://crates\.io/crates/([^/"]+)/([^"]+)"', chunk)
+        licence = inventory_field(chunk, "License")
+        if url is None or len(licence) != 1:
+            raise SystemExit(f"cannot read the Rust inventory entry {chunk.partition('<')[0]!r}")
+        texts = [
+            (html.unescape(name), plain(html.unescape(text)))
+            for name, text in re.findall(
+                r"<summary><code>([^<]*)</code></summary>\s*<pre>(.*?)</pre>", chunk, re.DOTALL
+            )
+        ]
+        crates.append((url[1], url[2], licence[0], texts))
+    return crates
+
+
+def toolchain_licence(doc: Path, licence: str) -> str:
+    """The toolchain's text of ``licence``, with its exception's text after it."""
+    names = licence.split(" WITH ")
+    paths = [doc / "licenses" / f"{name}.txt" for name in names]
+    for path in paths:
+        if not path.is_file():
+            raise SystemExit(f"the Rust toolchain has no licences/{path.name} for {licence}")
+    return "\n\n".join(plain(path.read_text(encoding="utf-8")) for path in paths)
+
+
+def std_section(sysroot: Path, release: str) -> tuple[str, set[str]]:
+    """The standard library's notices from the toolchain's inventory, and the licences that
+    slopvac elects for them."""
     doc = sysroot / "share/doc/rust"
     listing = (doc / "COPYRIGHT-library.html").read_text(encoding="utf-8")
+    in_tree = in_tree_entries(listing)
     # The entry for the directory "." names the holders of the library as a whole.
-    holder = re.search(
-        r"<code>\.</code>.*?<b>Copyright:</b>([^<]+)<", listing, re.DOTALL
-    )
-    if holder is None:
+    holders = [holders for files, _, holders in in_tree if files == ["."]]
+    if not holders or not holders[0]:
         raise SystemExit("COPYRIGHT-library.html names no holder of the Rust standard library")
     mit = plain((doc / "licenses/MIT.txt").read_text(encoding="utf-8")).replace(
-        "<year> <copyright holders>", html.unescape(holder[1].strip())
+        "<year> <copyright holders>", holders[0][0]
     )
-    return "\n\n".join(
-        [
-            heading(f"Rust standard library {release}: MIT or Apache-2.0"),
-            f"From share/doc/rust/ of the Rust {release} toolchain. Some of its files and\n"
-            "dependencies carry other licences, which the toolchain lists in\n"
-            "share/doc/rust/COPYRIGHT-library.html.",
-            mit,
-            plain((doc / "licenses/Apache-2.0.txt").read_text(encoding="utf-8")),
-        ]
+    ids: set[str] = set()
+    files = []
+    texts: dict[str, None] = {}
+    for paths, licence, owners in in_tree:
+        elected = elect(licence)
+        ids.update(elected)
+        texts.update(dict.fromkeys(elected))
+        files.append(
+            "\n".join(
+                [
+                    ", ".join(paths) or "(files that the inventory does not name)",
+                    f"    {election(licence, elected)}",
+                    *(f"    Copyright: {owner}" for owner in owners),
+                ]
+            )
+        )
+    crates = []
+    users: dict[tuple[str, str], set[str]] = {}
+    for name, version, licence, notices in out_of_tree_crates(listing):
+        elected = elect(licence)
+        ids.update(elected)
+        listed = f"{name} {version}  {election(licence, elected)}\n    https://crates.io/crates/{name}/{version}"
+        if not notices:
+            listed += "\n    The inventory carries no notice file for this crate."
+        crates.append(listed)
+        for file, text in notices:
+            users.setdefault((file, text), set()).add(f"{name} {version}")
+    notice_texts = "\n\n".join(
+        f"{'-' * 80}\n{file}\nUsed by: {', '.join(sorted(used_by))}\n{'-' * 80}\n\n{text}"
+        for (file, text), used_by in sorted(users.items(), key=lambda item: (sorted(item[1]), item[0]))
     )
+    section = [
+        heading(f"Rust standard library {release}"),
+        f"From share/doc/rust/ of the Rust {release} toolchain: its inventory\n"
+        "COPYRIGHT-library.html, with the licence that slopvac elects where a component\n"
+        "offers a choice.",
+        heading("Rust standard library: in-tree files"),
+        "\n\n".join(files),
+        heading("Rust standard library: licence texts of the in-tree files"),
+        mit,
+        *(toolchain_licence(doc, licence) for licence in sorted(texts)),
+        heading("Rust standard library: out-of-tree crates"),
+        "\n".join(crates),
+        heading("Rust standard library: notices of the out-of-tree crates"),
+        notice_texts,
+    ]
+    return "\n\n".join(part for part in section if part), ids
 
 
 def musl_section(sysroot: Path) -> str:
@@ -396,39 +570,88 @@ def unicode_section() -> str:
 
 
 def render(report: dict, sysroot: Path, release: str) -> tuple[str, str]:
-    """The notices, and the SPDX expression of every licence that they print: slopvac's
-    own first, then the rest in order, joined by AND."""
+    """The notices, and the SPDX expression of their licences: slopvac's own first, then
+    the rest in order, joined by AND."""
     parts = [HEADER.rstrip("\n")]
-    # The standard library's MIT and Apache-2.0, musl's MIT and the Unicode tables' licence.
-    ids = {spdx for _, _, spdx in SECTIONS} | {"MIT", "Apache-2.0", "Unicode-3.0"}
+    # The standard library's MIT text (printed beside the elected licence), musl's MIT and
+    # the Unicode tables' licence.
+    ids = {spdx for _, _, spdx in SECTIONS} | {"MIT", "Unicode-3.0"}
     for title, path, _ in SECTIONS:
         parts += [heading(title), plain((ROOT / path).read_text(encoding="utf-8"))]
     parts += [heading("Rust crates"), crate_list(report)]
     parts += [heading("Licence texts of the Rust crates"), licence_texts(report)]
     bundled, bundled_ids = bundled_notices(report, "\n\n".join(parts))
     parts += [heading("Licences of code that the Rust crates bundle"), bundled]
-    parts += [std_section(sysroot, release), musl_section(sysroot), unicode_section()]
-    others = sorted((ids | bundled_ids | crate_licences(report)) - {OWN_LICENCE})
+    std, std_ids = std_section(sysroot, release)
+    parts += [std, musl_section(sysroot), unicode_section()]
+    others = sorted((ids | bundled_ids | std_ids | crate_licences(report)) - {OWN_LICENCE})
     return "\n\n".join(parts) + "\n", " AND ".join([OWN_LICENCE, *others])
 
 
-def write_licence(manifest: Path, expression: str) -> None:
-    """Set the `license` line of a Cargo.toml or pyproject.toml to ``expression``."""
-    text = manifest.read_text(encoding="utf-8")
+def with_licence(manifest: Path, text: str, expression: str) -> str:
+    """``text``, a Cargo.toml or pyproject.toml, with its `license` line set to ``expression``."""
     line = re.compile(r'^license(?:\.workspace = true| = "[^"\n]*")$', re.MULTILINE)
     if len(line.findall(text)) != 1:
         raise SystemExit(f"{manifest} has no single licence line to write the expression to")
-    updated = line.sub(lambda _: f'license = "{expression}"', text)
-    if updated != text:
-        manifest.write_text(updated, encoding="utf-8")
+    return line.sub(lambda _: f'license = "{expression}"', text)
 
 
-def main() -> int:
-    text, expression = render(licence_report(), *toolchain())
-    OUTPUT.write_text(text, encoding="utf-8")
-    for manifest in MANIFESTS:
-        write_licence(ROOT / manifest, expression)
+def read_outputs(root: Path) -> dict[str, str]:
+    """The files that the generator writes, by path under ``root``."""
+    return {
+        path: (root / path).read_text(encoding="utf-8")
+        for path in (OUTPUT_PATH, *MANIFESTS)
+    }
+
+
+def generate(
+    rendered: tuple[str, str],
+    *,
+    check: bool,
+    root: Path = ROOT,
+    inputs: dict[str, str] | None = None,
+) -> int:
+    """Compare (``check``) or replace the notices and both manifests under ``root``.
+
+    Every file is prepared before any is replaced, so an invalid manifest changes none.
+    ``inputs`` are the files as read before the notices were rendered; a file that differs
+    from them changed meanwhile and is not overwritten.
+    """
+    text, expression = rendered
+    before = read_outputs(root) if inputs is None else inputs
+    planned = {OUTPUT_PATH: text} | {
+        path: with_licence(root / path, before[path], expression) for path in MANIFESTS
+    }
+    stale = [path for path, content in planned.items() if before[path] != content]
+    if check:
+        if stale:
+            print(
+                "these files differ from what scripts/third_party_notices.py writes; run it "
+                "and commit the result:\n" + "\n".join(f"  {path}" for path in stale),
+                file=sys.stderr,
+            )
+            return 1
+        return 0
+    changed = [path for path, content in read_outputs(root).items() if before[path] != content]
+    if changed:
+        raise SystemExit(
+            "changed while the notices were rendered, so not overwritten: " + ", ".join(changed)
+        )
+    for path in stale:
+        target = root / path
+        temporary = target.with_name(f".{target.name}.tmp")
+        temporary.write_text(planned[path], encoding="utf-8")
+        os.replace(temporary, target)
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
+    parser.add_argument("--check", action="store_true", help="compare, do not write")
+    args = parser.parse_args(argv)
+    inputs = read_outputs(ROOT)
+    rendered = render(licence_report(), *toolchain())
+    return generate(rendered, check=args.check, inputs=inputs)
 
 
 if __name__ == "__main__":

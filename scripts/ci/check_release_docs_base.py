@@ -8,7 +8,8 @@ binary runs in an empty directory: from the checkout it would read the repositor
 ``slopvac.toml``, whose plugins a clean runner does not trust.
 
 The binary is the one inside an archive, so the archive's THIRD-PARTY-NOTICES lies beside it.
-It must be there and name the licence of the embedded tagger model.
+It must be a regular file there, byte for byte crates/slopvac/THIRD-PARTY-NOTICES of the
+release checkout that runs this check.
 
 Usage: python3 scripts/ci/check_release_docs_base.py BINARY
 Exit 0: the address matches and the notices are there; 1: either differs or is missing; 2: the
@@ -26,7 +27,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from release_provenance import NOTICES_FILE, notices_problem
+from release_provenance import NOTICES_FILE, notices_problem, read_notices
 
 RULE = "core:ai-residue.chat-leakage"
 EXPECTED_URL = "https://slopvac.dev/v3/rules/ai-residue/chat-leakage/"
@@ -35,9 +36,14 @@ TIMEOUT_SECONDS = 60
 
 def packaged_notices_problem(binary: Path) -> str | None:
     notices = binary.parent / NOTICES_FILE
-    if not notices.is_file():
-        return f"{binary}: no {NOTICES_FILE} beside the binary"
-    return notices_problem(notices.read_bytes(), str(binary))
+    if notices.is_symlink() or not notices.is_file():
+        return f"{binary}: no {NOTICES_FILE} file beside the binary"
+    try:
+        with notices.open("rb") as stream:
+            text = read_notices(stream)
+    except (OSError, ValueError) as err:
+        return f"{binary}: {err}"
+    return notices_problem(text, str(binary))
 
 
 def main(argv: list[str]) -> int:

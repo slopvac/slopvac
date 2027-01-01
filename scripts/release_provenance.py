@@ -46,6 +46,7 @@ import decimal
 import email.parser
 import json
 import re
+import stat
 import subprocess
 import sys
 import tarfile
@@ -220,10 +221,11 @@ def route_plugin(tag: str, root: Path) -> PluginRoute:
 
 PROJECT = "slopvac"
 MAX_METADATA_BYTES = 1 << 20
-#: The notices file every release wheel and archive ships (scripts/third_party_notices.py),
-#: and the licence of the embedded tagger model, which it must name.
+#: The notices file every release wheel and archive ships, byte for byte the one that
+#: scripts/third_party_notices.py generates and the release checkout commits.
 NOTICES_FILE = "THIRD-PARTY-NOTICES"
-MODEL_LICENCE = "CC BY-SA 4.0"
+COMMITTED_NOTICES = "crates/slopvac/THIRD-PARTY-NOTICES"
+MAX_NOTICES_BYTES = 16 << 20
 _DIST_INFO_METADATA = re.compile(r"[^/]+\.dist-info/METADATA")
 _WHEEL_TAGS = r"[A-Za-z0-9_.]+-[A-Za-z0-9_.]+-[A-Za-z0-9_.]+"
 
@@ -254,19 +256,38 @@ def _read_capped(member) -> bytes:
     return data
 
 
+def read_notices(stream) -> bytes:
+    """At most MAX_NOTICES_BYTES of a notices file; a larger one raises ValueError."""
+    data = stream.read(MAX_NOTICES_BYTES + 1)
+    if len(data) > MAX_NOTICES_BYTES:
+        raise ValueError(f"{NOTICES_FILE} is larger than {MAX_NOTICES_BYTES} bytes")
+    return data
+
+
 def notices_problem(text: bytes, what: str) -> str | None:
-    """Why ``text`` cannot be the notices file that a release file ships, or None."""
-    if MODEL_LICENCE.encode() not in text:
-        return f"{what}: {NOTICES_FILE} does not name {MODEL_LICENCE}"
+    """Why ``text`` is not the notices file of the release checkout, or None."""
+    committed = Path(__file__).resolve().parents[1] / COMMITTED_NOTICES
+    with committed.open("rb") as stream:
+        expected = read_notices(stream)
+    if text != expected:
+        return f"{what}: {NOTICES_FILE} differs from {COMMITTED_NOTICES} of the release checkout"
     return None
 
 
 def _wheel_notices_problems(wheel: zipfile.ZipFile, metadata: str, name: str) -> list[str]:
     """The notices of a wheel that carries the slopvac binary, beside its ``metadata``."""
     member = f"{metadata.removesuffix('METADATA')}licenses/{NOTICES_FILE}"
-    if member not in wheel.namelist():
+    found = [info for info in wheel.infolist() if info.filename == member]
+    if not found:
         return [f"{name}: no dist-info/licenses/{NOTICES_FILE}"]
-    problem = notices_problem(wheel.read(member), name)
+    if len(found) > 1:
+        return [f"{name}: {len(found)} dist-info/licenses/{NOTICES_FILE} members, not one"]
+    # The high 16 bits hold the Unix mode, whose file type a writer may leave 0.
+    file_type = stat.S_IFMT(found[0].external_attr >> 16)
+    if found[0].is_dir() or file_type not in (0, stat.S_IFREG):
+        return [f"{name}: dist-info/licenses/{NOTICES_FILE} is not a regular file"]
+    with wheel.open(found[0]) as stream:
+        problem = notices_problem(read_notices(stream), name)
     return [problem] if problem else []
 
 

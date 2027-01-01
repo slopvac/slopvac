@@ -11,7 +11,7 @@ The `slopvac` binary ships through cargo-dist (`dist`). The configuration lives 
 - A Homebrew formula, opened as a pull request on `slopvac/homebrew-tap`. The release ships no shell installer.
 - GitHub build attestations, checksums, a CycloneDX SBOM, and binaries built with `cargo-auditable`.
 - A minisign signature (`<file>.minisig`) for each published file: archives, the Homebrew formula, checksum files, and the SBOM.
-- Third-party notices. Before a release, check that they keep the notice of every MPL-2.0 crate in the binary and name its crates.io source, as [MPL-2.0 section 3.2](https://www.mozilla.org/en-US/MPL/2.0/#distribution-of-executable-form) requires; `cargo-deny` does not check this. They also carry the PCRE2 notice.
+- Third-party notices: `crates/slopvac/THIRD-PARTY-NOTICES`, which `scripts/third_party_notices.py` writes. Each archive ships it beside the binary (`include` in `dist-workspace.toml`), and each wheel ships it as `.dist-info/licenses/THIRD-PARTY-NOTICES`. The release build fails when an archive's or a wheel's copy differs from the committed file by one byte: `scripts/ci/check_release_docs_base.py` checks the archives and `release_provenance.py check-dist` the wheels. Before a release, check that they keep the notice of every MPL-2.0 crate in the binary and name its crates.io source, as [MPL-2.0 section 3.2](https://www.mozilla.org/en-US/MPL/2.0/#distribution-of-executable-form) requires; `cargo-deny` does not check this. They also carry the PCRE2 notice.
 
 ## Windows
 
