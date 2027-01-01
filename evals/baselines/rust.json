@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "commit": "66c4fae490f4a10a90f5286b005bce4e8d8ea9e2",
+  "commit": "cd656fa7c35b5462073d0402ca4f579850bbe53e",
   "manifest_sha256": "0546711beca9aa4386c2dfedd841064d22ca535ce90f8871cf7aa4f3379dbd07",
   "human_words": 395045,
   "rules": {
@@ -16,7 +16,7 @@
       "human_findings": 2
     },
     "core:ai-tells-content-shape.adjective-per-noun-spray": {
-      "human_findings": 11
+      "human_findings": 5
     },
     "core:ai-tells-content-shape.durable-vocabulary-habits": {
       "recall": {
@@ -808,7 +808,7 @@
       "human_findings": 56
     },
     "core:prose-format.prose-block": {
-      "human_findings": 5
+      "human_findings": 2
     },
     "core:prose-inclusive.ableist": {
       "recall": {
@@ -1031,7 +1031,7 @@
       "human_findings": 1248
     },
     "core:ste-nouns.multiword-noun-too-long": {
-      "human_findings": 650
+      "human_findings": 493
     },
     "core:ste-practices.false-friend-term": {
       "recall": {
@@ -1165,7 +1165,7 @@
       "human_findings": 2
     },
     "core:ste-sentences.complex-text-not-in-vertical-list": {
-      "human_findings": 426
+      "human_findings": 274
     },
     "core:ste-sentences.missing-article-or-determiner": {
       "human_findings": 35
