@@ -218,16 +218,27 @@ fn a_paragraph_builds_one_neighbour_table_for_all_its_match_units(
     );
 }
 
-/// Rules of different scopes whose entries look the same way past the same tags read one
-/// table for the paragraph they share.
+/// Two paragraphs of five lines: each rule reads both.
+fn two_paragraphs() -> String {
+    let lines = "It is supported.\n".repeat(5);
+    format!("{lines}\n{lines}")
+}
+
+/// Each rule builds the table of a paragraph once, for all its match units and for all its
+/// entries that look the same way past the same tags, and drops it when it finishes: rules of
+/// three scopes with two such entries each build one table for each rule and paragraph.
 #[test]
-fn rules_of_every_scope_share_the_neighbour_table_of_a_paragraph() {
+fn each_rule_builds_one_neighbour_table_of_a_paragraph_for_its_entries() {
     let passive_in = |id: &str, scope: &str| {
         rule(
             id,
             &json!({
-                "kind": "pattern", "ignore_case": false, "pattern": r"\b(?<be>is)\b",
-                "pos": [{"group": "be", "token": "next", "tags": ["VBN"]}],
+                "kind": "pattern", "ignore_case": false,
+                "pattern": r"\b(?<subject>It)\s+(?<be>is)\b",
+                "pos": [
+                    {"group": "subject", "token": "next", "tags": ["VBZ"]},
+                    {"group": "be", "token": "next", "tags": ["VBN"]},
+                ],
             }),
             &json!({"scope": scope}),
         )
@@ -237,9 +248,33 @@ fn rules_of_every_scope_share_the_neighbour_table_of_a_paragraph() {
         passive_in("in-sentence", "sentence"),
         passive_in("in-raw", "raw"),
     ]);
-    let (tables, _, found) = neighbour_work(&engine, &"It is supported.\n".repeat(10));
-    assert_eq!(found.len(), 30);
-    assert_eq!(tables, 1);
+    let (tables, _, found) = neighbour_work(&engine, &two_paragraphs());
+    assert_eq!(found.len(), 3 * 10);
+    assert_eq!(tables, 3 * 2);
+}
+
+/// Rules whose entries skip different tags each build their own table of each paragraph. The
+/// tables of one rule are dropped before the next rule builds its own, so the tables alive at
+/// once never exceed the two tables of one rule, and none outlives the run.
+#[test]
+fn the_neighbour_tables_of_a_rule_are_dropped_before_the_next_rule_builds_its_own() {
+    let skips = ["RB", "RBR", "RBS", "JJ", "DT", "CC", "IN", "NN"];
+    let rules: Vec<Value> = skips
+        .iter()
+        .map(|skip| {
+            pattern(
+                &format!("passive-past-{}", skip.to_lowercase()),
+                r"\b(?<be>is)\b",
+                &json!([{"group": "be", "token": "next", "skip": [skip], "tags": ["VBN"]}]),
+            )
+        })
+        .collect();
+    let engine = engine(&rules);
+    assert_eq!(slopvac_engine::pos_neighbour_tables_alive().0, 0);
+    let (tables, _, found) = neighbour_work(&engine, &two_paragraphs());
+    assert_eq!(found.len(), skips.len() * 10);
+    assert_eq!(tables, skips.len() * 2);
+    assert_eq!(slopvac_engine::pos_neighbour_tables_alive(), (0, 2));
 }
 
 /// One prose block of about 1 MB, cut into sentences that each hold one candidate. Its one

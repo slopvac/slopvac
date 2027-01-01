@@ -2247,8 +2247,6 @@ struct Memo {
     gates: RefCell<HashMap<(usize, usize), Rc<PreparedGate>>>,
     /// The part-of-speech tags of the document.
     pos_tags: std::cell::OnceCell<crate::pos::DocumentTags>,
-    /// The neighbour tags of the document's prose units that the `pos` rules read.
-    pos_neighbours: RefCell<crate::pos::Neighbours>,
 }
 
 /// A rule's context gate, prepared for one tag index.
@@ -2676,9 +2674,17 @@ impl Run<'_> {
                 }
                 _ => None,
             };
+            // The neighbour tables of this rule's `pos` entries, dropped when the rule finishes.
+            let mut neighbours = crate::pos::Neighbours::default();
             for unit in self.prepared.units(scope)? {
                 matcher_work::entered(loaded.kind());
-                let ranges = self.unit_matches(active, loaded, sentence_case.as_ref(), &unit)?;
+                let ranges = self.unit_matches(
+                    active,
+                    loaded,
+                    sentence_case.as_ref(),
+                    &unit,
+                    &mut neighbours,
+                )?;
                 if ranges.is_empty() {
                     continue;
                 }
@@ -2709,16 +2715,17 @@ impl Run<'_> {
 
     /// The matches of a lexical or capitalization rule in `unit`, through the pattern with the
     /// settings' allowed words when `active` has one. A pattern rule with a `pos` list keeps only
-    /// the matches whose tags pass it.
+    /// the matches whose tags pass it, reading and filling the rule's `neighbours`.
     fn unit_matches(
         &self,
         active: &Active,
         loaded: &LoadedRule,
         sentence_case: Option<&SentenceCase>,
         unit: &crate::prepare::Unit<'_>,
+        neighbours: &mut crate::pos::Neighbours,
     ) -> Result<Vec<Range<usize>>, EngineError> {
         if !loaded.pos_conditions().is_empty() {
-            return self.pos_ranges(active, loaded, unit);
+            return self.pos_ranges(active, loaded, unit, neighbours);
         }
         match sentence_case {
             Some(check) => check
@@ -2742,12 +2749,14 @@ impl Run<'_> {
     }
 
     /// The matches in `unit` of a pattern rule with a `pos` list whose tags pass every entry.
-    /// The document is tagged only once a candidate is found.
+    /// The document is tagged only once a candidate is found. `neighbours` holds the rule's
+    /// neighbour tables across its match units.
     fn pos_ranges(
         &self,
         active: &Active,
         loaded: &LoadedRule,
         unit: &crate::prepare::Unit<'_>,
+        neighbours: &mut crate::pos::Neighbours,
     ) -> Result<Vec<Range<usize>>, EngineError> {
         let candidates = active
             .find_pos_candidates(loaded, unit.text)
@@ -2759,7 +2768,6 @@ impl Run<'_> {
             return Ok(Vec::new());
         }
         let tags = self.pos_tags()?;
-        let neighbours = &mut *self.memo.pos_neighbours.borrow_mut();
         Ok(candidates
             .into_iter()
             .filter(|c| tags.passes(loaded.pos_conditions(), &c.groups, unit, neighbours))

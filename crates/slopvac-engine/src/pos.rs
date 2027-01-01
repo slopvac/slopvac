@@ -90,7 +90,7 @@ impl DocumentTags {
     /// Whether every entry of `conditions` passes for a match whose entry groups span
     /// `groups` in `unit`: a group's token has a tag the entry accepts, or its neighbour has.
     /// An unset group passes; a group that spans no single token fails. `neighbours` keeps the
-    /// neighbour tags of each prose unit across the rules and match units of one document.
+    /// neighbour tags of each prose unit across the match units and entries of one rule.
     pub(crate) fn passes(
         &self,
         conditions: &[PosCondition],
@@ -122,10 +122,12 @@ impl DocumentTags {
 }
 
 /// The neighbour tag that each token of a prose unit reads, for each direction and skip set
-/// that an entry of a rule asks. A table is built for a prose unit on first use and kept for the
-/// document, so the sentences or lines a rule's scope cuts from one unit, and every rule with the
-/// same direction and skip set, read one table: a block of matches does not rescan the tokens an
-/// entry skips for each match or for each match unit.
+/// that an entry of one rule asks. A table is built for a prose unit on first use and kept until
+/// the rule finishes with the document, so the sentences or lines the rule's scope cuts from one
+/// unit, and every entry of the rule with the same direction and skip set, read one table: a
+/// block of matches does not rescan the tokens an entry skips for each match or for each match
+/// unit. The tables alive at once are those of one rule, at most one for each of its distinct
+/// directions and skip sets and each prose unit it reads.
 #[derive(Default)]
 pub(crate) struct Neighbours {
     /// By direction, sorted skip tags and prose unit: the neighbour tag of each token.
@@ -160,6 +162,7 @@ fn neighbour_tags(
     tokens: &[Token],
 ) -> Vec<Option<PennTag>> {
     count_neighbour_table();
+    count_live_neighbour_tables_built(1);
     let mut tags = vec![None; tokens.len()];
     let mut nearest = None;
     let mut visit = |i: usize| {
@@ -227,13 +230,13 @@ const fn count_neighbour_visit() {}
 
 #[cfg(feature = "test-counters")]
 thread_local! {
-    /// Neighbour tables built on this thread, one for each `pos` entry test and prose unit.
+    /// Neighbour tables built on this thread, one for each rule, `pos` entry test and prose unit.
     static NEIGHBOUR_TABLES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// The neighbour tables built so far on this thread. A test lints a document and reads the
-/// difference to see that a prose unit's table is built once, not once for each sentence or
-/// line of it that a rule reads.
+/// difference to see that each rule builds a prose unit's table once, not once for each
+/// sentence or line of it that the rule reads.
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]
 #[must_use]
@@ -248,3 +251,38 @@ fn count_neighbour_table() {
 
 #[cfg(not(feature = "test-counters"))]
 const fn count_neighbour_table() {}
+
+#[cfg(feature = "test-counters")]
+thread_local! {
+    /// Neighbour tables alive on this thread: built and not yet dropped.
+    static LIVE_NEIGHBOUR_TABLES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// The most neighbour tables alive at once on this thread.
+    static PEAK_NEIGHBOUR_TABLES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The neighbour tables alive on this thread now, and the most that were alive at once so
+/// far. A test lints a document with several rules and reads the peak to see that the tables
+/// of one rule are dropped before the next rule builds its own.
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+#[must_use]
+pub fn pos_neighbour_tables_alive() -> (usize, usize) {
+    (LIVE_NEIGHBOUR_TABLES.get(), PEAK_NEIGHBOUR_TABLES.get())
+}
+
+#[cfg(feature = "test-counters")]
+fn count_live_neighbour_tables_built(built: usize) {
+    let live = LIVE_NEIGHBOUR_TABLES.get() + built;
+    LIVE_NEIGHBOUR_TABLES.set(live);
+    PEAK_NEIGHBOUR_TABLES.set(PEAK_NEIGHBOUR_TABLES.get().max(live));
+}
+
+#[cfg(not(feature = "test-counters"))]
+const fn count_live_neighbour_tables_built(_: usize) {}
+
+#[cfg(feature = "test-counters")]
+impl Drop for Neighbours {
+    fn drop(&mut self) {
+        LIVE_NEIGHBOUR_TABLES.set(LIVE_NEIGHBOUR_TABLES.get() - self.tables.len());
+    }
+}
