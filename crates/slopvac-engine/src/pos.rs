@@ -88,45 +88,98 @@ impl DocumentTags {
 
     /// Whether every entry of `conditions` passes for a match whose entry groups span
     /// `groups` in `unit`: a group's token has a tag the entry accepts, or its neighbour has.
-    /// An unset group passes; a group that spans no single token fails.
+    /// An unset group passes; a group that spans no single token fails. `neighbours` keeps the
+    /// neighbour tags of each entry across the matches of one rule.
     pub(crate) fn passes(
         &self,
         conditions: &[PosCondition],
         groups: &[Option<Range<usize>>],
         unit: &Unit<'_>,
+        neighbours: &mut Neighbours,
     ) -> bool {
-        conditions.iter().zip(groups).all(|(entry, group)| {
-            let Some(range) = group else { return true };
-            let Some((u, i)) = self.token_at(unit.span(range)) else {
-                return false;
-            };
-            let tokens = self.unit(u);
-            let tag = match entry.token {
-                None => tokens[i].tag,
-                Some(PosNeighbour::Previous) => neighbour(entry, tokens[..i].iter().rev()),
-                Some(PosNeighbour::Next) => neighbour(entry, tokens[i + 1..].iter()),
-                // A neighbour this engine does not know cannot be read, so the entry fails.
-                Some(_) => return false,
-            };
-            match tag {
-                Some(tag) => entry.accepts(tag),
-                // No token, or a tag no list names: none of the listed tags.
-                None => entry.accepts_none(),
-            }
-        })
+        conditions
+            .iter()
+            .enumerate()
+            .zip(groups)
+            .all(|((index, entry), group)| {
+                let Some(range) = group else { return true };
+                let Some((u, i)) = self.token_at(unit.span(range)) else {
+                    return false;
+                };
+                let tokens = self.unit(u);
+                let tag = match entry.token {
+                    None => tokens[i].tag,
+                    Some(direction @ (PosNeighbour::Previous | PosNeighbour::Next)) => {
+                        neighbours.of(index, entry, direction, u, tokens)[i]
+                    }
+                    // A neighbour this engine does not know cannot be read, so the entry fails.
+                    Some(_) => return false,
+                };
+                match tag {
+                    Some(tag) => entry.accepts(tag),
+                    // No token, or a tag no list names: none of the listed tags.
+                    None => entry.accepts_none(),
+                }
+            })
     }
 }
 
-/// The tag of the first token of `tokens` that `entry` does not skip, or `None` when every
-/// token is skipped, there is none, or its tag is outside [`PennTag`]: no list names such a
-/// tag, so `entry` reads it as it reads a missing token.
-fn neighbour<'t>(
+/// The neighbour tag that each token of one prose unit reads for each entry of one rule, built
+/// for an entry and unit on first use. Each match of the rule then reads its neighbour at once,
+/// and a block of matches does not rescan, for each match, the tokens an entry skips.
+#[derive(Default)]
+pub(crate) struct Neighbours {
+    /// By entry index: the unit the tags are for, and the neighbour tag of each of its tokens.
+    entries: Vec<Option<(usize, Vec<Option<PennTag>>)>>,
+}
+
+impl Neighbours {
+    /// The neighbour tag of each token of `tokens`, unit `u`, for `entry` at `index`, looking
+    /// in `direction`.
+    fn of(
+        &mut self,
+        index: usize,
+        entry: &PosCondition,
+        direction: PosNeighbour,
+        u: usize,
+        tokens: &[Token],
+    ) -> &[Option<PennTag>] {
+        if self.entries.len() <= index {
+            self.entries.resize_with(index + 1, || None);
+        }
+        let slot = &mut self.entries[index];
+        if slot.as_ref().is_none_or(|(built, _)| *built != u) {
+            *slot = Some((u, neighbour_tags(entry, direction, tokens)));
+        }
+        slot.as_ref().map_or(&[], |(_, tags)| tags.as_slice())
+    }
+}
+
+/// For each token of `tokens`, the tag of the nearest token in `direction` that `entry` does not
+/// skip, or `None` when every token that way is skipped, there is none, or its tag is outside
+/// [`PennTag`]: no list names such a tag, so `entry` reads it as it reads a missing token. One
+/// pass reads each token once.
+fn neighbour_tags(
     entry: &PosCondition,
-    mut tokens: impl Iterator<Item = &'t Token>,
-) -> Option<PennTag> {
-    tokens
-        .find(|t| !t.tag.is_some_and(|tag| entry.skips(tag)))
-        .and_then(|t| t.tag)
+    direction: PosNeighbour,
+    tokens: &[Token],
+) -> Vec<Option<PennTag>> {
+    let mut tags = vec![None; tokens.len()];
+    let mut nearest = None;
+    let mut visit = |i: usize| {
+        count_neighbour_visit();
+        tags[i] = nearest;
+        let tag = tokens[i].tag;
+        if !tag.is_some_and(|tag| entry.skips(tag)) {
+            nearest = tag;
+        }
+    };
+    if direction == PosNeighbour::Next {
+        (0..tokens.len()).rev().for_each(&mut visit);
+    } else {
+        (0..tokens.len()).for_each(&mut visit);
+    }
+    tags
 }
 
 #[cfg(feature = "test-counters")]
@@ -151,3 +204,27 @@ fn count_tag_pass() {
 
 #[cfg(not(feature = "test-counters"))]
 const fn count_tag_pass() {}
+
+#[cfg(feature = "test-counters")]
+thread_local! {
+    /// Tokens read on this thread to find the neighbour a `pos` entry tests.
+    static NEIGHBOUR_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The tokens read so far on this thread to find the neighbour each `pos` entry tests. A test
+/// lints a document and reads the difference to see that the reads grow with the tokens, not
+/// with the candidates times the tokens an entry skips.
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+#[must_use]
+pub fn pos_neighbour_visits() -> usize {
+    NEIGHBOUR_VISITS.get()
+}
+
+#[cfg(feature = "test-counters")]
+fn count_neighbour_visit() {
+    NEIGHBOUR_VISITS.set(NEIGHBOUR_VISITS.get() + 1);
+}
+
+#[cfg(not(feature = "test-counters"))]
+const fn count_neighbour_visit() {}

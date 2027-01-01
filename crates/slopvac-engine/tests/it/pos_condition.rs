@@ -149,6 +149,34 @@ fn the_allowed_words_fill_the_placeholder_of_a_pos_rule() {
     assert_eq!(lint(&engine(&[rule]), text), Vec::<String>::new());
 }
 
+fn neighbour_visits(engine: &Engine, text: &str) -> (usize, Vec<String>) {
+    let before = slopvac_engine::pos_neighbour_visits();
+    let found = lint(engine, text);
+    (slopvac_engine::pos_neighbour_visits() - before, found)
+}
+
+/// Every word of one block is a candidate whose entry looks back past every tag, so each
+/// candidate's search would cross all the words before it. The searches read each token a
+/// bounded number of times instead: doubling the block at most doubles the reads.
+#[test]
+fn a_neighbour_search_reads_each_token_of_a_block_a_bounded_number_of_times() {
+    let all: Vec<&str> = PennTag::ALL.iter().map(|t| t.as_str()).collect();
+    let engine = engine(&[pattern(
+        "look-back",
+        r"\b(?<word>word)\b",
+        &json!([{"group": "word", "token": "previous", "skip": all, "tags": ["NN"]}]),
+    )]);
+    let (short, found) = neighbour_visits(&engine, &"word ".repeat(200));
+    assert_eq!(found, Vec::<String>::new());
+    let (long, found) = neighbour_visits(&engine, &"word ".repeat(400));
+    assert_eq!(found, Vec::<String>::new());
+    assert!(short >= 200, "{short} reads for 200 candidates");
+    assert!(
+        long <= 2 * short + 2,
+        "{long} reads at 400 words, {short} at 200"
+    );
+}
+
 fn tag_passes(engine: &Engine, text: &str) -> usize {
     let before = slopvac_engine::pos_tag_passes();
     engine.lint(&Input::markdown("a.md", text)).unwrap();

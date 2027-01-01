@@ -2757,9 +2757,10 @@ impl Run<'_> {
             return Ok(Vec::new());
         }
         let tags = self.pos_tags()?;
+        let mut neighbours = crate::pos::Neighbours::default();
         Ok(candidates
             .into_iter()
-            .filter(|c| tags.passes(loaded.pos_conditions(), &c.groups, unit))
+            .filter(|c| tags.passes(loaded.pos_conditions(), &c.groups, unit, &mut neighbours))
             .map(|c| c.range)
             .collect())
     }
