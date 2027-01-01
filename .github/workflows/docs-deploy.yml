@@ -2,6 +2,10 @@ name: Docs deploy
 # Publishes the docs site to GitHub Pages from main. Pull requests build the site
 # through test.yml (docs-site.yml, no upload) and deploy nothing. The Pages and
 # OIDC permissions exist only on the deploy job here.
+#
+# After a stable release, release-after.yml dispatches this workflow on main with `tag`
+# set to the announced tag, because main may have moved on while the release published.
+# That run builds the commit of the tag, not main.
 on:
   push:
     branches: [main]
@@ -38,7 +42,11 @@ on:
       - "rust-toolchain.toml"
       - "mise.toml"
   workflow_dispatch:
-
+    inputs:
+      tag:
+        description: The stable release tag (vX.Y.Z) to publish. Empty publishes main.
+        type: string
+        default: ""
 permissions:
   contents: read
 
@@ -54,11 +62,15 @@ jobs:
       contents: read
     with:
       upload: true
+      ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
 
   # The site links the repository at the release tag (scripts/docs/release_tag.py). Until
   # that tag is on origin, the deploy is skipped with a notice and the live site stays.
+  # With `tag` set, the checkout must be the commit of that stable tag at its version, and
+  # any other checkout fails the run. Either way the site must be built from the checkout.
   release-tag:
     name: Check the release tag
+    needs: build
     if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -71,9 +83,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
       - name: Check that the release tag exists
         id: tag
-        run: python3 scripts/docs/release_tag.py
+        env:
+          BUILT: ${{ needs.build.outputs.sha }}
+          TAG: ${{ inputs.tag }}
+        run: python3 scripts/docs/release_tag.py --built "$BUILT" ${TAG:+--tag "$TAG"}
 
   deploy:
     needs: [build, release-tag]

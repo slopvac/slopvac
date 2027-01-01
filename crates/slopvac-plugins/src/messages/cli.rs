@@ -329,7 +329,7 @@ pub(crate) enum CliText {
     /// A plugin that the config names and the lock does not.
     #[code("plugins-list-not-locked")]
     #[text(
-        "{id}: named in the config, not locked; remove its entry and run `slopvac plugins add {id}` with its `--source` and `--version`"
+        "{id}: named in the config, not locked; save its entry, remove it, run `slopvac plugins add {id}` with its `--source` and `--version`, and restore any root `env` list"
     )]
     ListNotLocked { id: String },
     /// One plugin that `sync` handled.

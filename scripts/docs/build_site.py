@@ -83,9 +83,11 @@ PACKS_DIRS = [ROOT / "packages" / "slopvac-plugin" / "examples", ROOT / "plugins
 
 # The loader gives the core pack the version of the binary, the workspace version. The site
 # describes the release, so a candidate build publishes the release's version and tag.
-CORE_VERSION = release_version(
-    tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
-)
+def core_version(root: Path = ROOT) -> str:
+    return release_version(release_tag.workspace_version(root))
+
+
+CORE_VERSION = core_version()
 CORE_DIR = ROOT / "crates" / "slopvac-plugin-loader" / "core"
 CORE_ROOTS = {
     "styles": ROOT / "crates" / "slopvac-styles" / "presets",
@@ -1081,8 +1083,17 @@ def schema_id_problems(pages: Pages, site: Site) -> list[str]:
     return problems
 
 
-# A candidate version (``1.2.3-rc.4``) or a candidate tag (``rc/v1...``).
-_CANDIDATE_PIN = re.compile(r"\brc/v\d|\b\d+\.\d+\.\d+-rc\.\d+")
+# A candidate of slopvac: its version (``1.2.3-rc.4``, ``1.2.3rc4`` on PyPI) or its tag
+# (``rc/v1.2.3-rc.4``). The guard reads it only where it names slopvac itself, so a plugin's
+# own prerelease in the bundled inventory or an example passes.
+_CANDIDATE = r"(?:rc/)?v?\d+\.\d+\.\d+(?:-rc\.|rc)\d+"
+# A link into this repository at a candidate ref, the action pinned to a candidate, or a
+# version pin of slopvac (``slopvac 1.2.3-rc.4``, ``slopvac@1.2.3-rc.4``, ``slopvac==1.2.3rc4``).
+_CANDIDATE_PIN = re.compile(
+    rf"{re.escape(REPO_URL)}/[^\s)\"'>]*?{_CANDIDATE}"
+    rf"|\b{re.escape(REPO_URL.removeprefix('https://github.com/'))}@{_CANDIDATE}"
+    rf"|\bslopvac(?:@|==|\s+){_CANDIDATE}"
+)
 
 
 def candidate_pin_problems(pages: Pages) -> list[str]:

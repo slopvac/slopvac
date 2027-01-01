@@ -145,8 +145,12 @@ nested config that extends the `slopvac.toml` of a directory above it and inheri
 redeclaring it uses the lock of that directory. Add a plugin with `slopvac plugins add <id>` in the
 config's directory: it writes the `[[plugins]]` entry and the lock entry together.
 `slopvac plugins sync` installs what the lock pins and adds no entry. So a config entry with no lock
-entry makes lint exit 2 with `plugin-not-locked`. For an entry you wrote by hand, restore the
-reviewed `slopvac.toml` and `.slopvac/plugins.lock` pair, or remove the entry and run `plugins add`.
+entry makes lint exit 2 with `plugin-not-locked`.
+
+To repair an entry you wrote by hand, restore the reviewed `slopvac.toml` and
+`.slopvac/plugins.lock` pair. Or save the entry, remove it, and run `plugins add` with its
+`--source` and `--version` values. `plugins add` writes only the ID, source and version, so copy
+any reviewed `env` list of the root config back into the new entry.
 
 Only the run's root config grants environment variables through `plugins[].env`. The root config is
 the `--config` file, or else the config nearest the working directory. A nested config's `env` lists

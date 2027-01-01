@@ -87,12 +87,24 @@ def test_a_candidate_build_publishes_the_release_version_and_tag() -> None:
 
 
 def test_a_page_that_names_a_release_candidate_fails_the_build() -> None:
+    repo = build_site.REPO_URL
+    slug = repo.removeprefix("https://github.com/")
     pages = {
-        "a.md": "[x](https://example.test/blob/rc/v1.2.3-rc.4/x.md)",
-        "b.md": "slopvac 1.2.3-rc.4",
-        "c.md": "slopvac 1.2.3, and `<version>-rc.<n>`",
+        "link.md": f"[x]({repo}/blob/rc/v1.2.3-rc.4/x.md)",
+        "version.md": "slopvac 1.2.3-rc.4",
+        "action.md": f"uses: {slug}@rc/v1.2.3-rc.4",
+        "pypi.md": "pip install slopvac==1.2.3rc4",
+        "placeholder.md": "slopvac 1.2.3, and `<version>-rc.<n>`",
+        # A plugin's own prerelease and another repository's candidate name no slopvac release.
+        "inventory.md": "| fence-tagger | 0.3.0-rc.1 |",
+        "plugin.md": "slopvac-plugin 1.2.3-rc.4, [y](https://example.test/blob/rc/v1.2.3-rc.4/y.md)",
     }
-    assert [p.split(":", 1)[0] for p in build_site.candidate_pin_problems(pages)] == ["a.md", "b.md"]
+    assert [p.split(":", 1)[0] for p in build_site.candidate_pin_problems(pages)] == [
+        "link.md",
+        "version.md",
+        "action.md",
+        "pypi.md",
+    ]
 
 
 def test_a_route_to_a_missing_page_fails(tmp_path: Path) -> None:

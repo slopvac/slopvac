@@ -3,7 +3,8 @@ name: Docs site build
 # adds the rustdoc output, and checks internal links. Called from test.yml when the
 # docs-site path class matches (.github/ci-paths.yml owns the paths) and builds only.
 # docs-deploy.yml calls it with upload set and publishes the artifact to GitHub Pages
-# from main. This workflow holds no Pages permissions.
+# from main, and after a release with `ref` set to the release tag. This workflow holds
+# no Pages permissions.
 on:
   workflow_call:
     inputs:
@@ -11,6 +12,14 @@ on:
         description: Upload the built site as the Pages artifact.
         type: boolean
         default: false
+      ref:
+        description: The ref to build. Empty builds the commit of the run.
+        type: string
+        default: ""
+    outputs:
+      sha:
+        description: The commit the site was built from.
+        value: ${{ jobs.build.outputs.sha }}
   workflow_dispatch:
 
 permissions:
@@ -23,11 +32,17 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    outputs:
+      sha: ${{ steps.built.outputs.sha }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.ref }}
+      - name: Record the commit the site is built from
+        id: built
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Install the pinned toolchain
         run: bash scripts/ci/install-rust-toolchain.sh
@@ -303,6 +318,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.ref }}
       - name: Install Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:

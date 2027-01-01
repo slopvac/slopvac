@@ -1592,14 +1592,22 @@ def test_overlapping_entries_list_a_file_once_and_the_first_entry_wins(
     assert page.index("Beta Service") < page.index("Alpha Service")
 
 
-def test_the_core_pack_shows_the_release_version_in_page_and_index() -> None:
-    workspace = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
-    version = build_site.release_version(workspace)
-    assert version != "0.0.0"
-    pages = build_site.build(build_site.load_site())
-    assert f"| Version | {version} |" in pages["plugins/bundled/core/index.md"]
-    assert f"| [core](core/index.md) | {version} |" in pages["plugins/bundled/index.md"]
-    assert "0.0.0" not in pages["plugins/bundled/core/index.md"]
+def test_the_core_pack_shows_the_release_version_in_page_and_index(tmp_path: Path) -> None:
+    import plugin_pages
+
+    (tmp_path / "Cargo.toml").write_text('[workspace.package]\nversion = "3.1.0-rc.2"\n')
+    pages = plugin_pages.generate_packs(
+        plugin_pages.SchemaSet(REAL_SCHEMAS),
+        [],
+        core=(build_site.CORE_DIR, build_site.CORE_ROOTS),
+        core_version=build_site.core_version(tmp_path),
+        inventory=lambda found: {"core": {kind: [] for kind in plugin_pages.CONTENT_KEYS}},
+    )
+    page, index = pages["plugins/bundled/core/index.md"], pages["plugins/bundled/index.md"]
+    assert "| Version | 3.1.0 |" in page
+    assert "| [core](core/index.md) | 3.1.0 |" in index
+    assert "3.1.0-rc.2" not in page + index
+    assert build_site.CORE_VERSION == build_site.core_version(ROOT)
 
 
 def test_plugins_dir_selects_the_whole_pack_set_without_checkout_core(
