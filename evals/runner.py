@@ -27,7 +27,7 @@ import subprocess
 import tempfile
 import tomllib
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -509,12 +509,11 @@ def staged_engine_for(engine: Engine, stage: Path, config: Path | None) -> Engin
     The repository's own slopvac.toml excludes the corpus, so the engine runs away
     from the repository.
     """
-    return Engine(
-        engine.name,
-        engine.command,
-        engine.cwd or stage,
-        engine.unsupported,
-        (
+    # `replace` keeps a subclass, whose `lint_run` may check each report.
+    return replace(
+        engine,
+        cwd=engine.cwd or stage,
+        extra_args=(
             *engine.extra_args,
             *(("--config", str(config)) if config else ()),
         ),

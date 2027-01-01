@@ -5,23 +5,24 @@
 `stated-llm` documents of the eval corpus (staged and linted by `evals.runner`), and this
 repository's own docs at one git revision under that revision's `slopvac.toml`. It writes
 `baseline.json` and `summary.md`: per rule and side the findings, the findings per 1,000
-words, the documents hit and a fixed-seed sample to label. The engine runs with a scratch
-HOME and XDG directories, offline, so no user config, state or trust record reaches a run.
+words, the documents hit and a fixed-seed sample to label, and the installed rule list. The
+engine runs with a scratch HOME and XDG directories, offline, so no user config, state or
+trust record reaches a run. A run that is not complete writes nothing.
 
 `compare` reads two `baseline.json` files and writes `compare.json` and `compare.md`: the
-per-rule deltas, and the sample findings that one run has and the other does not.
+per-rule deltas, the findings that one run has and the other does not, the severity changes
+and the rules added to or removed from the installed list.
 
-The sample takes the findings with the lowest hash of the seed, the rule and the finding,
-so two versions that report the same finding sample it alike. Each record also keeps the key
-of every finding, so a finding counts as new or lost only when the other run does not report
-it at all.
+Two runs report the same finding when its file, source line text, column and match agree, so
+a line inserted above it changes nothing. The sample takes the findings with the lowest hash
+of the seed, the rule and that identity, so two versions sample the same finding alike.
 
 The rst documents need the converter setup of `evals/README.md` (Rust ratchet): set
 SLOPVAC_RST_CONVERTER to an interpreter with the pinned docutils.
 
 Usage:
-  python3 scripts/evals/rule_baseline.py record --slopvac PATH --out DIR [--docs-ref REV]
-  python3 scripts/evals/rule_baseline.py compare BEFORE.json AFTER.json --out DIR
+  uv run python scripts/evals/rule_baseline.py record --slopvac PATH --out DIR [--docs-ref REV]
+  uv run python scripts/evals/rule_baseline.py compare BEFORE.json AFTER.json --out DIR
 
 To compare two versions, give both `record` runs the same checkout and the same --docs-ref.
 """
@@ -32,14 +33,21 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
 import tempfile
+import tomllib
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
+from dataclasses import replace
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
+
+from jsonschema import Draft202012Validator
+from referencing import Registry, Resource
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
@@ -48,22 +56,15 @@ if str(ROOT) not in sys.path:
 from evals import corpuslib as lib  # noqa: E402
 from evals import runner  # noqa: E402
 
-SCHEMA = 1
+SCHEMA = 2
 CORPUS_ORIGINS = ("human", "stated-llm")
 REPO_SIDE = "repo-docs"
 SIDES = (*CORPUS_ORIGINS, REPO_SIDE)
-# The targets of the repository's prose gate (the `fast-checks` job of test.yml).
-REPO_TARGETS = (
-    "README.md",
-    "CONTRIBUTING.md",
-    "SECURITY.md",
-    "THREAT_MODEL.md",
-    "AGENTS.md",
-    "SUPPORT.md",
-    "docs",
-)
 TEXT_LIMIT = 300
-UNREAD_CODES = frozenset({"rst-converter-missing", "rst-unchecked"})
+# The only gaps a run may have: the comment rules that code-comments mode cannot run.
+CODE_COMMENT_GAPS = frozenset({"comment-rules-not-run", "comment-rule-named-not-run"})
+MAX_SAMPLE = 1000
+MAX_RECORD_BYTES = 128 * 1024 * 1024
 # The rules that rc.19's part-of-speech work changes and that are off by default. Both
 # configs turn them on, so each has a hit rate and a sample; no other rule's findings change.
 OPT_IN_RULES = (
@@ -91,12 +92,6 @@ def _digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
 
 
-def finding_key(file: str, finding: Mapping[str, Any]) -> str:
-    """What identifies a finding in two runs over the same text."""
-    match = _digest(finding.get("match", ""))[:8]
-    return f"{file}:{finding['line']}:{finding.get('column') or 0}:{match}"
-
-
 def _excerpt(lines: list[str], line: int, column: int) -> str:
     """The source line of a finding, cut to a window around its column when it is long."""
     text = lines[line - 1] if 0 < line <= len(lines) else ""
@@ -106,28 +101,42 @@ def _excerpt(lines: list[str], line: int, column: int) -> str:
     return text[start : start + TEXT_LIMIT]
 
 
+def _identity(hit: Mapping[str, Any]) -> tuple[str, str, int, str]:
+    """What identifies a finding in two runs; its line number does not."""
+    return hit["file"], hit["anchor"], hit["column"], hit["match"]
+
+
 def _sample(
-    rule: str, found: list[dict[str, Any]], seed: int, size: int
+    rule: str, found: Iterable[dict[str, Any]], seed: int, size: int
 ) -> list[dict[str, Any]]:
-    ranked = sorted(found, key=lambda f: _digest(f"{seed}\0{rule}\0{f['key']}"))
-    return sorted(ranked[:size], key=lambda f: (f["file"], f["line"], f["column"]))
+    def rank(hit: Mapping[str, Any]) -> tuple[str, int]:
+        parts = (seed, rule, *_identity(hit))
+        return _digest("\0".join(map(str, parts))), hit["line"]
+
+    chosen = sorted(found, key=rank)[:size]
+    return sorted(chosen, key=lambda f: (f["file"], f["line"], f["column"]))
 
 
 def _side_findings(docs: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
-    """Every finding of one side by rule, with its file, key and source line."""
+    """Every finding of one side by rule, with its file, source anchor and source line."""
     by_rule: dict[str, list[dict[str, Any]]] = {}
     for doc in docs:
         lines = doc["text"].split("\n")
         for finding in doc["findings"]:
-            column = finding.get("column") or 0
+            line, column = finding["line"], finding.get("column") or 0
+            match = finding.get("match", "")
+            source = lines[line - 1] if 0 < line <= len(lines) else ""
+            # A document-wide finding sits on line 1 without a match, and no line is its own.
+            document_wide = line == 1 and not match
             by_rule.setdefault(finding["rule"], []).append(
                 {
-                    "key": finding_key(doc["file"], finding),
                     "file": doc["file"],
-                    "line": finding["line"],
+                    "line": line,
                     "column": column,
-                    "match": finding.get("match", ""),
-                    "text": _excerpt(lines, finding["line"], column),
+                    "match": match,
+                    "severity": finding["severity"],
+                    "anchor": "" if document_wide else _digest(source)[:16],
+                    "text": _excerpt(lines, line, column),
                 }
             )
     return by_rule
@@ -147,9 +156,13 @@ def _rate(findings: int, words: int) -> float:
 
 
 def build_record(
-    sides: Mapping[str, list[dict[str, Any]]], *, seed: int, sample_size: int
+    sides: Mapping[str, list[dict[str, Any]]],
+    *,
+    seed: int,
+    sample_size: int,
+    inventory: Iterable[str],
 ) -> dict[str, Any]:
-    """The record of one run, from each side's documents and their findings."""
+    """The record of one run, from each side's documents, findings and the rule list."""
     summaries = {side: _side_summary(docs) for side, docs in sides.items()}
     rules: dict[str, dict[str, Any]] = {}
     for side, docs in sides.items():
@@ -158,13 +171,14 @@ def build_record(
                 "findings": len(found),
                 "per_1000_words": _rate(len(found), summaries[side]["words"]),
                 "documents_hit": len({f["file"] for f in found}),
-                "keys": sorted(f["key"] for f in found),
+                "hits": found,
                 "sample": _sample(rule, found, seed, sample_size),
             }
     return {
         "schema": SCHEMA,
         "seed": seed,
         "sample_size": sample_size,
+        "inventory": sorted(inventory),
         "sides": summaries,
         "rules": dict(sorted(rules.items())),
     }
@@ -176,56 +190,85 @@ EMPTY: dict[str, Any] = {
     "findings": 0,
     "per_1000_words": 0.0,
     "documents_hit": 0,
-    "keys": [],
+    "hits": [],
     "sample": [],
 }
+MEASURES = ("findings", "per_1000_words", "documents_hit")
+CHANGES = ("new", "lost", "severity_changed")
 
 
 def _delta(before: float, after: float) -> dict[str, float]:
     return {"before": before, "after": after, "delta": round(after - before, 4)}
 
 
-def _compare_side(before: Mapping[str, Any], after: Mapping[str, Any]) -> dict[str, Any]:
-    old_keys, new_keys = set(before["keys"]), set(after["keys"])
-    return {
-        **{
-            name: _delta(before[name], after[name])
-            for name in ("findings", "per_1000_words", "documents_hit")
-        },
-        "new": [f for f in after["sample"] if f["key"] not in old_keys],
-        "lost": [f for f in before["sample"] if f["key"] not in new_keys],
-    }
+def _grouped(
+    hits: Iterable[dict[str, Any]],
+) -> dict[tuple[str, str, int, str], list[dict[str, Any]]]:
+    groups: dict[tuple[str, str, int, str], list[dict[str, Any]]] = {}
+    for hit in hits:
+        groups.setdefault(_identity(hit), []).append(hit)
+    return groups
 
 
-def _compare_rule(before: Mapping[str, Any], after: Mapping[str, Any]) -> dict[str, Any]:
-    return {
-        side: _compare_side(before.get(side, EMPTY), after.get(side, EMPTY))
-        for side in sorted(set(before) | set(after))
-    }
+def _changes(
+    before: Iterable[dict[str, Any]], after: Iterable[dict[str, Any]]
+) -> dict[str, list[dict[str, Any]]]:
+    """Every new, lost and re-graded finding, counting each repeat of one identity."""
+    old, new = _grouped(before), _grouped(after)
+    out: dict[str, list[dict[str, Any]]] = {name: [] for name in CHANGES}
+    for key in sorted(set(old) | set(new)):
+        gone, came = list(old.get(key, [])), []
+        for hit in new.get(key, []):
+            same = next((h for h in gone if h["severity"] == hit["severity"]), None)
+            if same is None:
+                came.append(hit)
+            else:
+                gone.remove(same)
+        paired = min(len(gone), len(came))
+        out["severity_changed"] += [
+            {**hit, "was": was["severity"]} for was, hit in zip(gone, came)
+        ]
+        out["new"] += came[paired:]
+        out["lost"] += gone[paired:]
+    return out
 
 
 def compare(before: Mapping[str, Any], after: Mapping[str, Any]) -> dict[str, Any]:
-    """Per-rule deltas from `before` to `after`, and the new or lost sample findings."""
-    changed = [
+    """The per-rule deltas from `before` to `after`, with examples of the changed findings.
+
+    The counts cover every finding; `after`'s seed and sample size choose the examples.
+    """
+    changed_sides = [
         side
         for side in sorted(set(before["sides"]) | set(after["sides"]))
         if before["sides"].get(side, {}).get("corpus_sha256")
         != after["sides"].get(side, {}).get("corpus_sha256")
     ]
-    names = sorted(set(before["rules"]) | set(after["rules"]))
+    rules: dict[str, dict[str, Any]] = {}
+    for rule in sorted(set(before["rules"]) | set(after["rules"])):
+        old_sides = before["rules"].get(rule, {})
+        new_sides = after["rules"].get(rule, {})
+        for side in sorted(set(old_sides) | set(new_sides)):
+            old, new = old_sides.get(side, EMPTY), new_sides.get(side, EMPTY)
+            changes = _changes(old["hits"], new["hits"])
+            rules.setdefault(rule, {})[side] = {
+                **{name: _delta(old[name], new[name]) for name in MEASURES},
+                "counts": {name: len(found) for name, found in changes.items()},
+                **{
+                    name: _sample(rule, found, after["seed"], after["sample_size"])
+                    for name, found in changes.items()
+                },
+            }
     return {
         "schema": SCHEMA,
         "versions": {
             "before": before.get("slopvac", {}).get("version"),
             "after": after.get("slopvac", {}).get("version"),
         },
-        "corpus_changed": changed,
-        "rules": {
-            name: _compare_rule(
-                before["rules"].get(name, {}), after["rules"].get(name, {})
-            )
-            for name in names
-        },
+        "corpus_changed": changed_sides,
+        "rules_added": sorted(set(after["inventory"]) - set(before["inventory"])),
+        "rules_removed": sorted(set(before["inventory"]) - set(after["inventory"])),
+        "rules": rules,
     }
 
 
@@ -281,7 +324,8 @@ def _changed_rows(result: Mapping[str, Any]) -> list[tuple[str, str, dict[str, A
         (rule, side, entry)
         for rule, sides in result["rules"].items()
         for side, entry in sides.items()
-        if entry["findings"]["delta"] or entry["new"] or entry["lost"]
+        if any(entry[name]["delta"] for name in MEASURES)
+        or any(entry["counts"].values())
     ]
     return sorted(
         rows, key=lambda row: (-abs(row[2]["findings"]["delta"]), row[0], row[1])
@@ -293,10 +337,13 @@ def _arrow(value: Mapping[str, Any], spec: str = "") -> str:
 
 
 def _sample_lines(entry: Mapping[str, Any]) -> list[str]:
+    labels = {"new": "new", "lost": "lost", "severity_changed": "severity"}
     return [
-        f"- {label}: `{f['file']}:{f['line']}` {_code(f['match'])} in {_code(f['text'])}"
-        for label in ("new", "lost")
-        for f in entry[label]
+        f"- {label}"
+        + (f" {f['was']} → {f['severity']}" if name == "severity_changed" else "")
+        + f": `{f['file']}:{f['line']}` {_code(f['match'])} in {_code(f['text'])}"
+        for name, label in labels.items()
+        for f in entry[name]
     ]
 
 
@@ -306,16 +353,23 @@ def compare_markdown(result: Mapping[str, Any]) -> str:
     if result["corpus_changed"]:
         sides = ", ".join(result["corpus_changed"])
         out += [f"**Warning:** the documents differ between the runs: {sides}.", ""]
+    for label, name in (("added", "rules_added"), ("removed", "rules_removed")):
+        if result[name]:
+            listed = ", ".join(f"`{rule}`" for rule in result[name])
+            out += [f"Rules {label}: {listed}.", ""]
     rows = _changed_rows(result)
     out += [
         "Rules and sides with no change are left out.",
         "",
-        "| Rule | Side | Findings | Delta | Per 1,000 words | Documents hit |",
-        "| --- | --- | ---: | ---: | ---: | ---: |",
+        "| Rule | Side | Findings | Delta | Per 1,000 words | Documents hit "
+        "| New | Lost | Severity changed |",
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     out += [
         f"| `{rule}` | {side} | {_arrow(e['findings'])} | {e['findings']['delta']:+} | "
-        f"{_arrow(e['per_1000_words'], '.3f')} | {_arrow(e['documents_hit'])} |"
+        f"{_arrow(e['per_1000_words'], '.3f')} | {_arrow(e['documents_hit'])} | "
+        + " | ".join(str(e["counts"][name]) for name in CHANGES)
+        + " |"
         for rule, side, e in rows
     ]
     for rule, side, entry in rows:
@@ -329,9 +383,30 @@ def compare_markdown(result: Mapping[str, Any]) -> str:
 
 
 def _opt_in_config(base: str) -> str:
-    """`base` with the opt-in rules on. A `base` with its own [rules] table fails to parse."""
+    """`base` with the opt-in rules at `warning`, merged into its own [rules] table."""
     levels = "".join(f'"{rule}" = "warning"\n' for rule in OPT_IN_RULES)
-    return f"{base}\n[rules]\n{levels}"
+    header = re.search(r"^\[rules\][ \t]*(#.*)?\n", base, re.MULTILINE)
+    if header is None:
+        merged = f"{base}\n[rules]\n{levels}"
+    else:
+        rest = base[header.end() :]
+        next_table = re.search(r"^\[", rest, re.MULTILINE)
+        end = next_table.start() if next_table else len(rest)
+        keys = "|".join(map(re.escape, OPT_IN_RULES))
+        own = re.sub(
+            rf"^[ \t]*[\"']({keys})[\"'][ \t]*=.*\n?",
+            "",
+            rest[:end],
+            flags=re.MULTILINE,
+        )
+        merged = base[: header.end()] + levels + own + rest[end:]
+    try:
+        rules = tomllib.loads(merged)["rules"]
+    except (tomllib.TOMLDecodeError, KeyError) as exc:
+        raise BaselineError(f"cannot turn the opt-in rules on: {exc}") from exc
+    if any(rules.get(rule) != "warning" for rule in OPT_IN_RULES):
+        raise BaselineError("cannot turn the opt-in rules on in this [rules] table")
+    return merged
 
 
 def _isolate(scratch: Path) -> None:
@@ -363,8 +438,54 @@ def _is_corpus(doc: Mapping[str, Any]) -> bool:
     return bool(doc.get("committed")) and doc["origin"] in CORPUS_ORIGINS
 
 
-def _doc(file: str, path: Path, findings: list[dict[str, Any]]) -> dict[str, Any]:
-    text = path.read_text(encoding="utf-8", errors="replace")
+def _validator(schema: Mapping[str, Any]) -> Draft202012Validator:
+    published = [
+        json.loads(path.read_text(encoding="utf-8"))
+        for path in (ROOT / "schemas" / "v3").glob("*.schema.json")
+    ]
+    registry = Registry().with_resources(
+        (s["$id"], Resource.from_contents(s)) for s in published
+    )
+    return Draft202012Validator(schema, registry=registry)
+
+
+def _validate(data: Any, schema: Mapping[str, Any], what: str) -> None:
+    error = next(_validator(schema).iter_errors(data), None)
+    if error is not None:
+        # The path and keyword only: the message would repeat the data.
+        raise BaselineError(
+            f"{what} breaks its schema at {error.json_path} ({error.validator})"
+        )
+
+
+def _validate_output(data: Any, name: str) -> None:
+    """Check engine output against the published schema `name` of this checkout."""
+    path = ROOT / "schemas" / "v3" / f"{name}.schema.json"
+    _validate(data, json.loads(path.read_text(encoding="utf-8")), f"the {name} output")
+
+
+class _CheckedEngine(runner.Engine):
+    """An engine whose every lint report must match the lint report schema."""
+
+    def lint_run(
+        self,
+        paths: Iterable[Path],
+        extra: Iterable[str] = (),
+        stdin: str | None = None,
+    ) -> tuple[dict[str, Any], int]:
+        try:
+            report, status = super().lint_run(paths, extra, stdin)
+        except TypeError as exc:
+            raise BaselineError("lint printed JSON that is not a report") from exc
+        _validate_output(report, "lint-report")
+        return report, status
+
+
+def _read(path: Path) -> str:
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
+def _doc(file: str, text: str, findings: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "file": file,
         "text": text,
@@ -380,15 +501,20 @@ def _require_complete(results: Mapping[str, Any]) -> None:
             f"{len(results['skipped'])} corpus documents were skipped, first {first[0]}: "
             f"{first[1]} (rst needs SLOPVAC_RST_CONVERTER, see evals/README.md)"
         )
-    unread = sorted(
-        doc_id
-        for doc_id, result in results["documents"].items()
-        if any(u["code"] in UNREAD_CODES for u in result.get("unchecked_entries", []))
-    )
-    if unread:
-        raise BaselineError(
-            f"{len(unread)} corpus documents were not read, first {unread[0]}"
-        )
+    for batch in results["batches"]:
+        gaps = {
+            entry["code"]
+            for doc_id in batch["documents"]
+            for entry in results["documents"][doc_id].get("unchecked_entries", [])
+        }
+        allowed = CODE_COMMENT_GAPS if batch["kind"] == "code" else frozenset()
+        # Exit 2 is complete only when the documented gaps are all that explain it.
+        explained = batch["exit"] == 2 and gaps and not batch["notices"]
+        if gaps - allowed or not (batch["exit"] in (0, 1) or explained):
+            raise BaselineError(
+                f"the lint of {batch['documents'][0]} and its batch was incomplete: "
+                f"exit {batch['exit']}, unchecked {sorted(gaps)}"
+            )
 
 
 def _slim(finding: Mapping[str, Any], match: str) -> dict[str, Any]:
@@ -397,11 +523,16 @@ def _slim(finding: Mapping[str, Any], match: str) -> dict[str, Any]:
         "line": finding["line"],
         "column": finding.get("column") or 0,
         "match": finding.get(match) or "",
+        "severity": finding["severity"],
     }
 
 
-def corpus_sides(slopvac: Path, scratch: Path) -> dict[str, list[dict[str, Any]]]:
+def corpus_sides(
+    engine: runner.Engine, scratch: Path
+) -> dict[str, list[dict[str, Any]]]:
     manifest = lib.load_manifest()
+    corpus = [doc for doc in manifest["documents"] if _is_corpus(doc)]
+    texts = {doc["id"]: _read(lib.committed_file(doc)) for doc in corpus}
     stage_root = scratch / "stage"
     stage_root.mkdir()
     # The nearest config of every staged file, so none above the scratch directory applies.
@@ -409,20 +540,19 @@ def corpus_sides(slopvac: Path, scratch: Path) -> dict[str, list[dict[str, Any]]
         _opt_in_config("schema_version = 3\n"), encoding="utf-8"
     )
     results = runner.run_engine(
-        runner.Engine.parse(shlex.quote(str(slopvac))),
-        manifest,
-        lib.DEFAULT_CACHE,
-        select=_is_corpus,
-        stage_root=stage_root,
+        engine, manifest, lib.DEFAULT_CACHE, select=_is_corpus, stage_root=stage_root
     )
     _require_complete(results)
     sides: dict[str, list[dict[str, Any]]] = {origin: [] for origin in CORPUS_ORIGINS}
-    for doc in filter(_is_corpus, manifest["documents"]):
+    for doc in corpus:
+        # The findings belong to the text the engine read, so a later edit ends the run.
+        if _read(lib.committed_file(doc)) != texts[doc["id"]]:
+            raise BaselineError(f"{doc['id']} changed during the run")
         found = results["documents"][doc["id"]]["findings"]
         sides[doc["origin"]].append(
             _doc(
                 f"evals/{doc['path']}",
-                lib.committed_file(doc),
+                texts[doc["id"]],
                 [_slim(f, "text") for f in found],
             )
         )
@@ -461,86 +591,229 @@ def _trust(tree: Path) -> dict[str, str]:
     return {"SLOPVAC_TRUST": digest}
 
 
-def repo_side(slopvac: Path, tree: Path) -> list[dict[str, Any]]:
+def prose_targets() -> list[str]:
+    """The targets of the repository's prose gate, from the workflow that runs it."""
+    workflow = _read(ROOT / ".github" / "workflows" / "test.yml")
+    found = re.findall(r"^ +targets=\(([^)$\"]+)\)$", workflow, re.MULTILINE)
+    if len(found) != 1:
+        raise BaselineError("test.yml does not define one prose `targets=(...)` list")
+    return found[0].split()
+
+
+def _lintable(tree: Path, targets: list[str]) -> set[str]:
+    """The Markdown files that lint of `targets` must report: all but the excluded ones."""
+    config = tomllib.loads(_read(tree / "slopvac.toml"))
+    files: set[str] = set()
+    for target in targets:
+        path = tree / target
+        found = [path] if path.is_file() else path.rglob("*.md")
+        files.update(p.relative_to(tree).as_posix() for p in found)
+    excluded = config.get("exclude", [])
+    return {f for f in files if not any(fnmatchcase(f, glob) for glob in excluded)}
+
+
+def repo_side(engine: runner.Engine, tree: Path) -> list[dict[str, Any]]:
     config = tree / "slopvac.toml"
-    _ = config.write_text(
-        _opt_in_config(config.read_text(encoding="utf-8")), encoding="utf-8"
-    )
-    targets = [t for t in REPO_TARGETS if (tree / t).exists()]
-    proc = subprocess.run(
-        [str(slopvac), "lint", *targets, "--format", "json"],
-        cwd=tree,
-        env={**os.environ, **_trust(tree)},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    _ = config.write_text(_opt_in_config(_read(config)), encoding="utf-8")
+    targets = [t for t in prose_targets() if (tree / t).exists()]
+    if not targets:
+        raise BaselineError("the docs revision holds none of the prose targets")
+    report, status = replace(engine, cwd=tree).lint_run([Path(t) for t in targets])
     # 1 is a failed gate, which still reports every finding; 2 is an incomplete run.
-    if proc.returncode not in (0, 1):
-        detail = proc.stderr.strip() or proc.stdout.strip()[-500:]
+    unchecked = [d["path"] for d in report["documents"] if d["unchecked"]]
+    if status not in (0, 1) or unchecked:
         raise BaselineError(
-            f"lint of the repo docs exited {proc.returncode}: {detail[:500]}"
+            f"lint of the repo docs was incomplete: exit {status}, "
+            f"{len(unchecked)} documents with unchecked entries"
+        )
+    reported = [entry["path"] for entry in report["documents"]]
+    missing = sorted(_lintable(tree, targets) - set(reported))
+    if missing or len(reported) != len(set(reported)):
+        raise BaselineError(
+            f"lint of the repo docs reported {len(reported)} documents and left out "
+            f"{len(missing)}, first {missing[:1]}"
         )
     return [
         _doc(
             entry["path"],
-            tree / entry["path"],
+            _read(tree / entry["path"]),
             [_slim(f, "matched_text") for f in entry["findings"]],
         )
-        for entry in json.loads(proc.stdout)["documents"]
+        for entry in report["documents"]
     ]
+
+
+def rule_inventory(slopvac: Path, tree: Path) -> list[str]:
+    """The ids of every rule the installed binary lists in the docs revision."""
+    out = _run([str(slopvac), "rules", "--format", "json"], cwd=tree)
+    try:
+        data = json.loads(out)
+    except ValueError as exc:
+        raise BaselineError(f"slopvac rules printed no JSON: {exc}") from exc
+    _validate_output(data, "rules-output")
+    return [rule["id"] for rule in data["rules"]]
 
 
 def record(slopvac: Path, ref: str, *, seed: int, sample_size: int) -> dict[str, Any]:
     """Lint all three sides with `slopvac`. Changes this process's environment."""
+    if not 1 <= sample_size <= MAX_SAMPLE:
+        raise BaselineError(f"--sample must be from 1 to {MAX_SAMPLE}")
     if not slopvac.is_file():
         raise BaselineError(f"--slopvac {slopvac} is not a file")
+    # A version manager's shim is a link to the manager, which needs the user's HOME.
+    if not slopvac.resolve().name.startswith("slopvac"):
+        raise BaselineError(
+            f"--slopvac {slopvac} is a shim for {slopvac.resolve().name}; pass the "
+            "installed binary, such as the path `mise which slopvac` prints"
+        )
+    engine = _CheckedEngine.parse(shlex.quote(str(slopvac)))
     with tempfile.TemporaryDirectory(prefix="slopvac-baseline-") as tmp:
         scratch = Path(tmp).resolve()
         commit, tree = export_revision(ref, scratch)
         _isolate(scratch)
         version = _run([str(slopvac), "--version"])
-        sides = corpus_sides(slopvac, scratch)
-        sides[REPO_SIDE] = repo_side(slopvac, tree)
-        out = build_record(sides, seed=seed, sample_size=sample_size)
+        if not version.startswith("slopvac "):
+            raise BaselineError(f"--slopvac {slopvac} --version does not name slopvac")
+        sides = corpus_sides(engine, scratch)
+        os.environ.update(_trust(tree))
+        sides[REPO_SIDE] = repo_side(engine, tree)
+        out = build_record(
+            sides,
+            seed=seed,
+            sample_size=sample_size,
+            inventory=rule_inventory(slopvac, tree),
+        )
     out["slopvac"] = {
         "version": version.removeprefix("slopvac "),
         "sha256": hashlib.sha256(slopvac.read_bytes()).hexdigest(),
     }
     out["docs_ref"] = commit
     out["opt_in_rules"] = list(OPT_IN_RULES)
+    check_record(out, "this run")
     return out
+
+
+# --- a stored record ---------------------------------------------------------------------
+
+
+def _object(**properties: Any) -> dict[str, Any]:
+    return {"type": "object", "required": list(properties), "properties": properties}
+
+
+_COUNT: dict[str, Any] = {"type": "integer", "minimum": 0}
+_TEXT: dict[str, Any] = {"type": "string"}
+_HITS: dict[str, Any] = {"type": "array", "items": {"$ref": "#/$defs/hit"}}
+RECORD_SCHEMA: dict[str, Any] = {
+    **_object(
+        schema={"const": SCHEMA},
+        seed={"type": "integer"},
+        sample_size={"type": "integer", "minimum": 1, "maximum": MAX_SAMPLE},
+        inventory={"type": "array", "items": _TEXT, "minItems": 1},
+        slopvac=_object(version=_TEXT),
+        sides=_object(**{side: {"$ref": "#/$defs/side"} for side in SIDES}),
+        rules={
+            "type": "object",
+            "additionalProperties": {
+                "type": "object",
+                "propertyNames": {"enum": list(SIDES)},
+                "additionalProperties": {"$ref": "#/$defs/measured"},
+            },
+        },
+    ),
+    "$defs": {
+        "side": _object(
+            documents={"type": "integer", "minimum": 1},
+            words={"type": "integer", "minimum": 1},
+            corpus_sha256=_TEXT,
+        ),
+        "measured": _object(
+            findings=_COUNT,
+            per_1000_words={"type": "number", "minimum": 0},
+            documents_hit=_COUNT,
+            hits=_HITS,
+            sample=_HITS,
+        ),
+        "hit": _object(
+            file=_TEXT,
+            line=_COUNT,
+            column=_COUNT,
+            match=_TEXT,
+            severity=_TEXT,
+            anchor=_TEXT,
+            text=_TEXT,
+        ),
+    },
+}
+
+
+def check_record(data: Any, what: str) -> None:
+    """Refuse a record whose shape, counts or sample do not agree with its findings."""
+    _validate(data, RECORD_SCHEMA, what)
+    for rule, sides in data["rules"].items():
+        for side, entry in sides.items():
+            hits = entry["hits"]
+            counted = (
+                len(hits),
+                _rate(len(hits), data["sides"][side]["words"]),
+                len({hit["file"] for hit in hits}),
+            )
+            sample = _sample(rule, hits, data["seed"], data["sample_size"])
+            if tuple(entry[name] for name in MEASURES) != counted or (
+                entry["sample"] != sample
+            ):
+                raise BaselineError(
+                    f"{what}: the counts or sample of {rule}, {side} do not match its hits"
+                )
 
 
 # --- command line ------------------------------------------------------------------------
 
 
-def _write(out: Path, name: str, data: Mapping[str, Any], md: str, text: str) -> None:
-    out.mkdir(parents=True, exist_ok=True)
-    (out / name).write_text(
-        json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8"
-    )
-    (out / md).write_text(text, encoding="utf-8")
+def _check_out(out: Path) -> None:
+    if out.exists() and (not out.is_dir() or any(out.iterdir())):
+        raise BaselineError(f"--out {out} already holds something; name a new directory")
+
+
+def _write(out: Path, files: Mapping[str, str]) -> None:
+    """Publish `files` as the new directory `out`, all of them or none."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out.parent, prefix=".rule-baseline-") as tmp:
+        staged = Path(tmp) / "out"
+        staged.mkdir()
+        for name, text in files.items():
+            _ = (staged / name).write_text(text, encoding="utf-8")
+        # One rename, which fails when `out` gained content meanwhile.
+        _ = staged.rename(out)
+
+
+def _json(data: Mapping[str, Any]) -> str:
+    return json.dumps(data, indent=1, ensure_ascii=False) + "\n"
 
 
 def _load(path: Path) -> dict[str, Any]:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
+        with path.open("rb") as stream:
+            raw = stream.read(MAX_RECORD_BYTES + 1)
+        if len(raw) > MAX_RECORD_BYTES:
+            raise BaselineError(f"{path} is over {MAX_RECORD_BYTES} bytes")
+        data = json.loads(raw.decode("utf-8"))
+    except (ValueError, RecursionError) as exc:
         raise BaselineError(f"cannot read {path}: {exc}") from exc
-    if not isinstance(data, dict) or data.get("schema") != SCHEMA or "rules" not in data:
-        raise BaselineError(f"{path} is not a rule baseline of schema {SCHEMA}")
+    check_record(data, str(path))
     return data
 
 
 def cmd_record(args: argparse.Namespace) -> None:
+    out = Path(args.out)
+    _check_out(out)
     data = record(
-        Path(args.slopvac).resolve(),
+        # Not `resolve`: a shim must be seen as the link it is.
+        Path(args.slopvac).absolute(),
         args.docs_ref,
         seed=args.seed,
         sample_size=args.sample,
     )
-    _write(Path(args.out), "baseline.json", data, "summary.md", summary_markdown(data))
+    _write(out, {"baseline.json": _json(data), "summary.md": summary_markdown(data)})
     totals = Counter(
         {
             side: sum(r.get(side, EMPTY)["findings"] for r in data["rules"].values())
@@ -554,8 +827,12 @@ def cmd_record(args: argparse.Namespace) -> None:
 
 
 def cmd_compare(args: argparse.Namespace) -> None:
+    out = Path(args.out)
+    _check_out(out)
     result = compare(_load(Path(args.before)), _load(Path(args.after)))
-    _write(Path(args.out), "compare.json", result, "compare.md", compare_markdown(result))
+    _write(
+        out, {"compare.json": _json(result), "compare.md": compare_markdown(result)}
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -576,7 +853,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         args.func(args)
-    except (BaselineError, runner.EngineError) as exc:
+    except (BaselineError, runner.EngineError, OSError) as exc:
         print(f"rule_baseline: {exc}", file=sys.stderr)
         return 2
     return 0
