@@ -4939,7 +4939,8 @@ fn nightly_table_cells_and_the_composite_text_draw_on_the_count_of_the_prose(
 /// A rule pattern's `allowed-words` placeholder takes the document's `terms.allow` list
 /// (rules.md, "PCRE2 patterns"; config.md, section 1.2), for a plugin rule and for the core
 /// `title-case-heading` rule alike. Two documents of one run with other lists get other results:
-/// an `[[overrides]]` block's list replaces the project's.
+/// an `[[overrides]]` block's list replaces the project's. A list of two words stays one group in
+/// the pattern, so neither word matches alone.
 /// PR-justified: a plugin sync and trust, then one lint run. Only a plugin rule can carry a
 /// placeholder other than the core's, so the test must install one.
 #[test]
@@ -4950,18 +4951,18 @@ fn a_placeholder_takes_the_allow_list_of_each_document() {
     let config = sandbox.project().join("slopvac.toml");
     let mut text = fs::read_to_string(&config).unwrap();
     text.push_str(
-        "\n[terms]\nallow = [\"Acme\"]\n\n[[overrides]]\nfiles = [\"b.md\"]\n\n\
+        "\n[terms]\nallow = [\"Acme\", \"Other\"]\n\n[[overrides]]\nfiles = [\"b.md\"]\n\n\
          [overrides.terms]\nallow = [\"Other\"]\n",
     );
     fs::write(&config, text).unwrap();
-    let body = "# Install Acme\n\nAcme blorpet here. Other blorpet there.\n";
+    let body = "# Install Acme\n\nAcme blorpet here. Other blorpet there. Acme and Other alone.\n";
     fs::write(sandbox.project().join("doc.md"), body).unwrap();
     fs::write(sandbox.project().join("b.md"), body).unwrap();
 
     let (code, report, stderr) = sandbox.lint_with_args(&["b.md"]);
 
     assert_ne!(code, Some(2), "{stderr}");
-    let hits: Vec<(String, String, String)> = report["documents"]
+    let hits: Vec<(String, String, String, u64)> = report["documents"]
         .as_array()
         .into_iter()
         .flatten()
@@ -4976,24 +4977,29 @@ fn a_placeholder_takes_the_allow_list_of_each_document() {
                     (id == "acme:c.place" || id == "core:ai-tells-formatting.title-case-heading")
                         .then(|| {
                             let text = f["matched_text"].as_str().unwrap_or_default();
-                            (path.clone(), id.to_owned(), text.to_owned())
+                            let column = f["column"].as_u64().unwrap_or_default();
+                            (path.clone(), id.to_owned(), text.to_owned(), column)
                         })
                 })
         })
         .collect();
-    let hit = |path: &str, id: &str, text: &str| (path.to_owned(), id.to_owned(), text.to_owned());
+    let hit = |path: &str, id: &str, text: &str, column: u64| {
+        (path.to_owned(), id.to_owned(), text.to_owned(), column)
+    };
     let mut hits = hits;
     hits.sort();
     assert_eq!(
         hits,
         [
-            hit("b.md", "acme:c.place", "Other blorpet"),
+            hit("b.md", "acme:c.place", "Other blorpet", 20),
             hit(
                 "b.md",
                 "core:ai-tells-formatting.title-case-heading",
-                "Install Acme"
+                "Install Acme",
+                3
             ),
-            hit("doc.md", "acme:c.place", "Acme blorpet"),
+            hit("doc.md", "acme:c.place", "Acme blorpet", 1),
+            hit("doc.md", "acme:c.place", "Other blorpet", 20),
         ],
         "{report}"
     );

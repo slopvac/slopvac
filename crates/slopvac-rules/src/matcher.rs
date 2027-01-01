@@ -296,8 +296,9 @@ fn substitution_source(s: &SubstitutionMatch) -> String {
     parts.join("|")
 }
 
-/// Replace each placeholder with an alternation of the allowed words: single ASCII alphabetic
-/// words, escaped, sorted without regard to case. With none, the placeholder becomes `(?!)`.
+/// Replace each placeholder with one group of the allowed words, `(?:…|…)`: single ASCII
+/// alphabetic words, escaped, sorted without regard to case. The group keeps the alternation from
+/// splitting the pattern around it. With none, the placeholder becomes `(?!)`.
 fn pattern_source(p: &PatternMatch, options: &CompileOptions) -> String {
     let mut source = p.pattern.as_str().to_owned();
     let Some(placeholders) = &p.placeholders else {
@@ -314,7 +315,8 @@ fn pattern_source(p: &PatternMatch, options: &CompileOptions) -> String {
     let alternation = if words.is_empty() {
         "(?!)".to_owned()
     } else {
-        words.into_iter().map(escape).collect::<Vec<_>>().join("|")
+        let words: Vec<String> = words.into_iter().map(escape).collect();
+        format!("(?:{})", words.join("|"))
     };
     for name in placeholders.keys() {
         source = source.replace(name.as_str(), &alternation);
@@ -412,6 +414,25 @@ mod tests {
     }
 
     #[test]
+    fn each_placeholder_is_one_group_of_the_allowed_words() {
+        let m: Match = serde_json::from_value(json!({
+            "kind": "pattern", "pattern": r"\bALLOWED blorpet\b",
+            "placeholders": {"ALLOWED": "allowed-words"}, "ignore_case": false
+        }))
+        .unwrap();
+        let options = CompileOptions {
+            allowed_words: vec!["Acme".to_owned(), "Other".to_owned()],
+            ..CompileOptions::default()
+        };
+        let c = compile(&m, &options).unwrap().unwrap();
+        // Without the group, `Acme` alone would match: `\bAcme|Other blorpet\b`.
+        assert_eq!(
+            spans(&c, "Acme blorpet, Other blorpet, Acme alone, Other alone."),
+            ["Acme blorpet", "Other blorpet"]
+        );
+    }
+
+    #[test]
     fn a_placeholder_becomes_the_allowed_words_sorted_without_case() {
         let m: Match = serde_json::from_value(json!({
             "kind": "pattern", "pattern": r"\b(?!(?:ALLOWED)\b)[A-Z][a-z]+",
@@ -425,7 +446,7 @@ mod tests {
         };
         let c = compile(&m, &options).unwrap().unwrap();
         assert!(
-            c.source().contains(r"(?!(?:Alpha|beta|Zeta)\b)"),
+            c.source().contains(r"(?!(?:(?:Alpha|beta|Zeta))\b)"),
             "{}",
             c.source()
         );

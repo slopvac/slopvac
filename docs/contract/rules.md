@@ -142,7 +142,7 @@ The `ALLOWED_WORDS` placeholder comes from the 2.x rule `title-case-heading`.
 The 2.x loader replaced that text in the pattern with the words from the locale allow list.
 In 3.0 a pattern declares each placeholder in `match.placeholders`.
 The only source is `allowed-words`.
-The loader replaces the placeholder with an alternation of the allowed words.
+The loader replaces the placeholder with one noncapturing group of the allowed words, `(?:word|word)`, so the words never split the pattern around the placeholder.
 It keeps single ASCII alphabetic words, escapes them and sorts them without regard to case.
 With no words the placeholder becomes `(?!)`, which never matches, so nothing is exempt.
 Under 2.x the placeholder stayed in the pattern as literal text. The effect is the same.
