@@ -17,6 +17,7 @@ In scope:
 - the OCI client, registry credentials and credential helpers;
 - archive extraction and the content-addressed cache;
 - managed Python environments for Python plugins;
+- the reStructuredText converter interpreter that `SLOPVAC_RST_CONVERTER` names (section 6.11);
 - network sources: OCI, release archives, git pins, local folders and the plugin index;
 - minisign signatures, publisher keys, rotation and revocation;
 - regex resource limits in data plugins;
@@ -542,6 +543,14 @@ Rows I1 to I6 cover `slopvac report --gh --unattended`, which 3.0.0 refuses with
 | I6 | CI or a shared runner files under a bot or service login. | E | CWE-284 | L/M | `CI` and `GITHUB_ACTIONS` refuse consent changes, and 3.0.0 refuses unattended filing everywhere. | implemented, tests TM-93 | TM-93 |
 | I7 | A `gh` planted in a directory early on `PATH` (relative, inside the project, or writable by others) receives the issue title and the body file and uses the login of the real `gh`. | S, I | CWE-427, CWE-426 | M/H | `gh` is found once per run, in trusted directories only (the N6 rule). Every call runs the resolved path. When only an untrusted directory holds `gh`, nothing starts and the command exits 2 with `report-gh-missing`. Residual R13. | implemented, tests TM-94 | TM-94 |
 
+### 6.11 reStructuredText converter
+
+Row S1 covers the interpreter that `SLOPVAC_RST_CONVERTER` names. slopvac runs it on the reStructuredText documents of a repository that it does not trust. slopvac takes the variable from its environment only, never from a project file, and an empty value counts as unset.
+
+| ID | Threat | STRIDE | CWE | L/I | Mitigation | Status | Test |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| S1 | The named interpreter, or a link on its path, is under a repository's control, so a lint run executes a program that the repository chose. | S, E | CWE-426, CWE-59, CWE-367 | L/H | The path must be absolute and resolve to an executable file. The command line and the language server take as project roots the directory that they work in, the directories of the files that they read, and the repository roots above these. It refuses the path when the file it resolves to lies inside a project root. It also refuses the path when a directory on the named path resolves inside one. So a link inside a project root that leads out of it is refused, and `<root>/../x` is refused too, which is conservative. A refused path leaves the document unchecked with `rst-converter-missing`, and no `PATH` search follows. slopvac executes the file that the check resolved, so a link that changes after the check does not change the executed file. `argv[0]` and the first `PATH` entry of the child keep the named path and its directory, both of which passed the directory check, because CPython finds `pyvenv.cfg` from `argv[0]`. Residual: only the executed file is fixed. CPython also starts from `argv[0]`, so a link on the named path that changes after the check can still change the `pyvenv.cfg` and the standard library that the interpreter loads (R6). Residual: the check does not look at a middle link of a chain. A link outside the project roots can lead through a link inside one to a file outside them. The path is then accepted, and the repository chooses which program outside the project roots runs. | implemented, tests `an_override_must_be_absolute`, `an_override_that_is_not_executable_is_refused`, `an_override_inside_the_project_is_refused`, `an_override_through_a_link_inside_the_project_is_refused`, `the_override_runs_the_file_it_checked_after_the_link_moves` | The five tests of the Status cell, in `crates/slopvac-engine/tests/it/rst_fake.rs`. The last one moves a link after the check and sees the checked file run. Its interpreters are shell scripts, so it does not show what CPython loads. No test covers a link outside the project that resolves to a file inside it through `SLOPVAC_RST_CONVERTER`, the `<root>/../x` form, or the value of `argv[0]`. |
+
 ## 7. Coverage
 
 ### 7.1 Acceptance list
@@ -732,6 +741,7 @@ These tests ship with 3.0.0 under `crates/slopvac-plugins/tests/it/`, unless a r
 | TM-64 | `index_signed.rs` (`tm64_...` runs `plugins search`; `i12_...` reads the index) | N16 |
 | TM-98 | `oci.rs` | N7 |
 | G1 (no TM ID) | `crates/slopvac-agents/tests/it/prime.rs` (the notes, fence, refusal and file-type tests) | G1, R19 |
+| S1 (no TM ID) | `crates/slopvac-engine/tests/it/rst_fake.rs` (the `an_override_...` tests and `the_override_runs_the_file_it_checked_after_the_link_moves`) | S1 |
 
 These tests carry a descriptive name, and two of them a `tm22_` or `tm22_tm24_` prefix. Each is in `crates/slopvac-plugins/tests/it/`, unless the File column gives a path.
 
