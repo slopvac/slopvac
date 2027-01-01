@@ -49,6 +49,14 @@ pub struct CompileError {
     source_text: String,
 }
 
+impl CompileError {
+    /// Why the pattern did not compile, without the pattern text that the `Display` form adds.
+    #[must_use]
+    pub fn reason(&self) -> &str {
+        &self.message
+    }
+}
+
 /// The compiled form of a `tokens`, `pattern` or `substitution` match, or of the `pattern` that
 /// a `pattern_per_1000_words` metric counts.
 #[derive(Debug)]

@@ -94,6 +94,61 @@ fn terms_allow_suppresses_the_finding() {
     assert_eq!(rule_ids(&path), Vec::<String>::new());
 }
 
+/// The refusal says why the pattern does not compile, and quotes neither the pattern nor a word.
+///
+/// This launches the binary, which costs more than 100 ms here, because an in-process test cannot
+/// prove both halves: the engine only returns the error, and the binary alone turns it into the
+/// `lint-failed` notice and exit status 2.
+#[test]
+fn terms_allow_words_over_the_pattern_cap_refuse_the_document_with_the_cause() {
+    // 700 distinct words of 100 letters: over the 65,536-byte cap behind the placeholder.
+    let words: Vec<String> = (0..700_u32)
+        .map(|i| {
+            let tail = [i / 676, i / 26 % 26, i % 26]
+                .map(|d| char::from(b'a' + u8::try_from(d).expect("a letter")));
+            "q".repeat(97) + &String::from_iter(tail)
+        })
+        .collect();
+    let config = format!("schema_version = 3\n\n[terms]\nallow = {words:?}\n");
+    let (_dir, path) = project(&config, &[], "# Title\n\nThe cache holds a key.\n");
+
+    let run = snapbox::cmd::Command::new(snapbox::cmd::cargo_bin!("slopvac"))
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .env("NO_COLOR", "1")
+        .env_remove("SLOPVAC_OFFLINE")
+        .env_remove("SLOPVAC_LOG")
+        .env_remove("FORCE_COLOR")
+        .env_remove("CLICOLOR_FORCE")
+        .current_dir(support::neutral_dir())
+        .args(["lint", "--format", "json"])
+        .arg(&path)
+        .assert()
+        .code(2);
+
+    let report: Value = serde_json::from_slice(&run.get_output().stdout).expect("json report");
+    let notices = report["notices"].as_array().expect("notices");
+    let [notice] = notices.as_slice() else {
+        panic!("one notice: {notices:?}")
+    };
+    assert_eq!(notice["code"], "lint-failed");
+    let message = notice["message"].as_str().expect("message");
+    assert!(
+        message.contains("core:ai-tells-formatting.title-case-heading"),
+        "{message}"
+    );
+    // The size follows the core rule's pattern, so only its relation to the cap is asserted.
+    let (_, bytes) = message
+        .strip_suffix(" bytes, over the 65536-byte limit")
+        .and_then(|head| head.rsplit_once(": a pattern is "))
+        .unwrap_or_else(|| panic!("the notice ends with the cause: {message}"));
+    assert!(
+        bytes.parse::<usize>().expect("a byte count") > 65_536,
+        "{message}"
+    );
+    assert!(!message.contains("qqqq"), "{message}");
+    assert!(!message.contains("(?"), "{message}");
+}
+
 #[test]
 fn the_built_in_terms_still_apply_next_to_project_terms() {
     let config = "schema_version = 3\n\n[terms]\nfiles = [\"terms.toml\"]\n";
