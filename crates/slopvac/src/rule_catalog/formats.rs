@@ -107,12 +107,32 @@ pub(crate) struct FormatMap {
     /// The output budget of the whole run, which every host of every config of the run
     /// charges; `None` for a fresh one.
     budget: Option<Arc<RunBudget>>,
+    /// How the refusals of these routes show the config files that set them.
+    labels: plugin_host::FileLabels,
 }
 
 impl FormatMap {
     /// The mappings of `config`. The config validator already refused an unknown format id
     /// and a value that is not `<plugin>:<hook>`, so each key here is a known format.
     pub(crate) fn of(config: Option<&LoadedConfig>) -> Self {
+        Self::of_labeled(config, plugin_host::FileLabels::default())
+    }
+
+    /// This table with each place shown as `labels` shows its file: the places of a nested
+    /// config relative to the project root, as the run shows a config file.
+    #[must_use]
+    pub(crate) fn labeled(self, config: &LoadedConfig, labels: plugin_host::FileLabels) -> Self {
+        let fresh = Self::of_labeled(Some(config), labels);
+        Self {
+            entries: fresh.entries,
+            hooks: fresh.hooks,
+            labels: fresh.labels,
+            ..self
+        }
+    }
+
+    /// [`Self::of`] with each place shown as `labels` shows its file.
+    fn of_labeled(config: Option<&LoadedConfig>, labels: plugin_host::FileLabels) -> Self {
         let Some(config) = config else {
             return Self::default();
         };
@@ -121,7 +141,7 @@ impl FormatMap {
             .filter_map(|&format| {
                 let setting = config.project_setting(&["formats", format.as_str()])?;
                 let (plugin, hook) = setting.value.as_str()?.split_once(':')?;
-                let place = plugin_host::place_of(setting);
+                let place = plugin_host::place_of(setting, &labels);
                 Some(Mapped {
                     format,
                     plugin: plugin.to_owned(),
@@ -130,7 +150,7 @@ impl FormatMap {
                 })
             })
             .collect();
-        let hooks = plugin_host::hook_routes(config);
+        let hooks = plugin_host::hook_routes(config, &labels);
         // An options-only `[hooks.options]` table keeps the config so the options check refuses it.
         let has_options = config.files.iter().flat_map(|f| f.settings.iter()).any(|s| {
             matches!(s.path.as_slice(), [hooks, options, ..] if hooks == "hooks" && options == "options")
@@ -146,6 +166,7 @@ impl FormatMap {
             offline: false,
             reporter: None,
             budget: None,
+            labels,
         }
     }
 
@@ -408,7 +429,7 @@ impl Routing {
             plugin_host::check_selected(&map.hooks, selected)?;
         }
         if let Some(config) = map.options_config() {
-            plugin_host::check_options(config, &map.hooks)?;
+            plugin_host::check_options(config, &map.hooks, &map.labels)?;
         }
         plugin_host::check_suffixes(&map.hooks)?;
         plugin_host::check_scorers(&map.hooks)?;

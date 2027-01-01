@@ -167,6 +167,7 @@ mod migrate_settings;
 mod migrate_synced_genres;
 mod migration_e2e;
 mod nested_config_failure;
+mod nested_config_place;
 mod network_sandbox;
 mod no_internal_ids;
 mod onboard;
