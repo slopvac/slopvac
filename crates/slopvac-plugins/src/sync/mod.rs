@@ -2044,9 +2044,12 @@ pub enum PythonState {
     Verified(String),
     /// The plugin needs an environment and none is built. `sync` builds it.
     Missing,
-    /// The environment fails the full check, or the manifest cannot select
-    /// one. Spawning is refused until it is rebuilt and trusted again.
+    /// The environment fails the full check. Spawning is refused until it is
+    /// rebuilt and trusted again.
     Failed(String),
+    /// The manifest cannot be used, so no environment can be selected: the
+    /// message says why. A data plugin, which has no environment, can be in it.
+    ManifestUnusable(String),
 }
 
 /// The state of one locked plugin.
@@ -2127,7 +2130,7 @@ fn python_state(
     let runtime = match PythonRuntime::select(manifests, tree, manifest) {
         Ok(None) => return PythonState::NotChecked,
         Ok(Some(r)) => r,
-        Err(e) => return PythonState::Failed(e.within(project).to_string()),
+        Err(e) => return PythonState::ManifestUnusable(e.within(project).to_string()),
     };
     match envs.load(hash, &runtime.python) {
         Ok(None) => PythonState::Missing,

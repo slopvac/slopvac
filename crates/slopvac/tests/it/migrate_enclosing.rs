@@ -232,12 +232,14 @@ fn nightly_a_run_root_config_above_a_configless_root_that_fails_to_load_stops_mi
     write(&repo, "top.md", DOC)?;
     let root = repo.join("pkg");
     let doc = root.join("sub/doc.md");
+    // The config is above the working directory in its repository: it shows with `..`
+    // (config.md, section 1.4.1).
     assert_eq!(
         lint_in(&repo.join("top.md"), Some(&root), &home)?,
         (
             Some(2),
             false,
-            vec![(code.to_owned(), "<external>/slopvac.toml".to_owned())]
+            vec![(code.to_owned(), "../slopvac.toml".to_owned())]
         )
     );
     for cwd in [&root, guard.path()] {

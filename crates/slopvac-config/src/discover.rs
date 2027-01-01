@@ -327,6 +327,7 @@ fn reject_legacy(dir: &Path) -> Result<(), ConfigError> {
                     file: "pyproject.toml".to_owned(),
                     reads: vec![pyproject.clone()],
                     unloaded: None,
+                    unloaded_label: None,
                     path: Some(pyproject),
                     text,
                     diagnostics: vec![crate::load::parse_diagnostic(e)],
@@ -375,6 +376,7 @@ fn legacy(
         file: file.to_owned(),
         reads: vec![path.clone()],
         unloaded: None,
+        unloaded_label: None,
         path: Some(path),
         text,
         diagnostics: vec![Diagnostic {

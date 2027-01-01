@@ -776,6 +776,54 @@ mod conformance {
         assert!(!message.contains(&root), "{message}");
     }
 
+    /// `plugins status` names a manifest that sync cannot use as that, not as a failed Python
+    /// environment, which a data plugin does not have.
+    #[test]
+    fn status_names_an_unusable_manifest_of_a_data_plugin_without_a_python_environment() {
+        let sandbox = Sandbox::new();
+        let project = sandbox.project();
+        let plugin = project.join("plugins/style");
+        fs::create_dir_all(&plugin).unwrap();
+        let manifest = plugin.join("slopvac-plugin.toml");
+        fs::write(&manifest, data_manifest("style", "1.0.0")).unwrap();
+        fs::write(project.join("slopvac.toml"), "schema_version = 3\n").unwrap();
+        let added = sandbox
+            .slopvac()
+            .args([
+                "--offline",
+                "plugins",
+                "add",
+                "style",
+                "--source",
+                "plugins/style",
+            ])
+            .output()
+            .unwrap();
+        assert!(added.status.success(), "{added:?}");
+        let broken = format!(
+            "{}homepage = \"https://example.com/a b\"\n",
+            data_manifest("style", "1.0.0")
+        );
+        fs::write(&manifest, broken).unwrap();
+        let out = sandbox
+            .slopvac()
+            .args(["--offline", "plugins", "status"])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2), "{out:?}");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let line = stdout
+            .lines()
+            .find(|l| l.starts_with("style 1.0.0 (data): "))
+            .unwrap_or_default();
+        let parts: Vec<&str> = line.split("; ").collect();
+        assert!(
+            parts.contains(&"the manifest plugins/style/slopvac-plugin.toml cannot be used: it does not meet the plugin manifest contract"),
+            "{stdout}"
+        );
+        assert!(!line.contains("python"), "{stdout}");
+    }
+
     /// The trust store file of the sandbox: the state directory under `XDG_STATE_HOME`.
     fn trust_file(sandbox: &Sandbox) -> std::path::PathBuf {
         sandbox.dir.path().join("home/state/slopvac/trust.json")

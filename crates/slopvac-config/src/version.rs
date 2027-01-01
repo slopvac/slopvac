@@ -177,6 +177,7 @@ mod tests {
             path: None,
             reads: Vec::new(),
             unloaded: None,
+            unloaded_label: None,
             text: text.to_owned(),
             diagnostics: vec![d],
         }))

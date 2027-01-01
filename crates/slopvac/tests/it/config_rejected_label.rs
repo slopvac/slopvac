@@ -1,6 +1,8 @@
-//! A refused `--config` file shows the label that every other config failure shows
-//! (policies.md, section 1.7): `<external>/<file name>` when the file the read reaches is
-//! outside the working directory, also when the name goes through `link/..`.
+//! A refused config file, and an `extends` target that a config cannot read, show the label
+//! that every other config failure shows (policies.md, section 1.7; config.md, section 1.4.1):
+//! relative to the working directory, with `..` for a file above it in the repository that holds
+//! it, else `<external>/<file name>` when the file the read reaches is outside the working
+//! directory, also when the name goes through `link/..`.
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
@@ -75,4 +77,82 @@ fn a_rejected_config_below_the_working_directory_shows_its_project_relative_path
     let out = slopvac(&work, &["lint", "--config", "sub/x.toml", "in.md"]);
     let err = String::from_utf8_lossy(&out.stderr);
     assert_eq!(first_location(&err), " --> sub/x.toml:2:1", "{err}");
+}
+
+/// The `path` of the one notice of a `lint --format json` run in `dir`, and its message.
+fn notice(dir: &Path, args: &[&str]) -> (serde_json::Value, String) {
+    let out = slopvac(dir, &[&["lint", "--format", "json"], args].concat());
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let notice = &report["notices"][0];
+    let message = notice["message"].as_str().unwrap_or_default().to_owned();
+    (notice["path"].clone(), message)
+}
+
+/// A refused `--config` file above the working directory, in the repository that holds it, is
+/// inside the project: it shows relative to the working directory with `..`, in the pointer and
+/// in the notice's `path` (config.md, section 1.4.1). Outside a repository it stays external.
+#[rstest::rstest]
+#[case::in_the_repository(true, "../outside/x.toml")]
+#[case::no_repository(false, "<external>/x.toml")]
+fn a_rejected_config_above_the_working_directory_shows_as_the_project_places_it(
+    #[case] git: bool,
+    #[case] want: &str,
+) {
+    let (_guard, work) = fixture();
+    if git {
+        fs::create_dir(work.parent().unwrap().join(".git")).unwrap();
+    }
+    let (path, message) = notice(&work, &["--config", "../outside/x.toml", "in.md"]);
+    assert_eq!(path, serde_json::json!(want), "{message}");
+    assert!(message.contains(&format!(" --> {want}:2:1")), "{message}");
+}
+
+/// `pkg/slopvac.toml` extends `../nope.toml`, which does not exist. The error names the file
+/// it could not read as the project places it: relative to the working directory, with `..`
+/// when it climbs out of it inside the repository; `<external>/nope.toml` above the working
+/// directory when no repository holds it.
+#[rstest::rstest]
+#[case::from_the_repository_root(true, "", "`nope.toml`", "pkg/slopvac.toml")]
+#[case::from_the_config_directory(true, "pkg", "`../nope.toml`", "slopvac.toml")]
+#[case::no_repository(false, "pkg", "`<external>/nope.toml`", "slopvac.toml")]
+fn a_missing_extends_target_shows_as_the_project_places_it(
+    #[case] git: bool,
+    #[case] cwd: &str,
+    #[case] target: &str,
+    #[case] file: &str,
+) {
+    let guard = tempfile::tempdir().unwrap();
+    let root = guard.path().canonicalize().unwrap();
+    if git {
+        fs::create_dir(root.join(".git")).unwrap();
+    }
+    fs::create_dir(root.join("pkg")).unwrap();
+    fs::write(
+        root.join("pkg/slopvac.toml"),
+        "schema_version = 3\nextends = [\"../nope.toml\"]\n",
+    )
+    .unwrap();
+    fs::write(root.join("pkg/a.md"), "Hello.\n").unwrap();
+    let dir = root.join(cwd);
+    let input = if cwd.is_empty() { "pkg/a.md" } else { "a.md" };
+    let (path, message) = notice(&dir, &[input]);
+    assert_eq!(path, serde_json::json!(file), "{message}");
+    assert!(
+        message.starts_with(&format!("cannot read the extended config {target}: ")),
+        "{message}"
+    );
+
+    let out = slopvac(
+        &dir,
+        &["lint", "--explain-config", "--format", "json", input],
+    );
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{err}");
+    assert!(
+        err.starts_with(&format!(
+            "error[config-extends-missing]: cannot read the extended config {target}: "
+        )),
+        "{err}"
+    );
 }

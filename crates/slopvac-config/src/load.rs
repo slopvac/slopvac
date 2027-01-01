@@ -537,6 +537,7 @@ pub fn check_text(label: &str, text: String) -> Result<(), ConfigError> {
         path: None,
         reads: Vec::new(),
         unloaded: None,
+        unloaded_label: None,
         text,
         diagnostics,
     })))
@@ -799,6 +800,8 @@ struct Refusal {
     message: String,
     help: Option<String>,
     data: Option<Box<BudgetData>>,
+    /// The label of the extended file that `message` quotes, for [`Rejected::unloaded_label`].
+    names: Option<String>,
 }
 
 impl Refusal {
@@ -808,7 +811,14 @@ impl Refusal {
             message,
             help,
             data: None,
+            names: None,
         }
+    }
+
+    /// This refusal, recording that its message quotes the extended file as `label`.
+    fn naming(mut self, label: String) -> Self {
+        self.names = Some(label);
+        self
     }
 }
 
@@ -858,6 +868,7 @@ impl Loader<'_, '_> {
                 path: key_path(key),
                 reads: Vec::new(),
                 unloaded: None,
+                unloaded_label: None,
                 text,
                 diagnostics,
             }))
@@ -1172,6 +1183,7 @@ impl Loader<'_, '_> {
                 limit,
                 path,
             })),
+            names: None,
         }
     }
 
@@ -1284,7 +1296,8 @@ impl Loader<'_, '_> {
                 }
                 .to_string(),
                 Some(ConfigPhrase::HelpRelativeToEntry.text()),
-            ),
+            )
+            .naming(safe_display(p, self.root)),
             ReadFailure::Io(e) => Refusal::new(
                 Code::Io,
                 ConfigMessage::Io {
@@ -1293,7 +1306,8 @@ impl Loader<'_, '_> {
                 }
                 .to_string(),
                 Some(ConfigPhrase::HelpRelativeToEntry.text()),
-            ),
+            )
+            .naming(safe_display(p, self.root)),
         })
     }
 
@@ -1333,6 +1347,7 @@ impl Loader<'_, '_> {
                     path: key_path(key),
                     reads: Vec::new(),
                     unloaded: None,
+                    unloaded_label: r.names,
                     text: text.to_owned(),
                     diagnostics: vec![Diagnostic {
                         code: r.code,
@@ -1413,10 +1428,14 @@ impl Loader<'_, '_> {
     }
 }
 
-/// `err` with `target` as the file it recorded but did not load.
+/// `err` with `target` as the file it recorded but did not load. With no target, the message
+/// keeps its label and no renderer replaces it.
 fn unloaded(mut err: ConfigError, target: Option<&PathBuf>) -> ConfigError {
     if let ConfigError::Rejected(rejected) = &mut err {
         rejected.unloaded = target.cloned();
+        if target.is_none() {
+            rejected.unloaded_label = None;
+        }
     }
     err
 }
