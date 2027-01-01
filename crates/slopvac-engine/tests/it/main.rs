@@ -64,6 +64,7 @@ mod skip_diagrams;
 mod split_evidence;
 mod split_work;
 mod structure;
+mod superficial_ing_analysis;
 mod tag_build_budget;
 mod tag_lookup_budget;
 mod tag_spans;

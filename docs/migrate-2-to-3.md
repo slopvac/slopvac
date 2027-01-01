@@ -73,7 +73,7 @@ It copies each replaced file to a new backup directory, `.slopvac/migrate-backup
 
 It stops if one directory holds more than one of `slopvac.toml`, `.slopvac.toml` and `[tool.slopvac]`. Remove the unused ones.
 
-It stops, naming the file and line, for a blocklist that is outside the project, missing, 2.x JSON or YAML, or has a `pos` 2.x rejected.
+It stops and names the file and line for a blocklist that is outside the project, missing, 2.x JSON or YAML, or has a `pos` 2.x rejected.
 
 `--preserve-behavior` keeps the 2.x gates: it writes `profile` for the thresholds and the `core:legacy-<profile>` style for the category and rule levels. Each override then needs one pattern, such as `docs/api` or `docs/**`. Others fail with `migrate-override-overlap`. An override that sets a profile takes that profile's levels in its own block.
 

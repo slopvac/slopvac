@@ -11,9 +11,9 @@ expression: document
       "warnings": 0
     },
     "weak": {
-      "errors": 0,
-      "findings": 3,
-      "per_100_words": 2.83,
+      "errors": 1,
+      "findings": 4,
+      "per_100_words": 3.774,
       "warnings": 3
     }
   },
@@ -45,12 +45,12 @@ expression: document
     {
       "budget": null,
       "category": "ai-tells-content-shape",
-      "errors": 0,
-      "findings": 0,
-      "gating_per_100_words": -0.0,
+      "errors": 1,
+      "findings": 1,
+      "gating_per_100_words": 0.943,
       "over_budget": false,
-      "per_100_words": 0.0,
-      "score": 100.0,
+      "per_100_words": 0.943,
+      "score": 90.6,
       "suggestions": 0,
       "warnings": 0
     },
@@ -355,7 +355,7 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 4,
+  "errors": 5,
   "findings": [
     {
       "ai_signal": "weak",
@@ -381,6 +381,22 @@ expression: document
       "span": {
         "end": 57,
         "start": 27
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-content-shape",
+      "column": 49,
+      "end_column": 57,
+      "end_line": 5,
+      "line": 5,
+      "matched_text": ", taking",
+      "message": "superficial -ing analysis: , taking -- it claims significance with no fact. State the fact, or delete the clause.",
+      "rule_id": "core:ai-tells-content-shape.superficial-ing-analysis",
+      "severity": "error",
+      "span": {
+        "end": 167,
+        "start": 159
       }
     },
     {
@@ -563,14 +579,14 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "4 error(s), limit 0",
-      "8.02 severity-weighted findings per 100 words, budget 3.0",
-      "score 31.0, minimum 70.0"
+      "5 error(s), limit 0",
+      "8.96 severity-weighted findings per 100 words, budget 3.0",
+      "score 23.6, minimum 70.0"
     ]
   },
   "paragraphs": 16,
   "path": "rule-examples-prose-scope.md",
-  "per_100_words": 12.264,
+  "per_100_words": 13.208,
   "profile": "normal",
   "prose": {
     "errors": 4,
@@ -578,10 +594,10 @@ expression: document
     "per_100_words": 9.434,
     "warnings": 6
   },
-  "score": 31.0,
+  "score": 23.6,
   "sentences": 17,
   "suggestions": 0,
-  "total_findings": 13,
+  "total_findings": 14,
   "unchecked": [],
   "warnings": 9,
   "words": 106

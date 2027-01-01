@@ -512,7 +512,7 @@ survives editors that normalize text. The sections are:
 - `binary_hosts` and `binary_host_invalid_spans`: segment-local positions, physical
   provenance, the rendered text and the SARIF location of binary-host findings.
 
-The documents cover ASCII, emoji, a ZWJ family sequence, supplementary-plane letters, combining marks, CJK, tabs,
+The documents cover ASCII, emoji, a ZWJ family sequence, supplementary-plane letters, Unicode combining marks, CJK, tabs,
 CRLF, a lone CR, a BOM, characters that are not terminators, a final newline and an empty
 file. The projection cases cover entities, escapes, escaped MDX, soft wraps, collapsed
 whitespace, skipped tags, RST emphasis, comment lines and masked code.

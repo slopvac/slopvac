@@ -318,7 +318,7 @@ Usage: slopvac terms list [OPTIONS]
 
 #### `slopvac terms search`
 
-Find terms by substring, ignoring case
+Find terms by a substring, in any letter case
 
 ```text
 Usage: slopvac terms search [OPTIONS] <query>

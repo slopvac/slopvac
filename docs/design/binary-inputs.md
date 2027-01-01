@@ -226,7 +226,7 @@ Each row needs a proving fixture. The threat model owner adds them to `docs/cont
 |---|---|
 | A plugin sees the whole container, including images, revision history and embedded objects | Document it. Plugins are not sandboxed in 3.0, so the install directory is only a working directory. Binary extractors need the same trust as code plugins |
 | External relationships fetch remote content, or embedded content runs | Slopvac skips external relationships and embedded content |
-| Parser disagreement over a ZIP | Reject duplicate names, overlapping entries and local/central header mismatch. Call `validate_header_consistency` |
+| Parser disagreement over a ZIP | Reject duplicate names, entries that overlap and a local/central header mismatch. Call `validate_header_consistency` |
 | Locator or metadata injection through names, sheet names or labels | Sanitise every origin string before it reaches a renderer |
 | Decompression bombs and ratio abuse | The ZIP and PNG limits above |
 | Parser memory blow-up through attributes, namespaces or depth | Bound them before building the DOM |

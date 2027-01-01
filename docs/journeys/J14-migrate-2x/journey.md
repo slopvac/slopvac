@@ -480,7 +480,7 @@ echo "refused with no change"
 
 - **Expect:** every run prints `<name> exit=2`, then its code: `outside` gives `error[migrate-unsafe-path]`, `missing`, `json` and `badpos` give `error[config-legacy-dropped]`, `notutf8` gives `error[migrate-not-utf8]`, `bigcfg` gives `error[config-too-large]` and `bigterms` gives `error[terms-file-too-large]`. Then `refused with no change` prints.
 - **Expect (negative):** no run writes a file, a backup directory or a `slopvac.toml`: each pair of snapshots is equal in every path, hash and directory, and `cmp` prints nothing.
-- **Trace:** `docs/migrate-2-to-3.md` (it stops, naming the file and line, for a blocklist that is outside the project, missing, 2.x JSON or YAML, or has a `pos` 2.x rejected; the limits), `docs/contract/config.md` (section 5).
+- **Trace:** `docs/migrate-2-to-3.md` (it stops and names the file and line for a blocklist that is outside the project, missing, 2.x JSON or YAML, or has a `pos` 2.x rejected; the limits), `docs/contract/config.md` (section 5).
 
 ### S13 -- Stop a restore that would lose an edit {#S13}
 

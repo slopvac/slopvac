@@ -21,7 +21,7 @@ On 2026-12-18 the maintainer moved round 1 to the first candidate that ships all
 
 The repository already has these parts:
 
-- An eval corpus and harness in `evals/` ([README](../../evals/README.md)): a manifest, model-twin slots, a labelling workflow, scoring with Wilson and document-bootstrap intervals, a ratchet and a paired A/B.
+- An eval corpus and harness in `evals/` ([README](../../evals/README.md)): a manifest, model-twin slots, a labelling workflow, scores with Wilson and document-bootstrap intervals, a ratchet and a paired A/B.
 - Two baselines: `evals/baselines/python.json` for the 2.x Python reference engine, and `evals/baselines/rust.json` for the Rust ratchet in `crates/slopvac-engine/tests/it/accuracy.rs`.
 - An LLM-written diagram set in `evals/diagrams-llm/`, with 53 hand-labelled samples.
 - Five cargo-fuzz targets: `config_load`, `frontmatter_spans` and `parse_document` in `fuzz/`, `parse` in `crates/frontmatter-spans/fuzz`, and `extract` in `crates/slopvac-comments/fuzz`. `.github/workflows/rust-fuzz.yml` runs the three root targets on a nightly schedule, and `task fuzz TARGET=<name>` runs one target locally. Amended 2026-12-21: the root `frontmatter_spans` target repeated `crates/frontmatter-spans/fuzz/parse` and was deleted, which leaves four targets.
@@ -393,7 +393,7 @@ The workflow's concurrency group is `rust-fuzz-${{ github.ref }}` with `cancel-i
 
 One round:
 
-1. The lead picks the candidate, starting with the `rc.7` candidate.
+1. The lead picks the candidate. The first is the `rc.7` candidate.
 2. The eval runs on the candidate's wheel, in this order:
    - `evals fetch`, then `evals run` under the rules of [Coverage](#coverage).
    - `label sample --dry-run` to size the ceilings, then `label sample`, `label judge` for each primary family and `label merge`.

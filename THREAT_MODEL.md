@@ -15,7 +15,7 @@ What the binary does, and so what can go wrong:
 - fetches, verifies, extracts and runs plugins (OCI registries, release archives, git pins, local folders), and spawns plugin processes and helper programs (`gh`, credential helpers, the managed Python runtime);
 - optionally writes: `--fix`, `migrate`, `init`, `setup`, reports and the per-user cache;
 - serves editors over `slopvac lsp`;
-- updates itself (`slopvac self update`), checking a minisign signature against a compiled-in release key;
+- updates itself (`slopvac self update`) and checks a minisign signature against a compiled-in release key;
 - sends document text to a provider plugin for a review, and files issues through `gh` on request.
 
 ## Security objectives
@@ -26,7 +26,7 @@ What the binary does, and so what can go wrong:
 4. A hostile document, filename or plugin output must not inject terminal, log, HTML, SARIF, workflow-command or Markdown structure. The register rows O1 to O3 track the controls, and some are still pending.
 5. What slopvac installs is the bytes that it expected. Signed OCI plugins, update archives and the revocation list carry a signature that names the publisher (a minisign signature). First-party OCI plugins verify against the compiled-in plugins key. A third-party registry host and namespace verify against a key that the user pinned. Update archives and the revocation list verify against the compiled-in release key. The plugin index can display a key, but it is not a signing authority. Git and local plugins carry no signature (K11): a full commit hash or a content hash pins them. Archive plugins are pinned by the lockfile digest (N9). Extra plugin indexes (R18) and the latest-release metadata (R11) are unsigned.
 6. Hostile input should not cause unbounded CPU, memory, disk or descriptor use. Budgets, deadlines and archive and container limits apply on a best-effort basis (R2): there is no process-count cap, and the plugin memory cap exists on Linux only.
-7. Jobs that run untrusted pull-request code get read-only permissions and no release credentials, publishing identity or writable token. The workflows set this. Slopvac does not enforce it.
+7. Jobs that run untrusted pull-request code get read-only permissions and no release credentials, no identity to publish with and no writable token. The workflows set this. Slopvac does not enforce it.
 
 ## Actors
 

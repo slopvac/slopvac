@@ -11,9 +11,9 @@ expression: document
       "warnings": 0
     },
     "weak": {
-      "errors": 1,
-      "findings": 1,
-      "per_100_words": 0.33,
+      "errors": 2,
+      "findings": 2,
+      "per_100_words": 0.66,
       "warnings": 0
     }
   },
@@ -45,12 +45,12 @@ expression: document
     {
       "budget": 0.2,
       "category": "ai-tells-content-shape",
-      "errors": 1,
-      "findings": 1,
-      "gating_per_100_words": 0.33,
+      "errors": 2,
+      "findings": 2,
+      "gating_per_100_words": 0.66,
       "over_budget": true,
-      "per_100_words": 0.33,
-      "score": 54.8,
+      "per_100_words": 0.66,
+      "score": 16.3,
       "suggestions": 0,
       "warnings": 0
     },
@@ -355,7 +355,7 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 11,
+  "errors": 12,
   "findings": [
     {
       "ai_signal": "none",
@@ -545,6 +545,22 @@ expression: document
       }
     },
     {
+      "ai_signal": "weak",
+      "category": "ai-tells-content-shape",
+      "column": 236,
+      "end_column": 262,
+      "end_line": 25,
+      "line": 25,
+      "matched_text": ", potentially encompassing",
+      "message": "superficial -ing analysis: , potentially encompassing -- it claims significance with no fact. State the fact, or delete the clause.",
+      "rule_id": "core:ai-tells-content-shape.superficial-ing-analysis",
+      "severity": "error",
+      "span": {
+        "end": 1067,
+        "start": 1041
+      }
+    },
+    {
       "ai_signal": "none",
       "category": "ste-punctuation",
       "column": 305,
@@ -660,10 +676,10 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "11 error(s), limit 0",
-      "4.79 severity-weighted findings per 100 words, budget 1.5",
-      "score 18.9, minimum 85.0",
-      "ai-tells-content-shape at 0.33 severity-weighted findings per 100 words, budget 0.2",
+      "12 error(s), limit 0",
+      "5.12 severity-weighted findings per 100 words, budget 1.5",
+      "score 13.8, minimum 85.0",
+      "ai-tells-content-shape at 0.66 severity-weighted findings per 100 words, budget 0.2",
       "prose-craft at 0.82 severity-weighted findings per 100 words, budget 0.8",
       "prose-inflation at 0.33 severity-weighted findings per 100 words, budget 0.3",
       "ste-descriptive at 0.66 severity-weighted findings per 100 words, budget 0.4",
@@ -673,7 +689,7 @@ expression: document
   },
   "paragraphs": 8,
   "path": "corpus-adrs.ministryofjustice-cloud-platform.architecture-decision-record-004-use-kubernetes.248736.md",
-  "per_100_words": 5.941,
+  "per_100_words": 6.271,
   "profile": "strict",
   "prose": {
     "errors": 10,
@@ -681,10 +697,10 @@ expression: document
     "per_100_words": 5.611,
     "warnings": 7
   },
-  "score": 18.9,
+  "score": 13.8,
   "sentences": 27,
   "suggestions": 0,
-  "total_findings": 18,
+  "total_findings": 19,
   "unchecked": [],
   "warnings": 7,
   "words": 303

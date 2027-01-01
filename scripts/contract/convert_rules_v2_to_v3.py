@@ -1138,6 +1138,8 @@ OVERRIDE_MATCH_FIELDS = {
     "tokens": "tokens",
     "metric": "metric",
     "pattern": "metric",
+    # 3.x only: the part-of-speech entries of a pattern rule, added under an absent value.
+    "pos": "pattern",
 }
 
 
@@ -1145,6 +1147,12 @@ def _match_value_is_wellformed(name: str, value: object) -> bool:
     """Whether ``value`` has the shape the schema gives the match field ``name``."""
     if name in ("metric", "pattern"):
         return isinstance(value, str) and bool(value)
+    if name == "pos":
+        return (
+            isinstance(value, list)
+            and bool(value)
+            and all(isinstance(entry, dict) and isinstance(entry.get("group"), str) for entry in value)
+        )
     if name == "tokens":
         return (
             isinstance(value, list)

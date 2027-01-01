@@ -9,3 +9,7 @@ expression: out
 6196	core:ste-words.obligation-word-substitution	290..296	"should"
 6202	core:ste-words.obligation-word-substitution	269..275	"should"
 6204	core:ste-words.obligation-word-substitution	537..543	"should"
+6216	core:ste-words.verb-used-as-noun	9259..9270	"the install"
+6216	core:ste-words.verb-used-as-noun	9301..9312	"the install"
+6223	core:ste-words.verb-used-as-noun	9259..9270	"the install"
+6223	core:ste-words.verb-used-as-noun	9301..9312	"the install"

@@ -11,9 +11,9 @@ expression: document
       "warnings": 0
     },
     "weak": {
-      "errors": 1,
-      "findings": 1,
-      "per_100_words": 0.33,
+      "errors": 2,
+      "findings": 2,
+      "per_100_words": 0.66,
       "warnings": 0
     }
   },
@@ -45,12 +45,12 @@ expression: document
     {
       "budget": null,
       "category": "ai-tells-content-shape",
-      "errors": 1,
-      "findings": 1,
-      "gating_per_100_words": 0.33,
+      "errors": 2,
+      "findings": 2,
+      "gating_per_100_words": 0.66,
       "over_budget": false,
-      "per_100_words": 0.33,
-      "score": 96.7,
+      "per_100_words": 0.66,
+      "score": 93.4,
       "suggestions": 0,
       "warnings": 0
     },
@@ -355,7 +355,7 @@ expression: document
       "warnings": 3
     }
   ],
-  "errors": 1,
+  "errors": 2,
   "findings": [
     {
       "ai_signal": "none",
@@ -446,6 +446,22 @@ expression: document
       "span": {
         "end": 924,
         "start": 909
+      }
+    },
+    {
+      "ai_signal": "weak",
+      "category": "ai-tells-content-shape",
+      "column": 236,
+      "end_column": 262,
+      "end_line": 25,
+      "line": 25,
+      "matched_text": ", potentially encompassing",
+      "message": "superficial -ing analysis: , potentially encompassing -- it claims significance with no fact. State the fact, or delete the clause.",
+      "rule_id": "core:ai-tells-content-shape.superficial-ing-analysis",
+      "severity": "error",
+      "span": {
+        "end": 1067,
+        "start": 1041
       }
     },
     {
@@ -557,7 +573,7 @@ expression: document
   },
   "paragraphs": 8,
   "path": "corpus-adrs.ministryofjustice-cloud-platform.architecture-decision-record-004-use-kubernetes.248736.md",
-  "per_100_words": 3.3,
+  "per_100_words": 3.63,
   "profile": "relaxed",
   "prose": {
     "errors": 0,
@@ -565,10 +581,10 @@ expression: document
     "per_100_words": 2.97,
     "warnings": 9
   },
-  "score": 93.2,
+  "score": 92.0,
   "sentences": 27,
   "suggestions": 0,
-  "total_findings": 10,
+  "total_findings": 11,
   "unchecked": [],
   "warnings": 9,
   "words": 303

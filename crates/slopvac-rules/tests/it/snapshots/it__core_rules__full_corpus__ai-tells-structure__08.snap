@@ -10,3 +10,6 @@ expression: out
 6206	core:ai-tells-structure.only-verb-restriction	5307..5315	"only its"
 6206	core:ai-tells-structure.only-verb-restriction	5393..5401	"only its"
 6207	core:ai-tells-structure.contrastive-appositive	4456..4517	"The error is a parser failure, not a syntax error in the file"
+6214	core:ai-tells-structure.negative-guarantee-core	4408..4427	"The form never sets"
+6214	core:ai-tells-structure.negative-guarantee-core	8387..8410	"On 3.0.0 it never shows"
+6219	core:ai-tells-structure.negative-guarantee-core	1253..1278	"The message never repeats"
