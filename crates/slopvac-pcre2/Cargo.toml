@@ -9,9 +9,10 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
-# Test seams of this crate. Only the dev-dependency below and the `test-support` features of
-# the crates above it enable it, so a release build has none.
-test-support = []
+# Test seams of this crate, and the scan counter of the vendored PCRE2
+# (vendor/pcre2-sys/VENDOR.md). Only the dev-dependency below and the `test-support` features
+# of the crates above it enable it, so a release build has none.
+test-support = ["pcre2-sys/slopvac-scan-counter"]
 
 [dependencies]
 # Pinned: 0.2.10, patched by the root Cargo.toml to vendor/pcre2-sys, PCRE2 10.50; the rules

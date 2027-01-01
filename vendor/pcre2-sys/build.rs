@@ -23,6 +23,10 @@ use std::path::PathBuf;
 
 fn main() {
     println!("cargo:rerun-if-env-changed=PCRE2_SYS_STATIC");
+    // slopvac: rebuild when the vendored sources change, as the patched `pcre2_match.c` did
+    // (VENDOR.md). With only the line above, Cargo would keep a stale build of them.
+    println!("cargo:rerun-if-changed=upstream");
+    println!("cargo:rerun-if-changed=build.rs");
 
     let target = std::env::var("TARGET").unwrap();
     // let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
@@ -50,6 +54,11 @@ fn main() {
         builder.define("HAVE_WINDOWS_H", "1");
     }
     enable_jit(&target, &mut builder);
+    // slopvac: the test seam of `pcre2_match.c` that counts the code units its start-up
+    // searches read (see VENDOR.md).
+    if std::env::var_os("CARGO_FEATURE_SLOPVAC_SCAN_COUNTER").is_some() {
+        builder.define("SLOPVAC_SCAN_COUNTER", "1");
+    }
 
     builder
         .include(upstream.join("src"))

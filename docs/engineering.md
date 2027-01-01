@@ -918,7 +918,13 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Reason: Version 0.2.10 vendors PCRE2 10.46, and the rules need 10.43 or later. The root
   `[patch.crates-io]` replaces it with `vendor/pcre2-sys`, the same crate with PCRE2 10.50
   (`vendor/pcre2-sys/VENDOR.md`).
-- Source: [`Cargo.toml`](../Cargo.toml)
+  - The copy also patches PCRE2's `pcre2_match.c` (`vendor/pcre2-sys/patches/`). Its caseless
+    search for the first or required code unit read to the end of the subject on every call
+    when one case was absent. A caseless `find_all` over a large text took quadratic time.
+    `update-pcre2` applies the patch and stops when the patch does not apply.
+  - Residual risk: the patch must be ported to each PCRE2 release, or dropped once upstream
+    fixes the search; the `start_scan` test of `slopvac-pcre2` fails when it is lost.
+- Source: [`Cargo.toml`](../Cargo.toml), [`VENDOR.md`](../vendor/pcre2-sys/VENDOR.md)
 
 ### markdown from a vendored copy
 

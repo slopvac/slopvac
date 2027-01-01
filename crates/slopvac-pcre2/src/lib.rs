@@ -846,6 +846,16 @@ impl MeteredRegex {
     }
 }
 
+/// The subject bytes that the start-of-match searches of the PCRE2 interpreter read on this
+/// thread since the last call, which clears the count. Those searches skip ahead to the first
+/// code unit or the required code unit of a pattern with `memchr`. A test counts their work
+/// with this instead of a clock. A test seam: it exists only with the `test-support` feature.
+#[cfg(feature = "test-support")]
+#[must_use]
+pub fn take_start_scan_bytes() -> usize {
+    ffi::take_scan_count()
+}
+
 /// Turn PCRE2 byte offsets into a range, checking they are ordered, inside the subject and
 /// both on character boundaries, so callers can slice with them without panicking.
 ///

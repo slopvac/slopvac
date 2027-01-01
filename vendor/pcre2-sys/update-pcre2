@@ -77,3 +77,12 @@ cp -a "$upstream/deps/sljit" "$dest/deps/"
 cp "$upstream/src/config.h.generic" "$dest/include/config.h"
 cp "$upstream/src/pcre2.h.generic" "$dest/include/pcre2.h"
 cp "$upstream/LICENCE.md" "$dest/"
+
+# slopvac's patches to the PCRE2 sources (VENDOR.md). A patch that no longer applies stops the
+# update: port it to the new release, or drop it once upstream has the fix.
+for patch_file in patches/*.patch; do
+  if ! patch --forward --batch -d "$dest" -p1 < "$patch_file"; then
+    echo "update-pcre2: $patch_file does not apply to PCRE2 $version" >&2
+    exit 1
+  fi
+done

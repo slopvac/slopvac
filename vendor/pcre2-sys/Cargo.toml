@@ -13,6 +13,11 @@ license = "Unlicense OR MIT"
 categories = ["external-ffi-bindings"]
 edition = "2024"
 
+[features]
+# slopvac: count the subject code units that the start-up searches of `pcre2_match.c` read,
+# for the tests of `slopvac-pcre2` (see VENDOR.md).
+slopvac-scan-counter = []
+
 [dependencies]
 libc = "0.2.146"
 
