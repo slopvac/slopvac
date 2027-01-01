@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "commit": "4712b73f66c6aad2ca995756f40ca4bcdd9b51e1",
+  "commit": "ced032cc5114ce54cd2f8069d80ec51933ea1904",
   "manifest_sha256": "0546711beca9aa4386c2dfedd841064d22ca535ce90f8871cf7aa4f3379dbd07",
   "human_words": 395045,
   "rules": {
@@ -1165,7 +1165,7 @@
       "human_findings": 2
     },
     "core:ste-sentences.complex-text-not-in-vertical-list": {
-      "human_findings": 301
+      "human_findings": 298
     },
     "core:ste-sentences.missing-article-or-determiner": {
       "human_findings": 35
