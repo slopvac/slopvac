@@ -11,3 +11,6 @@ const footer = chrome.footer.replace(/href="(?![a-z]+:|#)/g, `href="${base}`);
 
 <Default />
 {footer && <p class="sv-footer" set:html={footer} />}
+<script>
+	import '../scripts/a11y.js';
+</script>

@@ -45,7 +45,7 @@ pub(crate) fn pages(root: &Command) -> Vec<(String, String)> {
     let mut pages = vec![("cli/index.md".to_owned(), index(&root))];
     for sub in visible_subcommands(&root) {
         let mut text = format!("# slopvac {}\n\n", sub.get_name());
-        section(&mut text, sub, &format!("slopvac {}", sub.get_name()), 2);
+        section(&mut text, sub, &format!("slopvac {}", sub.get_name()), 1);
         pages.push((format!("cli/{}.md", sub.get_name()), tidy(text)));
     }
     pages
@@ -106,7 +106,8 @@ fn index(root: &Command) -> String {
 }
 
 fn section(out: &mut String, cmd: &Command, path: &str, depth: usize) {
-    if depth > 2 {
+    // Depth 1 is the page heading itself; each nesting level below it is one heading level.
+    if depth > 1 {
         let _ = writeln!(out, "{} `{path}`\n", "#".repeat(depth));
     }
     if let Some(about) = cmd.get_long_about().or_else(|| cmd.get_about()) {

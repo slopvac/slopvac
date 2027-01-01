@@ -1,5 +1,7 @@
 //! The generated CLI reference documents every visible argument, default, possible value,
-//! built-in help and version flag, and `help` subcommand, and keeps help text inert.
+//! built-in help and version flag, and `help` subcommand, keeps help text inert and nests its
+//! headings one level at a time, which the docs site's accessibility check needs (axe
+//! `heading-order`).
 #![allow(
     clippy::expect_used,
     clippy::panic,
@@ -220,4 +222,32 @@ fn help_text_with_markup_stays_inert_and_cannot_break_the_table() {
         row,
         "| `--mode` | `MODE` | ``a\\|b`c`` | Pick \\`x\\` \\| \\`y\\`, or \\!\\[img\\]\\(i.png\\) and \\*bold\\*. |"
     );
+}
+
+/// The level of each Markdown heading outside a fenced block.
+fn levels(page: &str) -> Vec<usize> {
+    let mut fenced = false;
+    let mut found = Vec::new();
+    for line in page.lines() {
+        if line.starts_with("```") {
+            fenced = !fenced;
+        } else if !fenced && line.starts_with('#') {
+            found.push(line.len() - line.trim_start_matches('#').len());
+        }
+    }
+    found
+}
+
+#[test]
+fn a_heading_never_skips_a_level() {
+    let pages = reference::pages(&slopvac_cli::cli::command());
+    assert!(pages.iter().any(|(_, text)| levels(text).len() > 1));
+    for (path, text) in &pages {
+        let found = levels(text);
+        assert_eq!(found.first(), Some(&1), "{path}");
+        assert!(
+            found.windows(2).all(|pair| pair[1] <= pair[0] + 1),
+            "{path}: {found:?}"
+        );
+    }
 }

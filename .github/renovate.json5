@@ -17,6 +17,15 @@
       ],
       "depNameTemplate": "sjors-agentic/ci-workflows",
       "datasourceTemplate": "github-tags"
+    },
+    {
+      "customType": "regex",
+      "description": "The Playwright image that a workflow step runs with `docker run`: `PLAYWRIGHT_IMAGE: <image>:<tag>@<digest>`. The github-actions manager does not read an env value.",
+      "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
+      "matchStrings": [
+        "PLAYWRIGHT_IMAGE: (?<depName>[^\\s:]+):(?<currentValue>[^\\s@]+)@(?<currentDigest>sha256:[0-9a-f]{64})"
+      ],
+      "datasourceTemplate": "docker"
     }
   ],
   "packageRules": [

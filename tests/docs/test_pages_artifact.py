@@ -767,3 +767,66 @@ def test_a_refresh_to_another_page_fails_even_when_the_final_url_matches() -> No
     assert probe_site.problem(check, response) == probe_site.Problem(
         check.url, 200, moved_to="https://b/other"
     )
+
+
+def test_a_dependency_doc_link_that_resolves_to_nothing_points_at_docs_rs(
+    dist: Path,
+) -> None:
+    # Rustdoc copies a dependency's doc comment into our impl pages, relative links and all.
+    page = dist / "api/slopvac/struct.Thing.html"
+    page.write_text(
+        '<a href="dispatcher#setting-the-default-subscriber">a</a>'
+        '<a href="index.html#command-api">b</a>'
+        '<a href="index.html">c</a>'
+        '<a href="tracing_core::Level">d</a>'
+        '<a href="./trait.Command.html">f</a>'
+        '<a href="no-such-page">e</a>'
+    )
+    page.chmod(0o644)
+    pages_artifact.finish(dist, SITE)
+    assert page.stat().st_mode & 0o777 == 0o644
+    links = _Links()
+    links.feed(page.read_text())
+    assert links.hrefs == [
+        "https://docs.rs/tracing/0.1/tracing/dispatcher/index.html#setting-the-default-subscriber",
+        "https://docs.rs/crossterm/0.29/crossterm/index.html#command-api",
+        "index.html",
+        "https://docs.rs/tracing-core/0.1/tracing_core/struct.Level.html",
+        "https://docs.rs/crossterm/0.29/crossterm/trait.Command.html",
+        "no-such-page",  # unknown: left for the link check to report
+    ]
+
+
+def test_a_dependency_doc_link_that_resolves_here_is_kept(dist: Path) -> None:
+    (dist / "api/slopvac/index.html").write_text('<h2 id="command-api">x</h2>')
+    page = dist / "api/slopvac/struct.Thing.html"
+    page.write_text('<a href="index.html#command-api">b</a>')
+    pages_artifact.finish(dist, SITE)
+    assert page.read_text() == '<a href="index.html#command-api">b</a>'
+
+
+def test_a_failed_dependency_link_rewrite_leaves_the_page_whole(
+    dist: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page = dist / "api/slopvac/struct.Thing.html"
+    page.write_text('<a href="trait.Command.html">a</a>')
+    before = _files(dist)
+
+    def full_disk(src: str, dst: str) -> None:
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+    monkeypatch.setattr(os, "replace", full_disk)
+    with pytest.raises(OSError):
+        pages_artifact.finish(dist, SITE)
+    assert page.read_text() == '<a href="trait.Command.html">a</a>'
+    assert _files(dist) - before == {"api/index.html"}
+
+
+def test_the_api_index_holds_its_content_in_a_main_landmark(dist: Path) -> None:
+    pages_artifact.finish(dist, SITE)
+    page = (dist / "api/index.html").read_text()
+    before, _, rest = page.partition("<main>")
+    inside, closed, after = rest.partition("</main>")
+    assert closed
+    assert "<h1>" in inside and "<ul>" in inside
+    assert "<h1>" not in before + after
