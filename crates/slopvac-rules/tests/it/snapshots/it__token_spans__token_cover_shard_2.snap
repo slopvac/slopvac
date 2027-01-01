@@ -2,13 +2,6 @@
 source: crates/slopvac-rules/tests/it/token_spans.rs
 expression: "spans(&core(), &texts, range)"
 ---
-1345	core:ai-tells-formatting.title-case-heading	0..51	"We Picked Toml Over Yaml Because Yaml Is Ambiguous."
-1345	core:prose-craft.first-person-plural	0..3	"We "
-1345	core:prose-scope.rejected-alternative	0..9	"We Picked"
-1346	core:prose-craft.first-person-plural	0..3	"We "
-1347	core:ai-tells-formatting.title-case-heading	0..31	"Don'T Worry, Your Data Is Safe."
-1347	core:prose-scope.unrequested-reassurance	0..11	"Don'T Worry"
-1348	core:prose-scope.unrequested-reassurance	0..11	"Don't worry"
 1349	core:ai-tells-structure.negative-inventory-core	794..816	"outside the repository"
 1349	core:ste-verbs.complex-tense	941..955	"would have the"
 1349	core:ste-verbs.passive-voice	2336..2344	"are told"

@@ -1,0 +1,5 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+6226	core:ste-punctuation.hyphen-group-too-long	208..230	"ai-tells-content-shape"
