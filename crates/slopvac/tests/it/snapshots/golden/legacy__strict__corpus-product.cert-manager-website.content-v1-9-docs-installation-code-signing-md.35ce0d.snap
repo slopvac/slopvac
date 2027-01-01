@@ -249,12 +249,12 @@ expression: document
     {
       "budget": 0.3,
       "category": "ste-nouns",
-      "errors": 0,
-      "findings": 0,
-      "gating_per_100_words": -0.0,
-      "over_budget": false,
-      "per_100_words": 0.0,
-      "score": 100.0,
+      "errors": 1,
+      "findings": 1,
+      "gating_per_100_words": 0.368,
+      "over_budget": true,
+      "per_100_words": 0.368,
+      "score": 64.7,
       "suggestions": 0,
       "warnings": 0
     },
@@ -355,7 +355,7 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 9,
+  "errors": 10,
   "findings": [
     {
       "ai_signal": "none",
@@ -604,6 +604,22 @@ expression: document
       }
     },
     {
+      "ai_signal": "none",
+      "category": "ste-nouns",
+      "column": 12,
+      "end_column": 57,
+      "end_line": 33,
+      "line": 33,
+      "matched_text": "fully-featured signature verification process",
+      "message": "noun stack has 4 words, over the cap of three -- the reader can't tell which word modifies which. Break it with a preposition, or give a short form",
+      "rule_id": "core:ste-nouns.multiword-noun-too-long",
+      "severity": "error",
+      "span": {
+        "end": 2074,
+        "start": 2029
+      }
+    },
+    {
       "ai_signal": "weak",
       "category": "ai-tells-formatting",
       "column": 4,
@@ -735,28 +751,29 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "9 error(s), limit 0",
-      "5.33 severity-weighted findings per 100 words, budget 1.5",
-      "score 8.6, minimum 85.0",
+      "10 error(s), limit 0",
+      "5.70 severity-weighted findings per 100 words, budget 1.5",
+      "score 2.9, minimum 85.0",
       "ste-descriptive at 1.47 severity-weighted findings per 100 words, budget 0.4",
+      "ste-nouns at 0.37 severity-weighted findings per 100 words, budget 0.3",
       "ste-punctuation at 0.92 severity-weighted findings per 100 words, budget 0.5",
       "ste-verbs at 1.84 severity-weighted findings per 100 words, budget 0.4"
     ]
   },
   "paragraphs": 11,
   "path": "corpus-product.cert-manager-website.content-v1-9-docs-installation-code-signing-md.35ce0d.md",
-  "per_100_words": 8.088,
+  "per_100_words": 8.456,
   "profile": "strict",
   "prose": {
-    "errors": 9,
-    "findings": 20,
-    "per_100_words": 7.353,
+    "errors": 10,
+    "findings": 21,
+    "per_100_words": 7.721,
     "warnings": 11
   },
-  "score": 8.6,
+  "score": 2.9,
   "sentences": 17,
   "suggestions": 2,
-  "total_findings": 22,
+  "total_findings": 23,
   "unchecked": [],
   "warnings": 11,
   "words": 272

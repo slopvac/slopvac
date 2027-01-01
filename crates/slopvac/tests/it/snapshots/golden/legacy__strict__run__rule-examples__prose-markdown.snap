@@ -193,10 +193,10 @@ expression: "run_record(code, &summary)"
       },
       {
         "category": "ste-nouns",
-        "errors": 5,
-        "findings": 5,
-        "per_100_words": 0.102,
-        "score": 96.8,
+        "errors": 3,
+        "findings": 3,
+        "per_100_words": 0.061,
+        "score": 98.0,
         "suggestions": 0,
         "warnings": 0
       },
@@ -274,17 +274,17 @@ expression: "run_record(code, &summary)"
       }
     ],
     "documents": 26,
-    "errors": 307,
-    "findings": 513,
+    "errors": 305,
+    "findings": 511,
     "passed": false,
-    "per_100_words": 10.44,
+    "per_100_words": 10.399,
     "prose": {
-      "errors": 254,
-      "findings": 403,
-      "per_100_words": 8.201,
+      "errors": 252,
+      "findings": 401,
+      "per_100_words": 8.16,
       "warnings": 106
     },
-    "score": 13.7,
+    "score": 13.9,
     "suggestions": 46,
     "warnings": 160,
     "words": 4914

@@ -12,9 +12,9 @@ expression: document
     },
     "weak": {
       "errors": 0,
-      "findings": 6,
-      "per_100_words": 1.791,
-      "warnings": 6
+      "findings": 7,
+      "per_100_words": 2.09,
+      "warnings": 7
     }
   },
   "categories": [
@@ -46,13 +46,13 @@ expression: document
       "budget": null,
       "category": "ai-tells-content-shape",
       "errors": 0,
-      "findings": 0,
-      "gating_per_100_words": -0.0,
+      "findings": 1,
+      "gating_per_100_words": 0.149,
       "over_budget": false,
-      "per_100_words": 0.0,
-      "score": 100.0,
+      "per_100_words": 0.299,
+      "score": 98.5,
       "suggestions": 0,
-      "warnings": 0
+      "warnings": 1
     },
     {
       "budget": null,
@@ -359,6 +359,16 @@ expression: document
   "findings": [
     {
       "ai_signal": "weak",
+      "category": "ai-tells-content-shape",
+      "column": 1,
+      "line": 1,
+      "matched_text": "",
+      "message": "adjective spray: 0.90 adjectives per noun -- the adjectives that change what the reader does are lost among the decoration. Keep the ones that carry load.",
+      "rule_id": "core:ai-tells-content-shape.adjective-per-noun-spray",
+      "severity": "warning"
+    },
+    {
+      "ai_signal": "weak",
       "category": "ai-tells-formatting",
       "column": 3,
       "end_column": 21,
@@ -588,7 +598,7 @@ expression: document
   },
   "paragraphs": 9,
   "path": "corpus-adrs.adr-madr.docs-decisions-0010-support-categories-md.3047de.md",
-  "per_100_words": 4.179,
+  "per_100_words": 4.478,
   "profile": "relaxed",
   "prose": {
     "errors": 6,
@@ -596,11 +606,11 @@ expression: document
     "per_100_words": 2.388,
     "warnings": 2
   },
-  "score": 88.8,
+  "score": 88.2,
   "sentences": 61,
   "suggestions": 0,
-  "total_findings": 14,
+  "total_findings": 15,
   "unchecked": [],
-  "warnings": 8,
+  "warnings": 9,
   "words": 335
 }

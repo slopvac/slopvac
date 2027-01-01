@@ -2529,15 +2529,15 @@
     }
   },
   "ste-nouns.multiword-noun-too-long": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 23) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 23) sets the rule text, which the frozen 2.x YAML does not carry. Bead slopvac-2jwf.4 moves the count onto part-of-speech tags, and the note says how and what it measured.",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Flags a stack of four or more nouns in a row."
+        "value": "Flags a stack of four or more nouns and adjectives in a row that ends in a noun."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "In a stack of four or more nouns the reader must work out which word modifies which. Translators misparse long stacks, and ASD-STE100 caps them at three words."
+        "value": "In a stack of four or more nouns and adjectives the reader must work out which word modifies which. Translators misparse long stacks, and ASD-STE100 caps them at three words."
       },
       "message": {
         "source_sha256": "cc39df08b6ff402b2a4bfb0fcd278c09c45c3f6010c132cb9de8fbefb3586b52",
@@ -2547,8 +2547,8 @@
         "source_sha256": "6e8cc17f7a15ebfac544abb326177c3f76cc5a1e2e440a2c4303975a99a4ee09",
         "value": [
           {
-            "bad": "Set the request retry backoff jitter factor in the client config.",
-            "good": "Set the jitter factor for retry backoff in the client config."
+            "bad": "Set the request retry jitter factor in the client config.",
+            "good": "Set the jitter factor for request retries in the client config."
           },
           {
             "bad": "The deployment pipeline artifact retention policy runs each night.",
@@ -2560,7 +2560,9 @@
           }
         ]
       }
-    }
+    },
+    "source_note_sha256": "49a810cde660e83248bc96c2ea708f3178da7396e57be7686dd31ec75fc418bc",
+    "note": "Counted in words, not in nouns. A vendor restatement of this rule says \"nouns\", which is wrong against the specification's own worked counts: it labels a four-word stack a violation even though one of the four words is an adjective. Advisory rather than excluded at relaxed tier because a five-word stack is a real comprehension cost, but our detector depends on a tagger and can miscount. Since 3.0 the counter reads the part-of-speech tags of slopvac-pos, where 2.x guessed from a word list and noun suffixes: a stack is a run of words tagged as nouns or adjectives that ends in a noun, a plural noun ends the run, and a capitalised name inside a stack counts as one word. The quantifying adjectives of the 2.x word list (\"multiple\", \"other\", \"same\", \"several\" and 13 more) still break a run, because they pick out rather than describe. On the committed eval corpus human findings went from 1.70 to 1.28 per 1,000 words and stated-LLM findings from 3.16 to 2.63. One reader (the agent) labelled 20 findings of each kind before the quantifying adjectives were left out: 15 of 20 kept, 15 of 20 new and 3 of 20 dropped findings were true stacks. Leaving the quantifying adjectives out then dropped 53 human findings, and 18 of 20 of them were no stack (\"two other open pull requests\"). The errors left are verbs the tagger reads as nouns, most at the end of a sentence (\"the config file parser fails\"). An -ing word ends a run: letting one join a run between two nouns found 76 more human matches, and about half were verbs (\"the entire project using Codespaces\")."
   },
   "ste-nouns.long-domain-term-without-short-form": {
     "why": "3.x only: the owner's rule review (2026-12-24, rule 24) sets the rule text, which the frozen 2.x YAML does not carry.",
@@ -3041,11 +3043,11 @@
     }
   },
   "ste-sentences.complex-text-not-in-vertical-list": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 39) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 39) sets the rule text, which the frozen 2.x YAML does not carry. Bead slopvac-2jwf.4 moves the count onto part-of-speech tags, and the note says how and what it measured.",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Flags a sentence that lists four or more items inline."
+        "value": "Flags a sentence that lists four or more items inline. An item that opens with its own subject and verb is a clause and does not count."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -3072,7 +3074,9 @@
           }
         ]
       }
-    }
+    },
+    "source_note_sha256": "6d5f4b73b80b7aac59a7547984617d131bd19dc1b630e292b7ed65e2146939c6",
+    "note": "The specification states the rule as a direction rather than a threshold, so the four-item trigger is our operational choice: three coordinated items still read cleanly inline, and the count is what a checker can measure. Since 3.0 an item after the first that opens a clause is not an item and does not count: after any adverbs, prepositions and subordinating conjunctions, the item starts with words tagged as determiners, possessives, numbers, adjectives, nouns and pronouns, the last a noun, pronoun or determiner, then a finite verb (\"and the new worker stopped\", \"because they are fast\"). A subject and verb later in an item belong to a clause inside it, so \"a loader that it invokes\" and \"and restart the pool before you deploy\" stay items. The tags come from slopvac-pos. On the committed eval corpus human findings went from 1.10 to 0.70 per 1,000 words and stated-LLM findings from 2.92 to 2.03. One reader (the agent) labelled 20 findings of each kind: 15 of 20 kept findings and 1 of 20 dropped findings were lists. Testing only the opening of every item, not any subject and verb in a middle item, then added 32 human findings and removed 1 (the CLI over the same documents); about 7 of 20 sampled additions were lists. Reading possessives and numbers as part of a subject then removed 3 human findings, none of them a list. A verb the tagger reads as a plural noun (\"the run fails\") still counts as an item. prose-block counts its series with the same counter."
   },
   "ste-sentences.missing-connector-between-related-sentences": {
     "why": "3.x only: the owner's rule review (2026-12-24, rule 40) sets the rule text, which the frozen 2.x YAML does not carry.",
@@ -6200,11 +6204,11 @@
     }
   },
   "ai-tells-content-shape.adjective-per-noun-spray": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 145) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 145) sets the rule text, which the frozen 2.x YAML does not carry. Bead slopvac-2jwf.4 moves the count onto part-of-speech tags, and the note says how and what it measured.",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Flags a document where nearly every noun in running prose carries an adjective. Headings, table cells and the bold label that opens a paragraph or a list item are not counted."
+        "value": "Flags a document where nearly every noun in running prose carries an adjective. Headings, table cells and the bold label that opens a paragraph or a list item are not counted, and a document with fewer than 10 nouns in running prose is not measured."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -6218,24 +6222,26 @@
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
         "value": [
           {
-            "bad": "The powerful, flexible loader reads each large, nested config file.",
-            "good": "The loader reads each nested config file."
+            "bad": "The powerful, flexible loader reads each large, nested config file. The smart, robust parser checks every key, value and section, and the elegant, modern cache keeps the fresh, valid results for the next fast run.",
+            "good": "The loader reads each nested config file. The parser checks every key, value and section, and the cache keeps the results for the next run."
           },
           {
-            "bad": "A fast, reliable, scalable cache server stores the recent, valuable results.",
-            "good": "The cache stores the 50 most recent results."
+            "bad": "A fast, reliable, scalable cache server stores the recent, valuable results. Its simple, secure, flexible API serves each busy, critical client with quick, consistent answers, clear error messages and helpful status codes on every request.",
+            "good": "The cache stores the 50 most recent results. Its API answers each client request and returns an error code and a message when a lookup fails."
           },
           {
-            "bad": "The new, improved dashboard shows meaningful, actionable, real-time monitoring insights.",
-            "good": "The dashboard shows error counts per minute."
+            "bad": "The new, improved dashboard shows meaningful, actionable, real-time monitoring insights. Rich, interactive charts give busy teams deep, useful views of every key metric, each critical alert and the daily error budget of each service.",
+            "good": "The dashboard shows error counts per minute. Its charts give each team a view of every metric, each alert and the error budget of each service."
           },
           {
-            "bad": "The powerful, flexible integration offers meaningful, actionable monitoring.",
+            "bad": "The powerful, flexible integration offers meaningful, actionable monitoring. Its smart, seamless setup gives modern teams rich, instant insight into every critical service, queue, job, database, cache and log stream.",
             "good": "- **Expect (negative):** the migration leaves no residue.\n- **Expect (negative):** the connection keeps no session.\n- **Expect (negative):** the validation emits no message."
           }
         ]
       }
-    }
+    },
+    "source_note_sha256": "8d5bf7c0d96c3cfd7ec3a7dc9c263f18bd2f1876ffe644c9027ab4e12038c142",
+    "note": "The catalog states this as a RATIO (\"every noun wears a modifier\"), which is why it converts to a metric rather than a pattern. Since 3.0 it counts the words that slopvac-pos tags as adjectives (JJ, JJR, JJS) against the words it tags as common nouns (NN, NNS); 2.x counted words by suffix. A document with fewer than 10 common nouns is not measured, because there one adjective sets the ratio (\"Plain words here.\" would be 1.00). Threshold 0.5 is inferred from the catalog's phrasing (one adjective per two nouns) and was checked on the committed eval corpus: over 0.5 the rule flags 6 of 72 stated-LLM documents and 5 of 438 human ones, where the suffix count flagged 2 and 11, and the area under the ROC curve goes from 0.70 to 0.78. A lower threshold flags more of both sides (over 0.4: 17 and 18), so it stays at 0.5. The catalog's own guidance names the keep test: \"destructive\" and \"reversible\" carry load."
   },
   "ai-tells-content-shape.elegant-variation": {
     "why": "3.x only: the owner's rule review (2026-12-24, rule 146) sets the rule text, which the frozen 2.x YAML does not carry.",
@@ -9052,7 +9058,11 @@
     "fields": {
       "contexts": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": {"skip": ["change-note"]}
+        "value": {
+          "skip": [
+            "change-note"
+          ]
+        }
       },
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",

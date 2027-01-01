@@ -2739,6 +2739,14 @@ impl Run<'_> {
         })
     }
 
+    /// A reader of the document's part-of-speech tags for the metrics, which tags the document
+    /// on its first call.
+    fn tag_reader<'s>(
+        &'s self,
+    ) -> impl Fn() -> Result<&'s crate::pos::DocumentTags, EngineError> + 's {
+        || self.pos_tags()
+    }
+
     /// The part-of-speech tags of the document, tagged on the first call.
     fn pos_tags(&self) -> Result<&crate::pos::DocumentTags, EngineError> {
         if let Some(tags) = self.memo.pos_tags.get() {
@@ -3008,7 +3016,10 @@ impl Run<'_> {
                 lines: rule.message.as_str().contains("{lines}"),
             });
             matcher_work::entered(MatchKind::Metric);
-            for hit in self.subject.measure(&metric, rule.text_type, counted)? {
+            for hit in self
+                .subject
+                .measure(&metric, rule.text_type, counted, &self.tag_reader())?
+            {
                 // The guards read the measured sentence or paragraph. A document-wide
                 // measurement has no unit to guard.
                 if let Some(unit) = &hit.unit

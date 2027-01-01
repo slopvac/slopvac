@@ -194,10 +194,10 @@ expression: "run_record(code, &summary)"
       {
         "category": "ste-nouns",
         "errors": 0,
-        "findings": 10,
-        "per_100_words": 0.14,
-        "score": 99.7,
-        "suggestions": 10,
+        "findings": 2,
+        "per_100_words": 0.028,
+        "score": 100.0,
+        "suggestions": 2,
         "warnings": 0
       },
       {
@@ -239,11 +239,11 @@ expression: "run_record(code, &summary)"
       {
         "category": "ste-sentences",
         "errors": 0,
-        "findings": 31,
-        "per_100_words": 0.434,
-        "score": 95.7,
+        "findings": 28,
+        "per_100_words": 0.392,
+        "score": 96.1,
         "suggestions": 0,
-        "warnings": 31
+        "warnings": 28
       },
       {
         "category": "ste-verbs",
@@ -275,18 +275,18 @@ expression: "run_record(code, &summary)"
     ],
     "documents": 2,
     "errors": 0,
-    "findings": 185,
+    "findings": 174,
     "passed": true,
-    "per_100_words": 2.593,
+    "per_100_words": 2.439,
     "prose": {
       "errors": 0,
-      "findings": 175,
-      "per_100_words": 2.453,
-      "warnings": 64
+      "findings": 164,
+      "per_100_words": 2.299,
+      "warnings": 61
     },
-    "score": 91.0,
-    "suggestions": 113,
-    "warnings": 72,
+    "score": 91.5,
+    "suggestions": 105,
+    "warnings": 69,
     "words": 7135
   }
 }

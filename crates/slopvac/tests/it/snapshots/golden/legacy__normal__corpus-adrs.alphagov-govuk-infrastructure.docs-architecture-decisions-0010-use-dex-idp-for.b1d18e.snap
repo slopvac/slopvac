@@ -250,12 +250,12 @@ expression: document
       "budget": 1.0,
       "category": "ste-nouns",
       "errors": 0,
-      "findings": 0,
+      "findings": 1,
       "gating_per_100_words": -0.0,
       "over_budget": false,
-      "per_100_words": 0.0,
-      "score": 100.0,
-      "suggestions": 0,
+      "per_100_words": 0.24,
+      "score": 99.4,
+      "suggestions": 1,
       "warnings": 0
     },
     {
@@ -590,6 +590,22 @@ expression: document
       "span": {
         "end": 1082,
         "start": 1073
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-nouns",
+      "column": 79,
+      "end_column": 107,
+      "end_line": 19,
+      "line": 19,
+      "matched_text": "AWS Load Balancer Controller",
+      "message": "noun stack has 4 words, over the cap of three -- the reader can't tell which word modifies which. Break it with a preposition, or give a short form",
+      "rule_id": "core:ste-nouns.multiword-noun-too-long",
+      "severity": "suggestion",
+      "span": {
+        "end": 1172,
+        "start": 1144
       }
     },
     {
@@ -1009,23 +1025,23 @@ expression: document
     "passed": false,
     "reasons": [
       "3 error(s), limit 0",
-      "score 63.3, minimum 70.0"
+      "score 62.7, minimum 70.0"
     ]
   },
   "paragraphs": 14,
   "path": "corpus-adrs.alphagov-govuk-infrastructure.docs-architecture-decisions-0010-use-dex-idp-for.b1d18e.md",
-  "per_100_words": 8.894,
+  "per_100_words": 9.135,
   "profile": "normal",
   "prose": {
     "errors": 2,
-    "findings": 36,
-    "per_100_words": 8.654,
+    "findings": 37,
+    "per_100_words": 8.894,
     "warnings": 15
   },
-  "score": 63.3,
+  "score": 62.7,
   "sentences": 26,
-  "suggestions": 19,
-  "total_findings": 37,
+  "suggestions": 20,
+  "total_findings": 38,
   "unchecked": [],
   "warnings": 15,
   "words": 416

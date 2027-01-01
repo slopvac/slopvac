@@ -310,12 +310,12 @@ expression: document
       "budget": 2.5,
       "category": "ste-sentences",
       "errors": 0,
-      "findings": 14,
+      "findings": 13,
       "gating_per_100_words": -0.0,
       "over_budget": false,
-      "per_100_words": 0.387,
-      "score": 99.0,
-      "suggestions": 14,
+      "per_100_words": 0.359,
+      "score": 99.1,
+      "suggestions": 13,
       "warnings": 0
     },
     {
@@ -644,22 +644,6 @@ expression: document
         "end": 24791,
         "start": 24656
       }
-    },
-    {
-      "ai_signal": "none",
-      "category": "ste-sentences",
-      "column": 43,
-      "end_column": 12,
-      "end_line": 531,
-      "line": 529,
-      "matched_text": "Do not enable project trust for a\n  repository whose instructions, hooks, skills, or Git metadata you have not\n  reviewed.",
-      "message": "sentence carries 4 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
-      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
-      "severity": "suggestion",
-      "span": {
-        "end": 26010,
-        "start": 25888
-      }
     }
   ],
   "gate": {
@@ -668,18 +652,18 @@ expression: document
   },
   "paragraphs": 68,
   "path": "stacklok-before.md",
-  "per_100_words": 0.525,
+  "per_100_words": 0.497,
   "profile": "relaxed",
   "prose": {
     "errors": 0,
-    "findings": 15,
-    "per_100_words": 0.414,
+    "findings": 14,
+    "per_100_words": 0.387,
     "warnings": 0
   },
-  "score": 98.7,
+  "score": 98.8,
   "sentences": 312,
-  "suggestions": 19,
-  "total_findings": 19,
+  "suggestions": 18,
+  "total_findings": 18,
   "unchecked": [],
   "warnings": 0,
   "words": 3621

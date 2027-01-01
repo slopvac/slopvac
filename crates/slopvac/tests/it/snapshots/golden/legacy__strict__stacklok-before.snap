@@ -249,12 +249,12 @@ expression: document
     {
       "budget": 0.3,
       "category": "ste-nouns",
-      "errors": 7,
-      "findings": 7,
-      "gating_per_100_words": 0.193,
+      "errors": 2,
+      "findings": 2,
+      "gating_per_100_words": 0.055,
       "over_budget": false,
-      "per_100_words": 0.193,
-      "score": 80.7,
+      "per_100_words": 0.055,
+      "score": 94.5,
       "suggestions": 0,
       "warnings": 0
     },
@@ -309,12 +309,12 @@ expression: document
     {
       "budget": 0.5,
       "category": "ste-sentences",
-      "errors": 14,
-      "findings": 14,
-      "gating_per_100_words": 0.387,
+      "errors": 13,
+      "findings": 13,
+      "gating_per_100_words": 0.359,
       "over_budget": false,
-      "per_100_words": 0.387,
-      "score": 76.8,
+      "per_100_words": 0.359,
+      "score": 78.5,
       "suggestions": 0,
       "warnings": 0
     },
@@ -355,7 +355,7 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 69,
+  "errors": 63,
   "findings": [
     {
       "ai_signal": "none",
@@ -1122,22 +1122,6 @@ expression: document
     },
     {
       "ai_signal": "none",
-      "category": "ste-nouns",
-      "column": 7,
-      "end_column": 35,
-      "end_line": 209,
-      "line": 209,
-      "matched_text": "checker failure never blocks",
-      "message": "noun stack has 4 words, over the cap of three -- the reader can't tell which word modifies which. Break it with a preposition, or give a short form",
-      "rule_id": "core:ste-nouns.multiword-noun-too-long",
-      "severity": "error",
-      "span": {
-        "end": 10045,
-        "start": 10017
-      }
-    },
-    {
-      "ai_signal": "none",
       "category": "ste-verbs",
       "column": 73,
       "end_column": 10,
@@ -1220,15 +1204,15 @@ expression: document
       "ai_signal": "none",
       "category": "ste-nouns",
       "column": 3,
-      "end_column": 42,
+      "end_column": 37,
       "end_line": 238,
       "line": 238,
-      "matched_text": "subagent permission request nobody else",
-      "message": "noun stack has 5 words, over the cap of three -- the reader can't tell which word modifies which. Break it with a preposition, or give a short form",
+      "matched_text": "subagent permission request nobody",
+      "message": "noun stack has 4 words, over the cap of three -- the reader can't tell which word modifies which. Break it with a preposition, or give a short form",
       "rule_id": "core:ste-nouns.multiword-noun-too-long",
       "severity": "error",
       "span": {
-        "end": 11681,
+        "end": 11676,
         "start": 11642
       }
     },
@@ -1262,22 +1246,6 @@ expression: document
       "span": {
         "end": 12206,
         "start": 12205
-      }
-    },
-    {
-      "ai_signal": "none",
-      "category": "ste-nouns",
-      "column": 45,
-      "end_column": 9,
-      "end_line": 249,
-      "line": 248,
-      "matched_text": "pending subagent permission\nrequests",
-      "message": "noun stack has 4 words, over the cap of three -- the reader can't tell which word modifies which. Break it with a preposition, or give a short form",
-      "rule_id": "core:ste-nouns.multiword-noun-too-long",
-      "severity": "error",
-      "span": {
-        "end": 12264,
-        "start": 12228
       }
     },
     {
@@ -2040,38 +2008,6 @@ expression: document
     },
     {
       "ai_signal": "none",
-      "category": "ste-nouns",
-      "column": 36,
-      "end_column": 71,
-      "end_line": 451,
-      "line": 451,
-      "matched_text": "undrifted remembered trust decision",
-      "message": "noun stack has 4 words, over the cap of three -- the reader can't tell which word modifies which. Break it with a preposition, or give a short form",
-      "rule_id": "core:ste-nouns.multiword-noun-too-long",
-      "severity": "error",
-      "span": {
-        "end": 21800,
-        "start": 21765
-      }
-    },
-    {
-      "ai_signal": "none",
-      "category": "ste-nouns",
-      "column": 1,
-      "end_column": 29,
-      "end_line": 452,
-      "line": 452,
-      "matched_text": "permission mode never grants",
-      "message": "noun stack has 4 words, over the cap of three -- the reader can't tell which word modifies which. Break it with a preposition, or give a short form",
-      "rule_id": "core:ste-nouns.multiword-noun-too-long",
-      "severity": "error",
-      "span": {
-        "end": 21832,
-        "start": 21804
-      }
-    },
-    {
-      "ai_signal": "none",
       "category": "ste-punctuation",
       "column": 35,
       "end_column": 36,
@@ -2148,22 +2084,6 @@ expression: document
       "span": {
         "end": 22895,
         "start": 22894
-      }
-    },
-    {
-      "ai_signal": "none",
-      "category": "ste-nouns",
-      "column": 29,
-      "end_column": 64,
-      "end_line": 477,
-      "line": 477,
-      "matched_text": "configure advisory behavior instead",
-      "message": "noun stack has 4 words, over the cap of three -- the reader can't tell which word modifies which. Break it with a preposition, or give a short form",
-      "rule_id": "core:ste-nouns.multiword-noun-too-long",
-      "severity": "error",
-      "span": {
-        "end": 22985,
-        "start": 22950
       }
     },
     {
@@ -2277,47 +2197,31 @@ expression: document
         "end": 25878,
         "start": 25862
       }
-    },
-    {
-      "ai_signal": "none",
-      "category": "ste-sentences",
-      "column": 43,
-      "end_column": 12,
-      "end_line": 531,
-      "line": 529,
-      "matched_text": "Do not enable project trust for a\n  repository whose instructions, hooks, skills, or Git metadata you have not\n  reviewed.",
-      "message": "sentence carries 4 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
-      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
-      "severity": "error",
-      "span": {
-        "end": 26010,
-        "start": 25888
-      }
     }
   ],
   "gate": {
     "passed": false,
     "reasons": [
-      "69 error(s), limit 0",
-      "2.55 severity-weighted findings per 100 words, budget 1.5",
-      "score 53.4, minimum 85.0",
+      "63 error(s), limit 0",
+      "2.39 severity-weighted findings per 100 words, budget 1.5",
+      "score 56.0, minimum 85.0",
       "ste-verbs at 0.66 severity-weighted findings per 100 words, budget 0.4"
     ]
   },
   "paragraphs": 68,
   "path": "stacklok-before.md",
-  "per_100_words": 3.286,
+  "per_100_words": 3.121,
   "profile": "strict",
   "prose": {
-    "errors": 67,
-    "findings": 113,
-    "per_100_words": 3.121,
+    "errors": 61,
+    "findings": 107,
+    "per_100_words": 2.955,
     "warnings": 43
   },
-  "score": 53.4,
+  "score": 56.0,
   "sentences": 312,
   "suggestions": 3,
-  "total_findings": 119,
+  "total_findings": 113,
   "unchecked": [],
   "warnings": 47,
   "words": 3621

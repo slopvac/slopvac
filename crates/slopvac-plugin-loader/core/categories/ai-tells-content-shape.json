@@ -167,7 +167,7 @@
       "id": "adjective-per-noun-spray",
       "name": "Cut decorative modifiers",
       "message": "adjective spray: {match} adjectives per noun -- the adjectives that change what the reader does are lost among the decoration. Keep the ones that carry load.",
-      "what": "Flags a document where nearly every noun in running prose carries an adjective. Headings, table cells and the bold label that opens a paragraph or a list item are not counted.",
+      "what": "Flags a document where nearly every noun in running prose carries an adjective. Headings, table cells and the bold label that opens a paragraph or a list item are not counted, and a document with fewer than 10 nouns in running prose is not measured.",
       "why": "When every noun wears a modifier, the adjectives that change what the reader does are lost among the decoration.",
       "severity": "warning",
       "scope": "document",
@@ -182,23 +182,23 @@
       "ai_signal_source": "catalog",
       "citation": {
         "source": "AI tells catalog — content-shape.md (\"Adjective-per-noun spray\")",
-        "note": "The catalog states this as a RATIO (\"every noun wears a modifier\"), which is why it converts to a metric rather than a pattern. Threshold 0.5 is INFERRED from that phrasing (one adjective per two nouns) and is NOT measured; calibrate before enforcing outside strict. Needs a POS tagger, which the engine does not yet have -- the same gap that blocks prose-craft.plural-abbreviation. The catalog's own guidance names the keep test: \"destructive\" and \"reversible\" carry load."
+        "note": "The catalog states this as a RATIO (\"every noun wears a modifier\"), which is why it converts to a metric rather than a pattern. Since 3.0 it counts the words that slopvac-pos tags as adjectives (JJ, JJR, JJS) against the words it tags as common nouns (NN, NNS); 2.x counted words by suffix. A document with fewer than 10 common nouns is not measured, because there one adjective sets the ratio (\"Plain words here.\" would be 1.00). Threshold 0.5 is inferred from the catalog's phrasing (one adjective per two nouns) and was checked on the committed eval corpus: over 0.5 the rule flags 6 of 72 stated-LLM documents and 5 of 438 human ones, where the suffix count flagged 2 and 11, and the area under the ROC curve goes from 0.70 to 0.78. A lower threshold flags more of both sides (over 0.4: 17 and 18), so it stays at 0.5. The catalog's own guidance names the keep test: \"destructive\" and \"reversible\" carry load."
       },
       "examples": [
         {
-          "bad": "The powerful, flexible loader reads each large, nested config file.",
-          "good": "The loader reads each nested config file."
+          "bad": "The powerful, flexible loader reads each large, nested config file. The smart, robust parser checks every key, value and section, and the elegant, modern cache keeps the fresh, valid results for the next fast run.",
+          "good": "The loader reads each nested config file. The parser checks every key, value and section, and the cache keeps the results for the next run."
         },
         {
-          "bad": "A fast, reliable, scalable cache server stores the recent, valuable results.",
-          "good": "The cache stores the 50 most recent results."
+          "bad": "A fast, reliable, scalable cache server stores the recent, valuable results. Its simple, secure, flexible API serves each busy, critical client with quick, consistent answers, clear error messages and helpful status codes on every request.",
+          "good": "The cache stores the 50 most recent results. Its API answers each client request and returns an error code and a message when a lookup fails."
         },
         {
-          "bad": "The new, improved dashboard shows meaningful, actionable, real-time monitoring insights.",
-          "good": "The dashboard shows error counts per minute."
+          "bad": "The new, improved dashboard shows meaningful, actionable, real-time monitoring insights. Rich, interactive charts give busy teams deep, useful views of every key metric, each critical alert and the daily error budget of each service.",
+          "good": "The dashboard shows error counts per minute. Its charts give each team a view of every metric, each alert and the error budget of each service."
         },
         {
-          "bad": "The powerful, flexible integration offers meaningful, actionable monitoring.",
+          "bad": "The powerful, flexible integration offers meaningful, actionable monitoring. Its smart, seamless setup gives modern teams rich, instant insight into every critical service, queue, job, database, cache and log stream.",
           "good": "- **Expect (negative):** the migration leaves no residue.\n- **Expect (negative):** the connection keeps no session.\n- **Expect (negative):** the validation emits no message."
         }
       ]

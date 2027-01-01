@@ -249,12 +249,12 @@ expression: document
     {
       "budget": 0.3,
       "category": "ste-nouns",
-      "errors": 3,
-      "findings": 3,
+      "errors": 2,
+      "findings": 2,
       "gating_per_100_words": 0.0,
       "over_budget": false,
       "per_100_words": 0.0,
-      "score": 40.0,
+      "score": 60.0,
       "suggestions": 0,
       "warnings": 0
     },
@@ -355,37 +355,21 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 3,
+  "errors": 2,
   "findings": [
     {
       "ai_signal": "none",
       "category": "ste-nouns",
-      "column": 9,
-      "end_column": 44,
-      "end_line": 1,
-      "line": 1,
-      "matched_text": "request retry backoff jitter factor",
-      "message": "noun stack has 5 words, over the cap of three -- the reader can't tell which word modifies which. Break it with a preposition, or give a short form",
-      "rule_id": "core:ste-nouns.multiword-noun-too-long",
-      "severity": "error",
-      "span": {
-        "end": 43,
-        "start": 8
-      }
-    },
-    {
-      "ai_signal": "none",
-      "category": "ste-nouns",
       "column": 5,
-      "end_column": 50,
+      "end_column": 55,
       "end_line": 5,
       "line": 5,
-      "matched_text": "deployment pipeline artifact retention policy",
-      "message": "noun stack has 5 words, over the cap of three -- the reader can't tell which word modifies which. Break it with a preposition, or give a short form",
+      "matched_text": "deployment pipeline artifact retention policy runs",
+      "message": "noun stack has 6 words, over the cap of three -- the reader can't tell which word modifies which. Break it with a preposition, or give a short form",
       "rule_id": "core:ste-nouns.multiword-noun-too-long",
       "severity": "error",
       "span": {
-        "end": 179,
+        "end": 184,
         "start": 134
       }
     },
@@ -393,15 +377,15 @@ expression: document
       "ai_signal": "none",
       "category": "ste-nouns",
       "column": 5,
-      "end_column": 36,
+      "end_column": 30,
       "end_line": 9,
       "line": 9,
-      "matched_text": "worker pool retry backoff limit",
-      "message": "noun stack has 5 words, over the cap of three -- the reader can't tell which word modifies which. Break it with a preposition, or give a short form",
+      "matched_text": "worker pool retry backoff",
+      "message": "noun stack has 4 words, over the cap of three -- the reader can't tell which word modifies which. Break it with a preposition, or give a short form",
       "rule_id": "core:ste-nouns.multiword-noun-too-long",
       "severity": "error",
       "span": {
-        "end": 295,
+        "end": 289,
         "start": 264
       }
     }
@@ -409,8 +393,8 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "3 error(s), limit 0",
-      "score 40.0, minimum 85.0"
+      "2 error(s), limit 0",
+      "score 60.0, minimum 85.0"
     ]
   },
   "paragraphs": 6,
@@ -418,15 +402,15 @@ expression: document
   "per_100_words": 0.0,
   "profile": "strict",
   "prose": {
-    "errors": 3,
-    "findings": 3,
+    "errors": 2,
+    "findings": 2,
     "per_100_words": 0.0,
     "warnings": 0
   },
-  "score": 40.0,
+  "score": 60.0,
   "sentences": 6,
   "suggestions": 0,
-  "total_findings": 3,
+  "total_findings": 2,
   "unchecked": [],
   "warnings": 0,
   "words": 58

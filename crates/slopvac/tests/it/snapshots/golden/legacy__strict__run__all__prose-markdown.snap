@@ -13,9 +13,9 @@ expression: "run_record(code, &summary)"
         "warnings": 0
       },
       "weak": {
-        "errors": 46,
-        "findings": 134,
-        "per_100_words": 0.865,
+        "errors": 47,
+        "findings": 135,
+        "per_100_words": 0.871,
         "warnings": 65
       }
     },
@@ -40,10 +40,10 @@ expression: "run_record(code, &summary)"
       },
       {
         "category": "ai-tells-content-shape",
-        "errors": 12,
-        "findings": 15,
-        "per_100_words": 0.097,
-        "score": 95.2,
+        "errors": 13,
+        "findings": 16,
+        "per_100_words": 0.103,
+        "score": 94.3,
         "suggestions": 0,
         "warnings": 3
       },
@@ -193,10 +193,10 @@ expression: "run_record(code, &summary)"
       },
       {
         "category": "ste-nouns",
-        "errors": 19,
-        "findings": 19,
-        "per_100_words": 0.123,
-        "score": 94.6,
+        "errors": 13,
+        "findings": 13,
+        "per_100_words": 0.084,
+        "score": 93.1,
         "suggestions": 0,
         "warnings": 0
       },
@@ -238,10 +238,10 @@ expression: "run_record(code, &summary)"
       },
       {
         "category": "ste-sentences",
-        "errors": 45,
-        "findings": 45,
-        "per_100_words": 0.29,
-        "score": 94.6,
+        "errors": 42,
+        "findings": 42,
+        "per_100_words": 0.271,
+        "score": 94.7,
         "suggestions": 0,
         "warnings": 0
       },
@@ -274,17 +274,17 @@ expression: "run_record(code, &summary)"
       }
     ],
     "documents": 47,
-    "errors": 534,
-    "findings": 930,
+    "errors": 526,
+    "findings": 922,
     "passed": false,
-    "per_100_words": 6.0,
+    "per_100_words": 5.948,
     "prose": {
-      "errors": 475,
-      "findings": 783,
-      "per_100_words": 5.052,
+      "errors": 466,
+      "findings": 774,
+      "per_100_words": 4.994,
       "warnings": 256
     },
-    "score": 38.4,
+    "score": 39.4,
     "suggestions": 75,
     "warnings": 321,
     "words": 15500

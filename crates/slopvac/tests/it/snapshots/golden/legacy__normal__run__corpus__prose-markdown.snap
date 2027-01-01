@@ -14,8 +14,8 @@ expression: "run_record(code, &summary)"
       },
       "weak": {
         "errors": 3,
-        "findings": 22,
-        "per_100_words": 0.667,
+        "findings": 23,
+        "per_100_words": 0.698,
         "warnings": 2
       }
     },
@@ -41,10 +41,10 @@ expression: "run_record(code, &summary)"
       {
         "category": "ai-tells-content-shape",
         "errors": 1,
-        "findings": 2,
-        "per_100_words": 0.061,
-        "score": 97.3,
-        "suggestions": 0,
+        "findings": 3,
+        "per_100_words": 0.091,
+        "score": 97.2,
+        "suggestions": 1,
         "warnings": 1
       },
       {
@@ -194,10 +194,10 @@ expression: "run_record(code, &summary)"
       {
         "category": "ste-nouns",
         "errors": 0,
-        "findings": 4,
-        "per_100_words": 0.121,
-        "score": 99.7,
-        "suggestions": 4,
+        "findings": 8,
+        "per_100_words": 0.243,
+        "score": 99.4,
+        "suggestions": 8,
         "warnings": 0
       },
       {
@@ -275,17 +275,17 @@ expression: "run_record(code, &summary)"
     ],
     "documents": 13,
     "errors": 12,
-    "findings": 219,
+    "findings": 224,
     "passed": false,
-    "per_100_words": 6.644,
+    "per_100_words": 6.796,
     "prose": {
       "errors": 8,
-      "findings": 196,
-      "per_100_words": 5.947,
+      "findings": 200,
+      "per_100_words": 6.068,
       "warnings": 59
     },
-    "score": 76.8,
-    "suggestions": 146,
+    "score": 76.4,
+    "suggestions": 151,
     "warnings": 61,
     "words": 3296
   }

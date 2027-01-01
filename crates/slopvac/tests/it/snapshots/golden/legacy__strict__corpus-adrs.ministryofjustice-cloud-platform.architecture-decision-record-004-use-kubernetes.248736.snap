@@ -249,12 +249,12 @@ expression: document
     {
       "budget": 0.3,
       "category": "ste-nouns",
-      "errors": 1,
-      "findings": 1,
-      "gating_per_100_words": 0.33,
-      "over_budget": true,
-      "per_100_words": 0.33,
-      "score": 67.7,
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
+      "over_budget": false,
+      "per_100_words": 0.0,
+      "score": 100.0,
       "suggestions": 0,
       "warnings": 0
     },
@@ -355,7 +355,7 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 11,
+  "errors": 10,
   "findings": [
     {
       "ai_signal": "none",
@@ -477,7 +477,7 @@ expression: document
       "end_line": 25,
       "line": 25,
       "matched_text": "Given the technology landscape within MOJ, we require a container management platform that can support a wide range of applications, from \"modern\" cloud-native 12-factor applications through to \"legacy\" stateful monolithic applications, potentially encompassing both Linux- and Windows-based applications; this removes CloudFoundry from consideration, given its focus on modern 12-factor applications and reliance on buildpacks to support particular runtimes.",
-      "message": "sentence carries 5 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "message": "sentence carries 4 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "error",
       "span": {
@@ -578,22 +578,6 @@ expression: document
     },
     {
       "ai_signal": "none",
-      "category": "ste-nouns",
-      "column": 62,
-      "end_column": 96,
-      "end_line": 29,
-      "line": 29,
-      "matched_text": "emerging defacto industry standard",
-      "message": "noun stack has 4 words, over the cap of three -- the reader can't tell which word modifies which. Break it with a preposition, or give a short form",
-      "rule_id": "core:ste-nouns.multiword-noun-too-long",
-      "severity": "error",
-      "span": {
-        "end": 1456,
-        "start": 1422
-      }
-    },
-    {
-      "ai_signal": "none",
       "category": "prose-craft",
       "column": 1,
       "end_column": 9,
@@ -676,31 +660,30 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "11 error(s), limit 0",
-      "4.95 severity-weighted findings per 100 words, budget 1.5",
-      "score 16.3, minimum 85.0",
+      "10 error(s), limit 0",
+      "4.62 severity-weighted findings per 100 words, budget 1.5",
+      "score 21.5, minimum 85.0",
       "ai-tells-content-shape at 0.49 severity-weighted findings per 100 words, budget 0.2",
       "prose-craft at 0.82 severity-weighted findings per 100 words, budget 0.8",
       "prose-inflation at 0.33 severity-weighted findings per 100 words, budget 0.3",
       "ste-descriptive at 0.66 severity-weighted findings per 100 words, budget 0.4",
-      "ste-nouns at 0.33 severity-weighted findings per 100 words, budget 0.3",
       "ste-verbs at 1.32 severity-weighted findings per 100 words, budget 0.4"
     ]
   },
   "paragraphs": 8,
   "path": "corpus-adrs.ministryofjustice-cloud-platform.architecture-decision-record-004-use-kubernetes.248736.md",
-  "per_100_words": 6.271,
+  "per_100_words": 5.941,
   "profile": "strict",
   "prose": {
-    "errors": 10,
-    "findings": 17,
-    "per_100_words": 5.611,
+    "errors": 9,
+    "findings": 16,
+    "per_100_words": 5.281,
     "warnings": 7
   },
-  "score": 16.3,
+  "score": 21.5,
   "sentences": 27,
   "suggestions": 0,
-  "total_findings": 19,
+  "total_findings": 18,
   "unchecked": [],
   "warnings": 8,
   "words": 303

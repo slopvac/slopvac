@@ -249,12 +249,12 @@ expression: document
     {
       "budget": 0.3,
       "category": "ste-nouns",
-      "errors": 3,
-      "findings": 3,
-      "gating_per_100_words": 0.085,
+      "errors": 0,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
       "over_budget": false,
-      "per_100_words": 0.085,
-      "score": 91.5,
+      "per_100_words": 0.0,
+      "score": 100.0,
       "suggestions": 0,
       "warnings": 0
     },
@@ -309,12 +309,12 @@ expression: document
     {
       "budget": 0.5,
       "category": "ste-sentences",
-      "errors": 17,
-      "findings": 17,
-      "gating_per_100_words": 0.484,
+      "errors": 15,
+      "findings": 15,
+      "gating_per_100_words": 0.427,
       "over_budget": false,
-      "per_100_words": 0.484,
-      "score": 71.0,
+      "per_100_words": 0.427,
+      "score": 74.4,
       "suggestions": 0,
       "warnings": 0
     },
@@ -355,7 +355,7 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 39,
+  "errors": 34,
   "findings": [
     {
       "ai_signal": "none",
@@ -551,22 +551,6 @@ expression: document
     },
     {
       "ai_signal": "none",
-      "category": "ste-sentences",
-      "column": 3,
-      "end_column": 12,
-      "end_line": 127,
-      "line": 125,
-      "matched_text": "Under `auto`, the main agent's unprovable `$(...)`, backtick, and subshell\n  commands become approval requests, which a headless server leaves waiting for\n  a client.",
-      "message": "sentence carries 4 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
-      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
-      "severity": "error",
-      "span": {
-        "end": 5891,
-        "start": 5725
-      }
-    },
-    {
-      "ai_signal": "none",
       "category": "ste-practices",
       "column": 10,
       "end_column": 19,
@@ -691,22 +675,6 @@ expression: document
       "span": {
         "end": 8549,
         "start": 8524
-      }
-    },
-    {
-      "ai_signal": "none",
-      "category": "ste-sentences",
-      "column": 1,
-      "end_column": 58,
-      "end_line": 191,
-      "line": 190,
-      "matched_text": "Press `?` in `mecatui` to see every mode, where it starts sessions, its\nceiling, and the restart that applies to your connection.",
-      "message": "sentence carries 4 coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
-      "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
-      "severity": "error",
-      "span": {
-        "end": 9286,
-        "start": 9157
       }
     },
     {
@@ -899,22 +867,6 @@ expression: document
       "span": {
         "end": 14829,
         "start": 14828
-      }
-    },
-    {
-      "ai_signal": "none",
-      "category": "ste-nouns",
-      "column": 45,
-      "end_column": 9,
-      "end_line": 306,
-      "line": 305,
-      "matched_text": "pending subagent approval\nrequests",
-      "message": "noun stack has 4 words, over the cap of three -- the reader can't tell which word modifies which. Break it with a preposition, or give a short form",
-      "rule_id": "core:ste-nouns.multiword-noun-too-long",
-      "severity": "error",
-      "span": {
-        "end": 14885,
-        "start": 14851
       }
     },
     {
@@ -1297,22 +1249,6 @@ expression: document
       }
     },
     {
-      "ai_signal": "none",
-      "category": "ste-nouns",
-      "column": 36,
-      "end_column": 71,
-      "end_line": 470,
-      "line": 470,
-      "matched_text": "undrifted remembered trust decision",
-      "message": "noun stack has 4 words, over the cap of three -- the reader can't tell which word modifies which. Break it with a preposition, or give a short form",
-      "rule_id": "core:ste-nouns.multiword-noun-too-long",
-      "severity": "error",
-      "span": {
-        "end": 21641,
-        "start": 21606
-      }
-    },
-    {
       "ai_signal": "weak",
       "category": "ai-tells-structure",
       "column": 73,
@@ -1326,22 +1262,6 @@ expression: document
       "span": {
         "end": 21673,
         "start": 21643
-      }
-    },
-    {
-      "ai_signal": "none",
-      "category": "ste-nouns",
-      "column": 1,
-      "end_column": 29,
-      "end_line": 471,
-      "line": 471,
-      "matched_text": "permission mode never grants",
-      "message": "noun stack has 4 words, over the cap of three -- the reader can't tell which word modifies which. Break it with a preposition, or give a short form",
-      "rule_id": "core:ste-nouns.multiword-noun-too-long",
-      "severity": "error",
-      "span": {
-        "end": 21673,
-        "start": 21645
       }
     },
     {
@@ -1428,24 +1348,24 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "39 error(s), limit 0",
-      "score 70.1, minimum 85.0"
+      "34 error(s), limit 0",
+      "score 73.0, minimum 85.0"
     ]
   },
   "paragraphs": 83,
   "path": "stacklok-after.md",
-  "per_100_words": 1.878,
+  "per_100_words": 1.736,
   "profile": "strict",
   "prose": {
-    "errors": 39,
-    "findings": 62,
-    "per_100_words": 1.764,
+    "errors": 34,
+    "findings": 57,
+    "per_100_words": 1.622,
     "warnings": 23
   },
-  "score": 70.1,
+  "score": 73.0,
   "sentences": 351,
   "suggestions": 0,
-  "total_findings": 66,
+  "total_findings": 61,
   "unchecked": [],
   "warnings": 27,
   "words": 3514
