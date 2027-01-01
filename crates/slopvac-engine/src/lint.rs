@@ -422,12 +422,17 @@ pub enum EngineError {
     Internal(String),
     /// A rule's pattern does not compile with the settings' `terms.allow` words behind its
     /// `allowed-words` placeholder, for example because the words make it longer than the PCRE2
-    /// pattern cap, so the document is not checked. It names the rule, never the pattern or the
-    /// words.
-    #[error("{}", crate::messages::EngineText::AllowedWordsCompile { rule: ToString::to_string(.rule) })]
+    /// pattern cap, so the document is not checked. It names the rule and the reason, never the
+    /// pattern or the words.
+    #[error("{}", crate::messages::EngineText::AllowedWordsCompile {
+        rule: ToString::to_string(.rule),
+        reason: ToString::to_string(.reason),
+    })]
     AllowedWordsCompile {
         /// The rule whose pattern does not compile.
         rule: RuleId,
+        /// Why it does not compile, such as a length over the pattern cap.
+        reason: String,
     },
     /// A span the engine built from its own read was reversed. This is a bug, and the span
     /// error stays the source.
@@ -449,9 +454,9 @@ struct Active {
     /// The rule's pattern compiled with the settings' allowed words, when its `allowed-words`
     /// placeholder takes them (rules.md, "PCRE2 patterns"). The loaded matcher holds `(?!)` there.
     words: Option<slopvac_rules::LexicalMatcher>,
-    /// The pattern does not compile with the settings' allowed words, so each document that the
-    /// rule applies to is refused with [`EngineError::AllowedWordsCompile`].
-    words_refused: bool,
+    /// Why the pattern does not compile with the settings' allowed words. Each document that the
+    /// rule applies to is then refused with [`EngineError::AllowedWordsCompile`].
+    words_refused: Option<String>,
 }
 
 impl Active {
@@ -463,16 +468,17 @@ impl Active {
             severity,
             replacements: LazyReplacements::default(),
             words: None,
-            words_refused: false,
+            words_refused: None,
         }
     }
 
     /// Refuse the document when the rule's pattern, `loaded`, does not compile with the
     /// settings' allowed words.
     fn check_words(&self, loaded: &slopvac_rules::LoadedRule) -> Result<(), EngineError> {
-        if self.words_refused {
+        if let Some(reason) = &self.words_refused {
             return Err(EngineError::AllowedWordsCompile {
                 rule: loaded.id().clone(),
+                reason: reason.clone(),
             });
         }
         Ok(())
@@ -1304,7 +1310,7 @@ impl Engine {
             let loaded = &self.sets[active.set].categories()[active.category].rules()[active.rule];
             match loaded.with_allowed_words(&self.settings.allowed_words) {
                 Ok(words) => active.words = words,
-                Err(_) => active.words_refused = true,
+                Err(error) => active.words_refused = Some(error.reason().to_owned()),
             }
         }
     }

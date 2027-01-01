@@ -144,8 +144,9 @@ In 3.0 a pattern declares each placeholder in `match.placeholders`.
 The only source is `allowed-words`.
 The loader replaces the placeholder with one noncapturing group of the allowed words, `(?:word|word)`, so the words never split the pattern around the placeholder.
 It keeps single ASCII alphabetic words, which need no escape, and sorts them without regard to case.
-A pattern that the words would make longer than 65,536 bytes, the PCRE2 pattern cap, is refused before it is built, with the text of `rules-pattern-too-long`.
+A pattern that the words would make longer than 65,536 bytes, the PCRE2 pattern cap, is refused before it is built.
 In a lint, a document whose `terms.allow` list does that is not checked and the run exits 2, and the other documents keep their results and their fixes.
+Its `lint-failed` notice names the rule and ends with the cause, the text of `rules-pattern-too-long`: the length of the expanded pattern and the cap in bytes.
 With no words the placeholder becomes `(?!)`, which never matches, so nothing is exempt.
 Under 2.x the placeholder stayed in the pattern as literal text. The effect is the same.
 

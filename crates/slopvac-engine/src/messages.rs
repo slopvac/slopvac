@@ -199,13 +199,13 @@ pub(crate) enum EngineText {
     #[text("rule `{rule}` failed while matching: {reason}")]
     RuleMatchFailed { rule: String, reason: String },
     /// A rule's pattern with the settings' allowed words behind its placeholder did not compile,
-    /// so the document is not checked. The text names the rule only, never the pattern or the
-    /// words.
+    /// so the document is not checked. The text names the rule and the reason, never the pattern
+    /// or the words.
     #[code("engine-allowed-words-compile")]
     #[text(
-        "the pattern of rule `{rule}` does not compile with the `terms.allow` words behind its placeholder, so the document is not checked"
+        "the pattern of rule `{rule}` does not compile with the `terms.allow` words behind its placeholder, so the document is not checked: {reason}"
     )]
-    AllowedWordsCompile { rule: String },
+    AllowedWordsCompile { rule: String, reason: String },
     /// The terms files of one engine, for one settings group, hold more patterns than the cap.
     #[code("engine-term-pattern-count")]
     #[text(
