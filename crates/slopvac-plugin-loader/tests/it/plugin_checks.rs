@@ -171,13 +171,52 @@ fn a_plugin_genre_may_activate_only_its_own_plugin_styles(
     let outcome = match result {
         Ok(_) => None,
         Err(PluginLoadError::PresetParentForeign { .. }) => Some("foreign"),
-        Err(PluginLoadError::MissingStyle { line, column, .. }) => {
+        Err(PluginLoadError::UnresolvedStyle { line, column, .. }) => {
             assert_eq!((line, column), (Some(3), Some(1)));
             Some("missing")
         }
         Err(_) => Some("other"),
     };
     assert_eq!(outcome, refused);
+}
+
+/// A plugin genre whose `styles` reach a style that does not resolve, through a missing,
+/// ambiguous or cyclic parent, is refused at its `styles` key. The valid style listed beside it
+/// does not let the genre load with no styles.
+#[rstest]
+#[case::missing_parent(&[("bad.toml", "schema_version = 3\nextends = [\"gone\"]\n")], false)]
+#[case::ambiguous_parent(&[("bad.toml", "schema_version = 3\nextends = [\"p\"]\n"), ("p.toml", "schema_version = 3\n")], true)]
+#[case::cyclic_parent(&[("bad.toml", "schema_version = 3\nextends = [\"loop\"]\n"), ("loop.toml", "schema_version = 3\nextends = [\"bad\"]\n")], false)]
+fn a_genre_style_whose_parents_do_not_resolve_is_refused(
+    #[case] styles: &[(&str, &str)],
+    #[case] other_supplies_p: bool,
+) {
+    let genre = "schema_version: 3\nid: g\nstyles: [strict, bad]\n";
+    let strict = "schema_version = 3\n[rules]\n\"c.r\" = \"error\"\n";
+    let mut files = vec![("g.yaml", genre), ("strict.toml", strict)];
+    files.extend_from_slice(styles);
+    let listed: Vec<String> = files[1..].iter().map(|(n, _)| format!("\"{n}\"")).collect();
+    let provides = format!("genres = [\"g.yaml\"]\nstyles = [{}]", listed.join(", "));
+    let dir = plugin("acme", &provides, &files);
+    let other = plugin(
+        "other",
+        "styles = [\"p.toml\"]",
+        &[("p.toml", "schema_version = 3\n")],
+    );
+    let mut loaded = vec![load(&dir, Source::Data).unwrap()];
+    if other_supplies_p {
+        loaded.push(load(&other, Source::Data).unwrap());
+    }
+
+    let result = Plugins::new(loaded, &[]);
+
+    match result {
+        Err(PluginLoadError::UnresolvedStyle { line, column, .. }) => {
+            assert_eq!((line, column), (Some(3), Some(1)));
+        }
+        Err(e) => panic!("refused for another reason: {e}"),
+        Ok(_) => panic!("the genre loaded"),
+    }
 }
 
 #[test]

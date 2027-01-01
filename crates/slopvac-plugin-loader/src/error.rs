@@ -261,10 +261,11 @@ pub enum PluginLoadError {
         /// The one-based column of its `extends` key.
         column: Option<usize>,
     },
-    /// A plugin genre's `styles` names a style that no loaded plugin supplies. The style is not
+    /// A plugin genre's `styles` do not resolve: a style or one of its parents is one that no
+    /// loaded plugin supplies or that two supply, or the parents form a cycle. No style is
     /// repeated.
-    #[error("`{}`{}: the genre activates a style that no loaded plugin supplies", slopvac_sanitize::line(.path), at(*.line, *.column))]
-    MissingStyle {
+    #[error("`{}`{}: the genre activates a style that does not resolve: it or a parent is missing or ambiguous, or its parents form a cycle", slopvac_sanitize::line(.path), at(*.line, *.column))]
+    UnresolvedStyle {
         /// The plugin-relative file of the genre.
         path: String,
         /// The one-based line of its `styles` key.

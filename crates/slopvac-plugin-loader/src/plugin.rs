@@ -1061,8 +1061,8 @@ impl Plugins {
     /// [`PluginLoadError::GenreCycle`] for a genre that extends itself through its parents,
     /// [`PluginLoadError::PresetParentForeign`] for a plugin genre or style that extends one another
     /// plugin supplies, the core included, or a plugin genre whose `styles` names such a style,
-    /// [`PluginLoadError::MissingStyle`] for a plugin genre whose `styles` names a style no plugin
-    /// supplies,
+    /// [`PluginLoadError::UnresolvedStyle`] for a plugin genre whose `styles` do not resolve: a
+    /// style or parent that no plugin or two plugins supply, or a cycle of parents,
     /// [`PluginLoadError::Style`] for a plugin style that does not load as a plugin style, and
     /// [`PluginLoadError::TaggerCollision`] (`plugin-tagger-collision`) for a plugin tagger that takes
     /// the id of another tagger or emits a tag that a built-in tagger, a built-in genre or
@@ -1520,10 +1520,12 @@ fn namespace(qualified: &str) -> &str {
     qualified.split_once(':').map_or(qualified, |(ns, _)| ns)
 }
 
-/// Refuse a plugin genre whose `styles` names a style of another plugin, the core included, or a
-/// style that no loaded plugin supplies. A bare name names a style of the genre's own plugin, as a
-/// bare `extends` parent does. The styles a plugin genre activates then set only its own plugin's
-/// keys, and their parents too ([`check_style_parents`]; threat-model.md, X6).
+/// Refuse a plugin genre whose `styles` names a style of another plugin, the core included, or
+/// lists styles that do not resolve: a style or one of its parents that no loaded plugin supplies
+/// or that two supply, or parents that form a cycle. A bare name names a style of the genre's own
+/// plugin, as a bare `extends` parent does. The styles a plugin genre activates then set only its
+/// own plugin's keys, and their parents too ([`check_style_parents`]; threat-model.md, X6), and
+/// the genre chain never drops its style layers for a list that fails to resolve.
 fn check_genre_styles(
     genres: &Registry<GenreFile>,
     styles: &Registry<String>,
@@ -1532,17 +1534,19 @@ fn check_genre_styles(
         if entry.provenance.source == Source::Core {
             continue;
         }
+        let mut listed = Vec::with_capacity(entry.value.spec.styles.len());
         for style in &entry.value.spec.styles {
             let qualified = parent_name(&entry.provenance.plugin, style);
             check_parent_owner(&entry.provenance, namespace(&qualified))?;
-            if styles.resolve(&qualified).is_err() {
-                let (line, column) = entry.value.locate(&["styles"]);
-                return Err(PluginLoadError::MissingStyle {
-                    path: entry.provenance.file.clone(),
-                    line,
-                    column,
-                });
-            }
+            listed.push(qualified);
+        }
+        if slopvac_styles::apply_order(&listed, &PluginStyles(styles)).is_err() {
+            let (line, column) = entry.value.locate(&["styles"]);
+            return Err(PluginLoadError::UnresolvedStyle {
+                path: entry.provenance.file.clone(),
+                line,
+                column,
+            });
         }
     }
     Ok(())
