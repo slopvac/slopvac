@@ -187,6 +187,17 @@ pub enum LoadErrorKind {
         /// The group name as the entry writes it.
         group: String,
     },
+    /// A `pos` entry breaks the schema of an entry, so the file does not parse. The message is
+    /// the parser's, as for [`LoadErrorKind::Parse`], and has no code of its own. The error's
+    /// line and column are those of the rule's `pos` key when the loader finds it in the text,
+    /// and otherwise the parser's.
+    #[error("{}", messages::parse_failed(.reason))]
+    PosEntry {
+        /// What is wrong with the entry.
+        refusal: crate::PosEntryRefusal,
+        /// The parser's message, which can quote the entry.
+        reason: String,
+    },
 }
 
 impl LoadErrorKind {

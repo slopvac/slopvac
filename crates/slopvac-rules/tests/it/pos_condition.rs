@@ -8,9 +8,12 @@
 
 use std::path::PathBuf;
 
+use rstest::rstest;
 use serde_json::{Value, json};
 use slopvac_model::PluginId;
-use slopvac_rules::{CompileOptions, LoadErrorKind, LoadErrors, PennTag, PosNeighbour, RuleSet};
+use slopvac_rules::{
+    CompileOptions, LoadErrorKind, LoadErrors, PennTag, PosEntryRefusal, PosNeighbour, RuleSet,
+};
 
 fn rule(matcher: &Value, examples: &Value) -> Value {
     json!({
@@ -117,6 +120,80 @@ fn an_entry_that_names_a_group_the_pattern_lacks_is_refused() {
             LoadErrorKind::PosGroupUnknown { group } if group == "word"
         ));
     }
+}
+
+/// A category file `c.<format>` whose one rule's `match` table sets `pos` to `pos`, and the
+/// line and column of that `pos` key.
+fn file_with_pos(format: &str, pos: &str) -> (PathBuf, String, (u32, u32)) {
+    let text = match format {
+        "json" => format!(
+            "{{\"schema_version\": 3, \"id\": \"c\", \"title\": \"t\", \"description\": \"d\", \"rules\": [\n  {{\"id\": \"r\", \"name\": \"n\", \"message\": \"m\", \"citation\": {{\"source\": \"s\"}},\n   \"match\": {{\"kind\": \"pattern\", \"pattern\": \"\\\\b(?<w>only)\\\\b\",\n    \"pos\": {pos}}}}}\n]}}\n"
+        ),
+        "toml" => format!(
+            "schema_version = 3\nid = \"c\"\ntitle = \"t\"\ndescription = \"d\"\n\n[[rules]]\nid = \"r\"\nname = \"n\"\nmessage = \"m\"\ncitation = {{ source = \"s\" }}\n\n[rules.match]\nkind = \"pattern\"\npattern = '\\b(?<w>only)\\b'\npos = {pos}\n"
+        ),
+        _ => format!(
+            "schema_version: 3\nid: c\ntitle: t\ndescription: d\nrules:\n  - id: r\n    name: n\n    message: m\n    citation: {{source: s}}\n    match:\n      kind: pattern\n      pattern: '\\b(?<w>only)\\b'\n      pos: {pos}\n"
+        ),
+    };
+    let at = match format {
+        "json" => (4, 5),
+        "toml" => (15, 1),
+        _ => (13, 7),
+    };
+    (PathBuf::from(format!("c.{format}")), text, at)
+}
+
+/// Each entry that breaks the `pos` schema is refused with its own cause, at the rule's `pos`
+/// key, in each file format. Its message is a text id of the core loader, with no code.
+#[rstest]
+#[case::tags_and_not_tags(
+    r#"[{"group": "w", "tags": ["VB"], "not_tags": ["NN"]}]"#,
+    r#"[{ group = "w", tags = ["VB"], not_tags = ["NN"] }]"#,
+    PosEntryRefusal::TestCount
+)]
+#[case::neither_test(
+    r#"[{"group": "w"}]"#,
+    r#"[{ group = "w" }]"#,
+    PosEntryRefusal::TestCount
+)]
+#[case::skip_without_token(
+    r#"[{"group": "w", "skip": ["RB"], "tags": ["VB"]}]"#,
+    r#"[{ group = "w", skip = ["RB"], tags = ["VB"] }]"#,
+    PosEntryRefusal::SkipWithoutToken
+)]
+#[case::unknown_tag(
+    r#"[{"group": "w", "tags": ["XX"]}]"#,
+    r#"[{ group = "w", tags = ["XX"] }]"#,
+    PosEntryRefusal::TagUnknown
+)]
+fn a_broken_entry_is_refused_with_its_cause_at_the_pos_key(
+    #[case] flow: &str,
+    #[case] toml: &str,
+    #[case] want: PosEntryRefusal,
+    #[values("json", "toml", "yaml")] format: &str,
+) {
+    let pos = if format == "toml" { toml } else { flow };
+    let (path, text, (line, column)) = file_with_pos(format, pos);
+    let errors = RuleSet::from_sources(
+        &PluginId::new("acme").unwrap(),
+        [(path, text)],
+        &CompileOptions::default(),
+    )
+    .unwrap_err();
+    let [error] = errors.errors() else {
+        panic!("{format}: one error expected: {errors}");
+    };
+    assert!(
+        matches!(&error.kind, LoadErrorKind::PosEntry { refusal, .. } if *refusal == want),
+        "{format}: {error}"
+    );
+    assert_eq!(error.kind.code(), None, "{format}");
+    assert_eq!(
+        (error.line, error.column),
+        (Some(line), Some(column)),
+        "{format}: {error}"
+    );
 }
 
 #[test]

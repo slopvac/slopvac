@@ -78,7 +78,7 @@ The `citation` note keeps only the source and the implementation detail.
 
 ### Part-of-speech conditions
 
-`pos` belongs to `pattern` alone. On any other kind it is an unknown key (`rules-unknown-key`).
+`pos` belongs to `pattern` alone. On any other kind it is an unknown key (the core loader's `rules-unknown-key`).
 It lists one or more entries, and each entry tests the Penn Treebank tag of one token of a match.
 PCRE2 finds each match, and the engine reports it only when every entry passes.
 The finding keeps the span of the match, so `\K`, fixes and exceptions work as they do without `pos`.
@@ -99,14 +99,27 @@ An entry has these keys:
 
 - `group` names a capture group of the pattern. The compiled pattern must define it exactly once: otherwise the rule fails to load with `rules-pos-group-unknown`.
 - `tags` passes a token whose tag is in the list, and `not_tags` passes a token whose tag is not.
-  An entry names exactly one of the two (`rules-pos-test-count`).
+  An entry names exactly one of the two (the core loader's `rules-pos-test-count`).
 - `token` is `previous` or `next`. Without it the entry tests the token of the group.
   With it the entry tests the nearest token before or after that token, in the same prose block.
 - `skip` lists the tags passed over on the way to that token, such as `RB`, `RBR` and `RBS`.
-  The tagger tags `not` as `RB`. `skip` needs `token` (`rules-pos-skip-without-token`).
+  The tagger tags `not` as `RB`. `skip` needs `token` (the core loader's `rules-pos-skip-without-token`).
 
 The tags form a closed set, the schema's [`PennTag`](../../schemas/v3/rule.schema.json#/$defs/PennTag): the 51 tags the English model gives, punctuation tags included.
-A rule file that names another tag does not load (`rules-pos-tag-unknown`).
+A rule file that names another tag does not load (the core loader's `rules-pos-tag-unknown`).
+
+`rules-pos-group-unknown` is a code in every loader.
+The other ids above are texts of the core loader's messages, which name the key, group or tag as written.
+A plugin pack never shows the text of its files (policies.md, section 1.7).
+So `plugins validate`, `plugins test` and `lint` report each case for a plugin rule this way, and exit as for any plugin that does not load:
+
+| Case | Code | Where | Reason |
+| --- | --- | --- | --- |
+| The pattern does not define the group exactly once | `rules-pos-group-unknown` | The line of the rule's `id` | a `pos` entry names a group that the pattern does not define exactly once |
+| Both or neither of `tags` and `not_tags` | `plugin-invalid` | The line and column of the rule's `pos` key | a `pos` entry names both or neither of `tags` and `not_tags`; name exactly one |
+| `skip` without `token` | `plugin-invalid` | The line and column of the rule's `pos` key | a `pos` entry sets `skip` without `token` |
+| A tag outside the set | `plugin-invalid` | The line and column of the rule's `pos` key | a `pos` entry names a tag that the English tagger never gives; use a Penn Treebank tag such as `NN`, `VBZ` or `JJ` |
+| `pos` on another kind | `plugin-invalid` | The line and column of the `pos` key | a key is not one the schema defines |
 
 Extension API 2 added `pos`. A plugin whose rules set it declares `slopvac_api = 2` or later; at API 1 the plugin does not load (`plugin-api-too-low`, plugins.md, section 2).
 

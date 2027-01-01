@@ -31,7 +31,9 @@ pub use ext::{UniqueVec, ValueError};
 pub use matcher::{CompileError, CompileOptions, LexicalMatcher};
 pub use messages::message_entries;
 pub use model::*;
-pub use pos::{GroupName, PennTag, PosCandidate, PosCondition, PosNeighbour, PosTest};
+pub use pos::{
+    GroupName, PennTag, PosCandidate, PosCondition, PosEntryRefusal, PosNeighbour, PosTest,
+};
 pub use ruleset::{
     BudgetHit, CompileBudget, LoadedCategory, LoadedRule, MAX_AUTHORED_PATTERN_BYTES,
     MAX_PLUGIN_BYTES, MAX_PLUGIN_ENTRIES, MAX_PLUGIN_FILES, MAX_RULE_ENTRIES, MAX_RULE_FILE_BYTES,

@@ -292,6 +292,62 @@ fn validate_exits_1_for_a_plugin_whose_manifest_breaks_the_contract() {
     );
 }
 
+/// A `pos` rule that does not load is refused with the code of its cause and where the file
+/// writes the fault: the rule's `id` for a group the pattern lacks, the rule's `pos` key for an
+/// entry that breaks the schema.
+#[rstest::rstest]
+#[case::group_the_pattern_lacks(
+    r#"[{"group": "nope", "tags": ["VB"]}]"#,
+    "rules-pos-group-unknown",
+    "\"id\": \"utilize\""
+)]
+#[case::tags_and_not_tags(
+    r#"[{"group": "w", "tags": ["VB"], "not_tags": ["NN"]}]"#,
+    "plugin-invalid",
+    "\"pos\""
+)]
+#[case::skip_without_token(
+    r#"[{"group": "w", "skip": ["RB"], "tags": ["VB"]}]"#,
+    "plugin-invalid",
+    "\"pos\""
+)]
+#[case::unknown_tag(r#"[{"group": "w", "tags": ["XX"]}]"#, "plugin-invalid", "\"pos\"")]
+fn validate_reports_a_pos_refusal_with_its_code_where_the_file_writes_it(
+    #[case] pos: &str,
+    #[case] code: &str,
+    #[case] at: &str,
+) {
+    let sandbox = Sandbox::new();
+    let plugin = sandbox.new_plugin();
+    edit(
+        &category(&plugin),
+        "\"kind\": \"tokens\",\n        \"tokens\": [\"utilize\"]",
+        &format!(
+            "\"kind\": \"pattern\",\n        \"pattern\": \"\\\\b(?<w>utilize)\\\\b\",\n        \"pos\": {pos}"
+        ),
+    );
+    let text = fs::read_to_string(category(&plugin)).unwrap();
+    let (line, written) = text
+        .lines()
+        .enumerate()
+        .find(|(_, l)| l.trim_start().starts_with(at))
+        .unwrap();
+    let place = if at == "\"pos\"" {
+        let column = written.len() - written.trim_start().len() + 1;
+        format!("categories/words.json:{}:{column}:", line + 1)
+    } else {
+        format!("categories/words.json:{}:", line + 1)
+    };
+
+    let ran = sandbox.plugins(&["validate", "acme"]).code(1);
+
+    assert!(
+        ran.out.starts_with(&format!("error[{code}]: ")) && ran.out.contains(&place),
+        "want {code} at {place}:\n{}",
+        ran.out
+    );
+}
+
 /// Make `plugin` a code plugin whose `command` is `run`.
 fn make_code(plugin: &Path) {
     let manifest = plugin.join("slopvac-plugin.toml");

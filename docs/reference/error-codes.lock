@@ -1342,6 +1342,10 @@ plugin-revoked error
 plugin-rule-id-collision error
 plugin-rule-key-unknown text
 plugin-rule-key-unknown-nearest text
+plugin-rule-pos-group-unknown text
+plugin-rule-pos-skip-without-token text
+plugin-rule-pos-tag-unknown text
+plugin-rule-pos-test-count text
 plugin-setting-ignored notice
 plugin-spawn-failed error
 plugin-store-unreadable error

@@ -364,6 +364,40 @@ pub enum PosTest {
     NotTags(UniqueVec<PennTag, 1>),
 }
 
+/// Why the loader refused one `pos` entry as it read the file: the entry breaks the schema of
+/// [`PosCondition`]. A `pos` entry whose group the pattern lacks is
+/// [`crate::LoadErrorKind::PosGroupUnknown`] instead, because only the compiled pattern can
+/// tell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PosEntryRefusal {
+    /// The entry names a tag the English part-of-speech model never gives
+    /// (`rules-pos-tag-unknown`).
+    TagUnknown,
+    /// The entry names both of `tags` and `not_tags`, or neither (`rules-pos-test-count`).
+    TestCount,
+    /// The entry sets `skip` without `token` (`rules-pos-skip-without-token`).
+    SkipWithoutToken,
+}
+
+impl PosEntryRefusal {
+    /// The refusal whose message a parser's error `reason` starts with. The parsers keep the
+    /// message of a value's own check as its first words.
+    pub(crate) fn of(reason: &str) -> Option<Self> {
+        if reason.starts_with(&RulesMessage::PosTestCount.to_string()) {
+            return Some(Self::TestCount);
+        }
+        if reason.starts_with(&RulesMessage::PosSkipWithoutToken.to_string()) {
+            return Some(Self::SkipWithoutToken);
+        }
+        // The tag is the entry's text, so only the words around it identify the message.
+        let probe = RulesMessage::PosTagUnknown { tag: "\0".into() }.to_string();
+        let (before, after) = probe.split_once('\0')?;
+        let rest = reason.strip_prefix(before)?;
+        rest.contains(after).then_some(Self::TagUnknown)
+    }
+}
+
 /// Read a `pos` list and check each entry.
 pub(crate) fn pos_conditions<'de, D: Deserializer<'de>>(
     deserializer: D,

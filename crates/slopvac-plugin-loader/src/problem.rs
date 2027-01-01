@@ -108,13 +108,27 @@ pub enum RuleFault {
         /// The API that added `pos` ([`slopvac_model::ApiVersion::POS`]).
         needed: u32,
     },
+    /// A rule's `pos` entry names a group that its pattern does not define exactly once. The
+    /// group name is file text, so the fault leaves it out. Its stable code is
+    /// `rules-pos-group-unknown`.
+    #[error("{}", crate::messages::PackMessage::RulePosGroupUnknown)]
+    PosGroupUnknown,
+    /// A rule's `pos` entry breaks the schema of an entry. The entry is file text, so the fault
+    /// names only what is wrong with it.
+    #[error("{}", crate::messages::rule_pos_entry(*.refusal).map_or_else(|| RuleFault::Parse.to_string(), |m| m.to_string()))]
+    PosEntry {
+        /// What is wrong with the entry.
+        refusal: slopvac_rules::PosEntryRefusal,
+    },
 }
 
 impl RuleFault {
     /// The stable code of a fault that has one of its own: a pattern the scan check refuses
     /// (`rules-pattern-too-long`, `rules-pattern-unbounded-scan`, `rules-pattern-unchecked-syntax`) or a rule whose scope
-    /// does not fit its check (`rules-label-check-scope` and the like), or a core problem whose
-    /// cause has one. `None` for every other fault.
+    /// does not fit its check (`rules-label-check-scope` and the like), a `pos` entry whose group
+    /// the pattern lacks (`rules-pos-group-unknown`), a rule that sets `pos` below the API that
+    /// added it (`plugin-api-too-low`), or a core problem whose cause has one. `None` for every
+    /// other fault.
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
         match self {
@@ -142,6 +156,10 @@ impl RuleFault {
             Self::PosNeedsApi { .. } => {
                 Some(crate::messages::code_of!(PosNeedsApi { declared, needed }))
             }
+            Self::PosGroupUnknown => slopvac_rules::LoadErrorKind::PosGroupUnknown {
+                group: String::new(),
+            }
+            .code(),
             _ => None,
         }
     }
@@ -177,6 +195,10 @@ impl From<&slopvac_rules::LoadErrorKind> for RuleFault {
             K::UnknownKey { nearest, .. } => Self::UnknownKey {
                 nearest: nearest.clone().filter(|n| is_schema_name(n)),
             },
+            K::PosGroupUnknown { .. } => Self::PosGroupUnknown,
+            K::PosEntry { refusal, .. } if crate::messages::rule_pos_entry(*refusal).is_some() => {
+                Self::PosEntry { refusal: *refusal }
+            }
             _ => Self::Parse,
         }
     }
