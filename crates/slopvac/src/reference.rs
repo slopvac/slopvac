@@ -678,9 +678,10 @@ fn guidance(r: &slopvac_rules::Rule) -> impl Iterator<Item = String> {
     .filter_map(|(label, text)| text.map(|t| format!("- **{label}.** {t}")))
 }
 
-/// `tags` as backticked tags in a list: `` `A` ``, `` `A` or `B` `` or `` `A`, `B` or `C` ``.
+/// `tags` as code spans in a list: `` `A` ``, `` `A` or `B` `` or `` `A`, `B` or `C` ``. The open
+/// quote tag, two backticks, gets a longer fence.
 fn tag_list<'a>(tags: impl IntoIterator<Item = &'a slopvac_rules::PennTag>) -> String {
-    let names: Vec<String> = tags.into_iter().map(|t| format!("`{t}`")).collect();
+    let names: Vec<String> = tags.into_iter().map(|t| code_span(t.as_str())).collect();
     match names.split_last() {
         Some((last, [])) => last.clone(),
         Some((last, rest)) => format!("{} or {last}", rest.join(", ")),
@@ -707,14 +708,15 @@ fn pos_clause(entry: &slopvac_rules::PosCondition) -> String {
 }
 
 /// The `pos` entries of a pattern rule as one line, or none for a rule without them. A match is
-/// reported only when every entry passes, so the clauses are joined as one condition.
+/// reported only when every entry passes, so the clauses are joined as one condition. An entry
+/// whose group is optional passes when the group takes no part, which the last sentence says.
 fn pos_line(entries: &[slopvac_rules::PosCondition]) -> Option<String> {
     let clauses: Vec<String> = entries.iter().map(pos_clause).collect();
     let text = clauses.join("; ");
     let mut chars = text.chars();
     let first = chars.next()?;
     Some(format!(
-        "- **Part of speech.** {}{}.",
+        "- **Part of speech.** {}{}. An entry whose group takes no part in the match passes.",
         first.to_uppercase(),
         chars.as_str()
     ))
@@ -858,7 +860,8 @@ mod tests {
     }
 
     /// A pattern rule with a `pos` list names each tag test in its section, after its kind: the
-    /// group's own token, and the token before or after it with the tags passed over.
+    /// group's own token, and the token before or after it with the tags passed over. A tag
+    /// with backticks, such as the open quote, stays one code span.
     #[test]
     fn a_pattern_rule_shows_its_part_of_speech_tests() {
         const POS: &str = r#"{"schema_version":3,"id":"pos","title":"Pos",
@@ -866,7 +869,7 @@ mod tests {
             {"id":"tagged","name":"Tagged","message":"m","severity":"warning","scope":"prose",
              "match":{"kind":"pattern","pattern":"\\b(?<only>only)\\s+(?<verb>[a-z]+s)\\b",
                "pos":[{"group":"verb","tags":["VBZ"]},
-                      {"group":"only","token":"previous","not_tags":["MD","VB","VBZ"]},
+                      {"group":"only","token":"previous","not_tags":["MD","VB","VBZ","``"]},
                       {"group":"verb","token":"next","skip":["RB","RBR"],"tags":["VBN"]}]},
              "ai_signal":"none","ai_signal_source":"unmeasured","citation":{"source":"s"}}]}"#;
         let set = RuleSet::from_sources(
@@ -882,8 +885,9 @@ mod tests {
         assert_eq!(
             line,
             "- **Part of speech.** The `verb` group is tagged `VBZ`; the token before the \
-             `only` group is not tagged `MD`, `VB` or `VBZ`; the token after the `verb` group, \
-             past tokens tagged `RB` or `RBR`, is tagged `VBN`.",
+             `only` group is not tagged `MD`, `VB`, `VBZ` or ``` `` ```; the token after the \
+             `verb` group, past tokens tagged `RB` or `RBR`, is tagged `VBN`. An entry whose \
+             group takes no part in the match passes.",
             "{doc}"
         );
     }
