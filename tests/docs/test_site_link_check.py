@@ -236,3 +236,27 @@ def test_an_sdk_section_fails_the_check_when_its_api_reference_is_not_staged(
     result = _check_sdk(tmp_path, prefix, staged, all_enabled_pages)
     assert result.returncode != 0, result.stdout + result.stderr
     assert missing.removeprefix("api/") in result.stderr
+
+
+@pytest.mark.parametrize("prefix", ["/slopvac", ""], ids=["pages-base", "root-base"])
+def test_a_broken_link_on_an_api_page_fails_the_check(
+    tmp_path, prefix, all_enabled_pages
+):
+    link_root, site = _sdk_site(tmp_path, prefix, API_ARTIFACTS, all_enabled_pages)
+    (site / API_ARTIFACTS[0]).write_text('<a href="no-such-page">x</a>')
+    env = {
+        **os.environ,
+        "LINK_ROOT": str(link_root),
+        "LINK_SITE": str(site),
+        "LINK_OUT": str(tmp_path / "out" / "report.md"),
+    }
+    result = subprocess.run(
+        ["bash", str(SCRIPT)],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "no-such-page" in result.stderr

@@ -769,6 +769,40 @@ def test_a_refresh_to_another_page_fails_even_when_the_final_url_matches() -> No
     )
 
 
+def test_a_dependency_doc_link_that_resolves_to_nothing_points_at_docs_rs(
+    dist: Path,
+) -> None:
+    # Rustdoc copies a dependency's doc comment into our impl pages, relative links and all.
+    page = dist / "api/slopvac/struct.Thing.html"
+    page.write_text(
+        '<a href="dispatcher#setting-the-default-subscriber">a</a>'
+        '<a href="index.html#command-api">b</a>'
+        '<a href="index.html">c</a>'
+        '<a href="tracing_core::Level">d</a>'
+        '<a href="./trait.Command.html">f</a>'
+        '<a href="no-such-page">e</a>'
+    )
+    pages_artifact.finish(dist, SITE)
+    links = _Links()
+    links.feed(page.read_text())
+    assert links.hrefs == [
+        "https://docs.rs/tracing/0.1/tracing/dispatcher/index.html#setting-the-default-subscriber",
+        "https://docs.rs/crossterm/0.29/crossterm/index.html#command-api",
+        "index.html",
+        "https://docs.rs/tracing-core/0.1/tracing_core/struct.Level.html",
+        "https://docs.rs/crossterm/0.29/crossterm/trait.Command.html",
+        "no-such-page",  # unknown: left for the link check to report
+    ]
+
+
+def test_a_dependency_doc_link_that_resolves_here_is_kept(dist: Path) -> None:
+    (dist / "api/slopvac/index.html").write_text('<h2 id="command-api">x</h2>')
+    page = dist / "api/slopvac/struct.Thing.html"
+    page.write_text('<a href="index.html#command-api">b</a>')
+    pages_artifact.finish(dist, SITE)
+    assert page.read_text() == '<a href="index.html#command-api">b</a>'
+
+
 def test_the_api_index_holds_its_content_in_a_main_landmark(dist: Path) -> None:
     pages_artifact.finish(dist, SITE)
     page = (dist / "api/index.html").read_text()

@@ -8,6 +8,8 @@ and changes only the directory it is given:
 - ``CNAME`` names the host of ``site_url``, so the artifact carries the custom domain.
 - ``api/index.html`` lists the crates under ``api/``, because rustdoc writes an index per
   crate and none for the directory, so ``/api/`` would answer 404.
+- Links under ``api/`` that a dependency's doc comment breaks point at docs.rs
+  (``dependency_links``).
 - Under the base path of ``legacy_url`` (``/slopvac/``, the base before the move), each schema and
   each ``llms`` text file is a byte-for-byte copy, and each HTML page is a small page
   that redirects to the same page under ``site_url``. GitHub Pages has no server
@@ -36,6 +38,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import dependency_links
 from build_site import SITE_CONFIG, Site, load_site
 
 
@@ -264,7 +267,7 @@ def ensure_api_index(dist: Path) -> None:
 
 
 def finish(dist: Path, site: Site) -> dict[str, Entry]:
-    """Write ``CNAME``, the API index and the legacy tree into ``dist``; return the legacy plan.
+    """Write ``CNAME``, the API index, docs.rs links and the legacy tree; return the legacy plan.
 
     The new index is staged and published before the old-base tree is deleted, so a
     failed publication leaves the old URLs in place.
@@ -272,6 +275,7 @@ def finish(dist: Path, site: Site) -> dict[str, Entry]:
     check_api_unlinked(dist)
     legacy = legacy_dir(dist, site)
     ensure_api_index(dist)
+    dependency_links.repoint(dist / "api")
     if legacy is not None and legacy.exists():
         shutil.rmtree(legacy)
     plan = legacy_plan(files_below(dist), site)
