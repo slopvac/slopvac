@@ -2326,10 +2326,8 @@ jobs:
       !cancelled() && needs.changes.result == 'success' &&
       needs.changes.outputs.release-build == 'true'
     uses: ./.github/workflows/release-build.yml
-    # The release gate's peer-gate job asks for actions: read, skipped or not.
     permissions:
       contents: read
-      actions: read
 
   # `dist plan` and `dist generate --check` on every ready pull request and every merge queue
   # entry, whatever the change touched (the owner's rule). A dist config that a release could not

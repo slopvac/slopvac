@@ -1,10 +1,7 @@
 # The release gate's command items, run on Linux before a release workflow signs, uploads
 # or publishes anything. release-build.yml calls it as the job `release-gate` in the merge
-# queue entry of a release PR, so a failure blocks the merge and the tag; publish-pypi.yml's
-# publishing jobs need the fetch of that entry's verified build. release.yml calls it as the
-# job `release-gate`, and every job that publishes, signs, uploads, attests, hosts or
-# announces depends on that job. release.yml names publish-pypi.yml as its peer: its call
-# runs only the `peer-gate` job, which waits for that run's gate.
+# queue entry of a release PR, so a failure blocks the merge and the tag. publish-pypi.yml and
+# release.yml release only what they fetch from that entry's successful run.
 #
 # Read-only on purpose: `contents: read`, no secrets, no environment, and no cache
 # writes (a dispatch run on a branch could otherwise save one). The tracker and
@@ -22,20 +19,6 @@ on:
         description: "The tag this release run is for: rc/vX.Y.Z-rc.N or vX.Y.Z"
         required: true
         type: string
-      # A stable tag starts publish-pypi.yml and release.yml. Only publish-pypi.yml runs the
-      # gate's jobs; release.yml passes its peer here, and this workflow then runs one job that
-      # waits for that peer run's gate, axe and TypeScript SDK referee jobs on the same push
-      # (check-peer-gate of scripts/release_provenance.py) and fails unless all three succeeded.
-      peer-workflow:
-        description: "The release workflow whose gate run this call waits for instead of running the gate"
-        required: false
-        type: string
-        default: ""
-      own-workflow:
-        description: "The calling workflow's file name; the peer check needs it to find this push's run"
-        required: false
-        type: string
-        default: ""
     outputs:
       # `true` only when the `verdict` job passed: a call reports success when its jobs skip,
       # so release-build.yml's verdict requires this instead.
@@ -71,8 +54,8 @@ jobs:
   release-gate:
     name: Release gate (command items)
     # A draft pull request runs nothing; marking it ready starts the run (see wheels.yml).
-    # A release call has no pull request, so this is true there, unless it names a peer.
-    if: github.event.pull_request.draft != true && !inputs.peer-workflow
+    # A release call has no pull request, so this is true there.
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
@@ -121,8 +104,7 @@ jobs:
       # The released tree must equal what the generators write: the same check as the
       # `generated` part of test.yml's `fast-checks` job, so it installs the TypeScript SDK's
       # generator (ts-sdk-types) with the same locked step. release-build.yml runs this job in a
-      # release PR's merge queue entry, beside that part, and release.yml's `peer-gate` waits for
-      # it on a stable tag.
+      # release PR's merge queue entry, beside that part.
       - name: Install the TypeScript SDK's generator
         run: npm ci --prefix packages/slopvac-plugin-ts --ignore-scripts --no-audit --no-fund
 
@@ -184,7 +166,7 @@ jobs:
   # every release job that needs `release-gate`.
   a11y:
     name: HTML report accessibility
-    if: github.event.pull_request.draft != true && !inputs.peer-workflow
+    if: github.event.pull_request.draft != true
     permissions:
       contents: read
     uses: ./.github/workflows/a11y.yml
@@ -194,7 +176,7 @@ jobs:
   # candidate or a release that fails it publishes nothing.
   ts-sdk-referee:
     name: TypeScript SDK referee
-    if: github.event.pull_request.draft != true && !inputs.peer-workflow
+    if: github.event.pull_request.draft != true
     permissions:
       contents: read
     uses: ./.github/workflows/ts-sdk-referee.yml
@@ -204,7 +186,7 @@ jobs:
   verdict:
     name: Release gate verdict
     needs: [release-gate, a11y, ts-sdk-referee]
-    if: always() && github.event.pull_request.draft != true && !inputs.peer-workflow
+    if: always() && github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -220,34 +202,3 @@ jobs:
           jq -r 'to_entries[] | select(.value.result != "success") | "::error::\(.key): \(.value.result)"' <<<"$NEEDS"
           jq -e 'all(.[]; .result == "success")' <<<"$NEEDS" > /dev/null
           echo "passed=true" >> "$GITHUB_OUTPUT"
-
-  # A call that names a peer runs no gate job of its own: it waits for the peer's gate, axe and
-  # referee jobs on this push, so each stable tag runs the gate's items once.
-  peer-gate:
-    name: Release gate (peer run)
-    if: inputs.peer-workflow != ''
-    runs-on: ubuntu-24.04
-    # The peer check waits up to two hours (scripts/release_provenance.py).
-    timeout-minutes: 135
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Wait for the peer release gate
-        env:
-          TAG: ${{ inputs.tag }}
-          REPO: ${{ github.repository }}
-          SHA: ${{ github.sha }}
-          PEER: ${{ inputs.peer-workflow }}
-          OWN: ${{ inputs.own-workflow }}
-          RUN_ID: ${{ github.run_id }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          python3 scripts/release_provenance.py check-peer-gate "$TAG" \
-            --repo "$REPO" --sha "$SHA" --workflow "$PEER" --own-workflow "$OWN" \
-            --run-id "$RUN_ID"

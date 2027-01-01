@@ -108,6 +108,24 @@ def test_an_upload_needs_the_verified_build_and_its_check_to_succeed(job, result
     assert not publish_runs("v3.0.0", {**stable, job: result})
 
 
+@pytest.mark.parametrize("result", ["failure", "skipped", "cancelled"])
+def test_a_stable_upload_needs_the_tag_ruleset_check(result):
+    stable = {"sign": "skipped"}
+    assert publish_runs("v3.0.0", stable)
+    assert not publish_runs("v3.0.0", {**stable, "provenance": result})
+
+
+@pytest.mark.parametrize(
+    ("tag", "publish", "runs"),
+    [("v3.0.0", True, True), (CANDIDATE_TAG, True, False), ("v3.0.0", False, False)],
+    ids=["stable", "candidate", "dry-run"],
+)
+def test_the_tag_ruleset_check_runs_only_for_a_stable_publishing_run(tag, publish, runs):
+    outputs = validate_outputs(tag, publish)
+    context = {f"needs.validate.outputs.{k}": v for k, v in outputs.items()}
+    assert evaluate(JOBS["provenance"]["if"], context, status="success") is runs
+
+
 def run_publish_decision(
     tmp_path: Path, **env: str
 ) -> subprocess.CompletedProcess[str]:

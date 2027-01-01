@@ -83,11 +83,8 @@ jobs:
   release-gate:
     name: Release gate
     needs: version
-    # A caller grants every permission a job of the called workflow asks for, skipped jobs
-    # included: the peer-gate job needs actions: read.
     permissions:
       contents: read
-      actions: read
     uses: ./.github/workflows/release-gate.yml
     with:
       tag: ${{ needs.version.outputs.tag }}

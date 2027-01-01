@@ -250,7 +250,7 @@ def test_route_escapes_a_rejected_tag_in_its_message(tmp_path: Path, jobs: dict)
 
 
 def test_release_provenance_escapes_every_error_it_prints(capsys) -> None:
-    assert prov.main(["route-tag", FORGED]) == 1
+    assert prov.main(["parse-tag", FORGED]) == 1
     err = capsys.readouterr().err
     assert _log_commands(err) == []
     assert err.count("\n") == 1 and "%0A%3A%3Aerror%3A%3Aforged" in err
