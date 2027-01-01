@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "commit": "ced032cc5114ce54cd2f8069d80ec51933ea1904",
+  "commit": "a49a81291c12b000535a19f4a69086b662d7cb02",
   "manifest_sha256": "0546711beca9aa4386c2dfedd841064d22ca535ce90f8871cf7aa4f3379dbd07",
   "human_words": 395045,
   "rules": {
@@ -389,7 +389,7 @@
         "hits": 0,
         "n": 1
       },
-      "human_findings": 2
+      "human_findings": 12
     },
     "core:ai-tells-structure.negative-guarantee-core": {
       "precision": {
@@ -892,7 +892,7 @@
         "hits": 0,
         "n": 1
       },
-      "human_findings": 23
+      "human_findings": 47
     },
     "core:prose-inflation.hedge-stack": {
       "recall": {
@@ -917,7 +917,7 @@
         "hits": 0,
         "n": 2
       },
-      "human_findings": 115
+      "human_findings": 89
     },
     "core:prose-inflation.slop-lexicon": {
       "recall": {
@@ -1117,7 +1117,7 @@
       "human_findings": 72
     },
     "core:ste-procedural.instruction-not-imperative": {
-      "human_findings": 497
+      "human_findings": 512
     },
     "core:ste-procedural.multiple-instructions-per-sentence": {
       "human_findings": 63
@@ -1171,7 +1171,7 @@
       "human_findings": 35
     },
     "core:ste-sentences.omitted-subject": {
-      "human_findings": 10
+      "human_findings": 14
     },
     "core:ste-verbs.auxiliary-stacking": {
       "human_findings": 11
