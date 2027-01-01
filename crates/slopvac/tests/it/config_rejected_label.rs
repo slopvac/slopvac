@@ -108,29 +108,63 @@ fn a_rejected_config_above_the_working_directory_shows_as_the_project_places_it(
     assert!(message.contains(&format!(" --> {want}:2:1")), "{message}");
 }
 
-/// `pkg/slopvac.toml` extends `../nope.toml`, which does not exist. The error names the file
-/// it could not read as the project places it: relative to the working directory, with `..`
-/// when it climbs out of it inside the repository; `<external>/nope.toml` above the working
-/// directory when no repository holds it.
+/// `pkg/slopvac.toml` extends `extends`, which does not exist. The error names the file it
+/// could not read as the project places it: relative to the working directory, with `..` when it
+/// climbs out of it inside the repository, also below a directory that is missing;
+/// `<external>/<file name>` above the working directory when no repository holds it. A missing
+/// file behind `away`, a link out of the repository, or behind `dangling`, a link to nothing,
+/// cannot be placed inside and stays external.
 #[rstest::rstest]
-#[case::from_the_repository_root(true, "", "`nope.toml`", "pkg/slopvac.toml")]
-#[case::from_the_config_directory(true, "pkg", "`../nope.toml`", "slopvac.toml")]
-#[case::no_repository(false, "pkg", "`<external>/nope.toml`", "slopvac.toml")]
+#[case::from_the_repository_root(true, "", "../nope.toml", "`nope.toml`", "pkg/slopvac.toml")]
+#[case::from_the_config_directory(true, "pkg", "../nope.toml", "`../nope.toml`", "slopvac.toml")]
+#[case::below_a_missing_directory(
+    true,
+    "pkg",
+    "../shared/base.toml",
+    "`../shared/base.toml`",
+    "slopvac.toml"
+)]
+#[case::no_repository(false, "pkg", "../nope.toml", "`<external>/nope.toml`", "slopvac.toml")]
+#[case::no_repository_below_a_missing_directory(
+    false,
+    "pkg",
+    "../shared/base.toml",
+    "`<external>/base.toml`",
+    "slopvac.toml"
+)]
+#[case::through_a_link_out_of_the_repository(
+    true,
+    "pkg",
+    "../away/shared/base.toml",
+    "`<external>/base.toml`",
+    "slopvac.toml"
+)]
+#[case::through_a_dangling_link(
+    true,
+    "pkg",
+    "../dangling/base.toml",
+    "`<external>/base.toml`",
+    "slopvac.toml"
+)]
 fn a_missing_extends_target_shows_as_the_project_places_it(
     #[case] git: bool,
     #[case] cwd: &str,
+    #[case] extends: &str,
     #[case] target: &str,
     #[case] file: &str,
 ) {
     let guard = tempfile::tempdir().unwrap();
+    let away = tempfile::tempdir().unwrap();
     let root = guard.path().canonicalize().unwrap();
     if git {
         fs::create_dir(root.join(".git")).unwrap();
     }
     fs::create_dir(root.join("pkg")).unwrap();
+    symlink(away.path(), root.join("away")).unwrap();
+    symlink(root.join("nothing"), root.join("dangling")).unwrap();
     fs::write(
         root.join("pkg/slopvac.toml"),
-        "schema_version = 3\nextends = [\"../nope.toml\"]\n",
+        format!("schema_version = 3\nextends = [\"{extends}\"]\n"),
     )
     .unwrap();
     fs::write(root.join("pkg/a.md"), "Hello.\n").unwrap();

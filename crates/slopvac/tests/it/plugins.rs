@@ -776,6 +776,68 @@ mod conformance {
         assert!(!message.contains(&root), "{message}");
     }
 
+    /// `plugins sync` names a manifest that it cannot use as policies section 1.7 shows a path:
+    /// the manifest of a tree used in place in the project relative to the project root, and the
+    /// manifest of a tree extracted to the plugin store as `<external>/slopvac-plugin.toml`.
+    #[rstest::rstest]
+    #[case::in_place("plugins/style", "plugins/style/slopvac-plugin.toml")]
+    #[case::extracted_to_the_store("dist/style.tar.gz", "<external>/slopvac-plugin.toml")]
+    fn sync_names_an_unusable_manifest_by_where_its_tree_is(
+        #[case] source: &str,
+        #[case] shown: &str,
+    ) {
+        let sandbox = Sandbox::new();
+        let project = sandbox.project();
+        let manifest = format!(
+            "{}homepage = \"https://example.com/a b\"\n",
+            data_manifest("style", "1.0.0")
+        );
+        let digest = if source.ends_with(".tar.gz") {
+            let archive = signed_fixture::targz(&[("slopvac-plugin.toml", manifest.as_bytes())]);
+            fs::create_dir_all(project.join("dist")).unwrap();
+            fs::write(project.join(source), &archive).unwrap();
+            slopvac_plugins::oci::Digest::of(&archive).to_string()
+        } else {
+            let plugin = project.join(source);
+            fs::create_dir_all(&plugin).unwrap();
+            fs::write(plugin.join("slopvac-plugin.toml"), &manifest).unwrap();
+            slopvac_plugins::extract::tree_hash_as(
+                &plugin,
+                slopvac_plugins::extract::ExecSource::Modes,
+            )
+            .unwrap()
+            .to_string()
+        };
+        sandbox.write_lock(&format!(
+            "\n[[plugins]]\nid = \"style\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"{source}\"\ndigest = \"{digest}\"\n"
+        ));
+        fs::write(
+            project.join("slopvac.toml"),
+            format!("schema_version = 3\n[[plugins]]\nid = \"style\"\nsource = \"{source}\"\n"),
+        )
+        .unwrap();
+        let (exit, error) =
+            json_error(
+                sandbox
+                    .slopvac()
+                    .args(["--offline", "plugins", "sync", "--json"]),
+            );
+        assert_eq!(exit, Some(2), "{error}");
+        assert_eq!(error["code"], "sync-failed", "{error}");
+        let message = error["message"].as_str().unwrap();
+        assert!(
+            message.contains(&format!(
+                "the manifest {shown} cannot be used: it does not meet the plugin manifest contract"
+            )),
+            "{message}"
+        );
+        assert!(
+            !message.contains(&sandbox.dir.path().to_string_lossy().into_owned()),
+            "{message}"
+        );
+    }
+
     /// `plugins status` names a manifest that sync cannot use as that, not as a failed Python
     /// environment, which a data plugin does not have.
     #[test]

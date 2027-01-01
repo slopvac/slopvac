@@ -341,14 +341,18 @@ pub fn redact_absolute(text: &str, cwd: &Path) -> String {
 /// nearest directory at or above it, physically, that holds `.git`. A path in another
 /// repository shows as `<external>/<file name>`, even below the root: a repository nested below
 /// the root's is another one, as for a config file (`LoadedConfig::file_labels`). A path that
-/// does not exist is placed by its parent when only its last name is missing and that name is
-/// no link, so an `extends` target that is not there shows as the project places it.
+/// does not exist is placed by its longest existing ancestor ([`slopvac_fs::resolve_physical`]),
+/// so an `extends` target that is not there, even below a missing directory, shows as the
+/// project places it. A missing suffix with a link or a `..` cannot be placed and shows as
+/// [`shown_path`] shows it.
 #[must_use]
 pub fn shown_in_repository(path: &Path, root: &Path) -> String {
     let shown = shown_path(path, root);
     let cwd = std::env::current_dir().unwrap_or_default();
-    let (Some(real), Ok(real_root)) = (placed(&cwd.join(path)), cwd.join(root).canonicalize())
-    else {
+    let (Some(real), Ok(real_root)) = (
+        slopvac_fs::resolve_physical(&cwd.join(path)),
+        cwd.join(root).canonicalize(),
+    ) else {
         return shown;
     };
     let repository = |p: &Path| {
@@ -369,24 +373,6 @@ pub fn shown_in_repository(path: &Path, root: &Path) -> String {
         Some(_) if external => climb_from(&real, &real_root).unwrap_or(shown),
         _ => shown,
     }
-}
-
-/// The canonical form of `path`, or, when nothing is at `path` (not even a dangling link), that
-/// of its parent joined with its last name. `None` when neither resolves, or the last
-/// component is not a plain name.
-fn placed(path: &Path) -> Option<PathBuf> {
-    if let Ok(real) = path.canonicalize() {
-        return Some(real);
-    }
-    let missing = matches!(
-        std::fs::symlink_metadata(path),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound
-    );
-    let name = match path.components().next_back() {
-        Some(std::path::Component::Normal(name)) if missing => name,
-        _ => return None,
-    };
-    Some(path.parent()?.canonicalize().ok()?.join(name))
 }
 
 /// `path` relative to `root`, both canonical, with `..` for each directory it climbs out of and
