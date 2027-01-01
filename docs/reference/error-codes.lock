@@ -1647,7 +1647,6 @@ plugins-host-frame-stalled text
 plugins-host-hook-not-in-manifest text
 plugins-host-hook-not-offered text
 plugins-host-initialize-result text
-plugins-host-interpreter-lookup text
 plugins-host-limit-out-of-range text
 plugins-host-method-ignored-cancel text
 plugins-host-method-no-reply text

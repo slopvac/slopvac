@@ -2467,51 +2467,6 @@ fn tm2b_a_start_blocked_in_its_gate_does_not_spawn_after_a_breach() {
     assert!(!pidfile.exists(), "the blocked plugin was spawned");
 }
 
-/// The lookup of a `#!` interpreter holds no lock of the run budget: while one start waits on
-/// a lookup that does not answer, another plugin still breaches the budget, and the waiting
-/// start ends with `plugin-timeout` at its `initialize` timeout and never spawns.
-#[test]
-fn heavy_a_start_blocked_in_its_interpreter_lookup_times_out_and_leaves_the_budget_free() {
-    let flooding = budgeted(BudgetCaps {
-        unsolicited_messages: 10,
-        ..BudgetCaps::default()
-    });
-    let (entered_tx, entered) = crossbeam_channel::bounded(1);
-    let (release_tx, release) = crossbeam_channel::bounded::<()>(1);
-    let mut blocking = flooding.clone();
-    blocking.timeouts.initialize = Duration::from_secs(5);
-    blocking.interpreter_lookup_hook = Some(DrainHook::new(move || {
-        let _ = entered_tx.send(());
-        let _ = release.recv();
-    }));
-    let pidfile = std::env::temp_dir().join(format!("slopvac-lookup-{}", std::process::id()));
-    let _ = std::fs::remove_file(&pidfile);
-    let blocked_spec = spec_with("hang", &json!({}), Some(&pidfile), decl());
-    std::thread::scope(|s| {
-        let blocked = s.spawn(|| Plugin::start(&blocked_spec, &blocking, &Allow));
-        entered
-            .recv_timeout(NO_HANG)
-            .expect("the start reached its lookup");
-        let flooder = Plugin::start(&spec("flood"), &flooding, &Allow).unwrap();
-        assert_eq!(
-            code(&flooder.tag("main", &docs(1))),
-            "plugin-protocol-violation"
-        );
-        assert!(
-            flooding.budget.breach().is_some(),
-            "the breach is published"
-        );
-        assert!(
-            !blocked.is_finished(),
-            "the breach came only after the blocked start gave up"
-        );
-        let r = blocked.join().unwrap();
-        assert_eq!(code(&r), "plugin-timeout");
-        release_tx.send(()).unwrap();
-    });
-    assert!(!pidfile.exists(), "the blocked plugin was spawned");
-}
-
 /// The plugin acknowledges shutdown, writes 2 MiB to standard error and exits
 /// 0. The aggregate cap is one byte short of that, so the crossing byte is in
 /// the last 64 KiB, which sits in the pipe when the plugin leaves.

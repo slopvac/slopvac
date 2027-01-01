@@ -395,7 +395,7 @@ The host owns all timeouts. The plugin has no way to ask for more time.
 
 | Timer | Default | On expiry |
 |---|---|---|
-| `initialize` reply | 10 s | The host kills the plugin and reports `plugin-timeout`. The same time bounds the host's check of a `#!` interpreter before the spawn (section 10, `plugin-spawn-failed`); a check that runs past it reports `plugin-timeout`, and the plugin does not start. |
+| `initialize` reply | 10 s | The host kills the plugin and reports `plugin-timeout`. |
 | Hook request | 30 s | The host sends `$/cancelRequest`. |
 | `provider/complete` | 120 s | Same. |
 | Cancel grace | 2 s | The host kills the plugin if it has not answered the cancelled request. It reports `plugin-timeout`. |
@@ -489,7 +489,7 @@ The host raises these codes in its own diagnostics. They have no numeric code, b
 | `plugin-cleanup-incomplete` | The plugin shut down cleanly (section 3), but the host's own cleanup after the exit, such as the removal of the plugin's run copy, did not end within the host's wait for it. A run copy that is left behind stays for a later sweep. |
 | `plugin-protocol-violation` | A framing error, a limit breach or a duplicate key. |
 | `plugin-output-invalid` | A result does not match its schema, or breaks a rule such as span bounds. |
-| `plugin-spawn-failed` | The program did not start. A `#!` line that names an absolute interpreter that does not exist counts. The host checks the line before the start, as the system's `exec` reads it, and names the interpreter in the message by its file name. A line the host cannot read for certain is left to the launcher. An interpreter that exists but cannot run, such as a file in a format the system does not run, gets `plugin-exited`. The launcher's cause is then in the standard error tail, except for a plugin that receives a variable, whose standard error the host withholds (section 7). |
+| `plugin-spawn-failed` | The program did not start. A missing `#!` interpreter does not get this code, because the launcher's `exec` fails after the launcher has started. It gets `plugin-exited`, as a file in a format the system does not run does. The standard error tail then carries the launcher's cause, except for a plugin that receives a variable, whose standard error the host withholds (section 7). |
 | `launcher-not-installed` | The running program did not install the plugin launcher, so the host cannot start a plugin or a git plugin source. Nothing was spawned. |
 | `plugin-declaration-mismatch` | The reply disagrees with the hashed manifest (section 4.3). |
 | `request-id-exhausted` | The request counter reached 2^53-1. |

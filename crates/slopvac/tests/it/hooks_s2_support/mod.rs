@@ -170,29 +170,13 @@ impl World {
         let manifest = plugin.join("slopvac-plugin.toml");
         let text = fs::read_to_string(&manifest).unwrap();
         fs::write(&manifest, text.replace("network = false", "network = true")).unwrap();
-        world.relock();
-        world
-    }
-
-    /// As [`World::new`], with a plugin program whose `#!` line names `interpreter`.
-    pub fn with_interpreter(hooks: &[Hook], config: &str, interpreter: &str) -> Self {
-        let world = Self::new(hooks, config);
-        let script = world.project().join("plugins/acme/bin/acme");
-        let text = fs::read_to_string(&script).unwrap();
-        let body = text.split_once('\n').map_or("", |(_, body)| body);
-        fs::write(&script, format!("#!{interpreter}\n{body}")).unwrap();
-        world.relock();
-        world
-    }
-
-    /// Lock the plugin again by the tree hash of its files as they are now.
-    fn relock(&self) {
         let digest = slopvac_plugins::extract::tree_hash_as(
-            &self.project().join("plugins/acme"),
+            &plugin,
             slopvac_plugins::extract::ExecSource::Modes,
         )
         .unwrap();
-        self.write(".slopvac/plugins.lock", lock_text(&digest));
+        world.write(".slopvac/plugins.lock", lock_text(&digest));
+        world
     }
 
     /// As [`World::new`], with more plugin files and `provides` lines.

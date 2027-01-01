@@ -194,7 +194,7 @@ pub(crate) const HOST_CODES: &[HostCode] = &[
     ),
     HostCode::new(
         "plugin-spawn-failed",
-        "The program did not start. A `#!` line that names an absolute interpreter that does not exist counts. The host checks the line before the start, as the system's `exec` reads it, and names the interpreter in the message by its file name. A line the host cannot read for certain is left to the launcher. An interpreter that exists but cannot run, such as a file in a format the system does not run, gets `plugin-exited`. The launcher's cause is then in the standard error tail, except for a plugin that receives a variable, whose standard error the host withholds (section 7).",
+        "The program did not start. A missing `#!` interpreter does not get this code, because the launcher's `exec` fails after the launcher has started. It gets `plugin-exited`, as a file in a format the system does not run does. The standard error tail then carries the launcher's cause, except for a plugin that receives a variable, whose standard error the host withholds (section 7).",
     ),
     HostCode::new(
         "launcher-not-installed",
