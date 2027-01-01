@@ -370,7 +370,7 @@ url = "https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-arm64.tar.gz"
 version = "3.0.0rc9"
 backend = "pipx:slopvac"
 specifiers = ["3.0.0rc9"]
-uv = { path = ".mise/locks/pipx-slopvac/3.0.0rc9", digest = "sha256:07272fbed46ae46a69abb1c539a123283c9b49f39fe332e960622dfd257ee64f" }
+uv = { path = ".mise/locks/pipx-slopvac/3.0.0rc9", digest = "sha256:d7b99ff30c923f47354bd2e11726701a1b978bc156ab9039ffd2f46b439371f6" }
 
 [[tools.python]]
 version = "3.14.11"
