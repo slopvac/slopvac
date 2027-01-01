@@ -7,7 +7,9 @@ name = "slopvac"
 description = "Command-line prose linter for AI-generated text patterns."
 readme = "PYPI.md"
 license = "Apache-2.0"
-license-files = ["LICENSE"]
+# THIRD-PARTY-NOTICES: what the binary embeds (scripts/third_party_notices.py). The cargo-dist
+# archives ship the same file (dist-workspace.toml).
+license-files = ["LICENSE", "THIRD-PARTY-NOTICES"]
 requires-python = ">=3.9"
 authors = [{ name = "Sjors Robroek" }]
 keywords = ["linter", "prose", "documentation", "ai-slop"]

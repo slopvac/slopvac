@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -27,6 +28,14 @@ def test_uvx_runs_the_binary_of_the_maturin_wheel(tmp_path: Path) -> None:
         check=True,
     )
     (wheel,) = dist.glob("slopvac-*.whl")
+    # The wheel ships the notices of what its binary embeds, the tagger model's among them.
+    with zipfile.ZipFile(wheel) as archive:
+        (notices,) = [
+            name
+            for name in archive.namelist()
+            if name.endswith(".dist-info/licenses/THIRD-PARTY-NOTICES")
+        ]
+        assert "CC BY-SA 4.0" in archive.read(notices).decode("utf-8")
     _ = (tmp_path / "ok.md").write_text("# Title\n\nThe cat sat on the mat.\n", encoding="utf-8")
     env = {**os.environ, "SLOPVAC_NO_UPDATE_CHECK": "1"}
 

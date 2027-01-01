@@ -220,6 +220,10 @@ def route_plugin(tag: str, root: Path) -> PluginRoute:
 
 PROJECT = "slopvac"
 MAX_METADATA_BYTES = 1 << 20
+#: The notices file every release wheel and archive ships (scripts/third_party_notices.py),
+#: and the licence of the embedded tagger model, which it must name.
+NOTICES_FILE = "THIRD-PARTY-NOTICES"
+MODEL_LICENCE = "CC BY-SA 4.0"
 _DIST_INFO_METADATA = re.compile(r"[^/]+\.dist-info/METADATA")
 _WHEEL_TAGS = r"[A-Za-z0-9_.]+-[A-Za-z0-9_.]+-[A-Za-z0-9_.]+"
 
@@ -250,6 +254,22 @@ def _read_capped(member) -> bytes:
     return data
 
 
+def notices_problem(text: bytes, what: str) -> str | None:
+    """Why ``text`` cannot be the notices file that a release file ships, or None."""
+    if MODEL_LICENCE.encode() not in text:
+        return f"{what}: {NOTICES_FILE} does not name {MODEL_LICENCE}"
+    return None
+
+
+def _wheel_notices_problems(wheel: zipfile.ZipFile, metadata: str, name: str) -> list[str]:
+    """The notices of a wheel that carries the slopvac binary, beside its ``metadata``."""
+    member = f"{metadata.removesuffix('METADATA')}licenses/{NOTICES_FILE}"
+    if member not in wheel.namelist():
+        return [f"{name}: no dist-info/licenses/{NOTICES_FILE}"]
+    problem = notices_problem(wheel.read(member), name)
+    return [problem] if problem else []
+
+
 def _wheel_problems(path: Path, project: str, version: str) -> list[str]:
     try:
         with zipfile.ZipFile(path) as wheel:
@@ -259,9 +279,13 @@ def _wheel_problems(path: Path, project: str, version: str) -> list[str]:
                     f"{path.name}: expected one dist-info/METADATA, found {len(found)}"
                 ]
             data = _read_capped(wheel.open(found[0]))
+            # A platform wheel of slopvac carries the binary; a `py3-none-any` one does not.
+            notices = []
+            if project == PROJECT and not path.stem.endswith("-any"):
+                notices = _wheel_notices_problems(wheel, found[0], path.name)
     except (zipfile.BadZipFile, ValueError, OSError) as err:
         return [f"{path.name}: unreadable wheel: {err}"]
-    return _metadata_problems(data, path.name, project, version)
+    return _metadata_problems(data, path.name, project, version) + notices
 
 
 def _sdist_problems(path: Path, project: str, version: str) -> list[str]:

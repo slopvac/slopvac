@@ -14,6 +14,9 @@ targets = [
   "x86_64-unknown-linux-musl",
 ]
 unix-archive = ".tar.gz"
+# The notices of what the binary embeds (scripts/third_party_notices.py). The wheel ships the
+# same file through `license-files` in crates/slopvac/pyproject.toml.
+include = ["crates/slopvac/THIRD-PARTY-NOTICES"]
 github-attestations = true
 cargo-auditable = true
 cargo-cyclonedx = true

@@ -149,6 +149,9 @@ def _fake_slopvac(url: str = PUBLISHED_RULE_URL, *, seam: bool = False, exit_cod
     )
 
 
+NOTICES = {"THIRD-PARTY-NOTICES": "The tagger model is licensed CC BY-SA 4.0.\n"}
+
+
 def _pack(distrib: Path, target: str, members: dict[str, str]) -> Path:
     """Write `slopvac-<target>.tar.gz` as dist lays it out: every member under one top directory."""
     stage = distrib.parent / f"stage-{target}" / f"slopvac-{target}"
@@ -188,7 +191,7 @@ def distrib(tmp_path: Path) -> Path:
 def test_the_packaged_binary_check_passes_the_binary_in_a_good_archive(tmp_path, distrib):
     """No test seam (check_release_test_seams.py) and rule links to the published docs
     (check_release_docs_base.py), both on the binary inside the archive."""
-    _pack(distrib, TARGET, {"slopvac": _fake_slopvac(), "README.md": "slopvac\n"})
+    _pack(distrib, TARGET, {"slopvac": _fake_slopvac(), "README.md": "slopvac\n"} | NOTICES)
     done = _run_packaged_binary_check(tmp_path)
     assert done.returncode == 0, done.stdout + done.stderr
     seams, docs = [line for line in done.stdout.splitlines() if f"slopvac-{TARGET}/slopvac" in line]
@@ -200,10 +203,11 @@ def test_the_packaged_binary_check_passes_the_binary_in_a_good_archive(tmp_path,
     "archives",
     [
         pytest.param({}, id="no-archive"),
-        pytest.param({"README.md": "slopvac\n"}, id="no-binary"),
-        pytest.param({"slopvac": _fake_slopvac(seam=True)}, id="test-seam"),
-        pytest.param({"slopvac": _fake_slopvac("https://example.com/")}, id="other-docs"),
-        pytest.param({"slopvac": _fake_slopvac(exit_code=3)}, id="binary-fails"),
+        pytest.param({"README.md": "slopvac\n"} | NOTICES, id="no-binary"),
+        pytest.param({"slopvac": _fake_slopvac(seam=True)} | NOTICES, id="test-seam"),
+        pytest.param({"slopvac": _fake_slopvac("https://example.com/")} | NOTICES, id="other-docs"),
+        pytest.param({"slopvac": _fake_slopvac(exit_code=3)} | NOTICES, id="binary-fails"),
+        pytest.param({"slopvac": _fake_slopvac()}, id="no-notices"),
     ],
 )
 def test_the_packaged_binary_check_fails_closed(tmp_path, distrib, archives):
@@ -213,6 +217,6 @@ def test_the_packaged_binary_check_fails_closed(tmp_path, distrib, archives):
 
 
 def test_one_bad_archive_among_good_ones_fails_the_check(tmp_path, distrib):
-    _pack(distrib, TARGET, {"slopvac": _fake_slopvac()})
-    _pack(distrib, OTHER_TARGET, {"slopvac": _fake_slopvac(seam=True)})
+    _pack(distrib, TARGET, {"slopvac": _fake_slopvac()} | NOTICES)
+    _pack(distrib, OTHER_TARGET, {"slopvac": _fake_slopvac(seam=True)} | NOTICES)
     assert _run_packaged_binary_check(tmp_path).returncode != 0

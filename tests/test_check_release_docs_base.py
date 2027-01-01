@@ -1,4 +1,5 @@
-"""scripts/ci/check_release_docs_base.py passes only a binary that links the published docs."""
+"""scripts/ci/check_release_docs_base.py passes only a packaged binary that links the
+published docs and ships beside its third-party notices."""
 
 from __future__ import annotations
 
@@ -11,6 +12,15 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "ci" / "check_release_docs_base.py"
 GOOD = "https://slopvac.dev/v3/rules/ai-residue/chat-leakage/"
+NOTICES = "The tagger model is licensed CC BY-SA 4.0.\n"
+
+
+@pytest.fixture(autouse=True)
+def notices(tmp_path: Path) -> Path:
+    """The notices file as an archive holds it, beside the binary."""
+    path = tmp_path / "THIRD-PARTY-NOTICES"
+    path.write_text(NOTICES)
+    return path
 
 
 def _fake_binary(tmp_path: Path, stdout: str, exit_code: int = 0) -> Path:
@@ -50,6 +60,15 @@ def _check(binary: Path) -> int:
 )
 def test_only_the_exact_published_address_passes(tmp_path, stdout, exit_code, expected):
     assert _check(_fake_binary(tmp_path, stdout, exit_code)) == expected
+
+
+@pytest.mark.parametrize("text", [None, "MIT only.\n"], ids=["absent", "no-model-licence"])
+def test_a_binary_without_its_third_party_notices_fails(tmp_path, notices, text):
+    if text is None:
+        notices.unlink()
+    else:
+        notices.write_text(text)
+    assert _check(_fake_binary(tmp_path, f'{{"url": "{GOOD}"}}')) == 1
 
 
 def test_a_missing_binary_is_incomplete(tmp_path):

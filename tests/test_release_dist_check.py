@@ -27,11 +27,23 @@ def metadata(name: str, version: str) -> bytes:
     return f"Metadata-Version: 2.4\nName: {name}\nVersion: {version}\n\nbody\n".encode()
 
 
-def write_wheel(directory: Path, version: str, tag: str, name="slopvac", inner=None):
+NOTICES = "The tagger model is licensed CC BY-SA 4.0.\n"
+
+
+def write_wheel(
+    directory: Path,
+    version: str,
+    tag: str,
+    name="slopvac",
+    inner=None,
+    notices: str | None = NOTICES,
+):
     inner = inner or version
     path = directory / f"slopvac-{version}-py3-none-{tag}.whl"
     with zipfile.ZipFile(path, "w") as wheel:
         wheel.writestr(f"{name}-{inner}.dist-info/METADATA", metadata(name, inner))
+        if notices is not None:
+            wheel.writestr(f"{name}-{inner}.dist-info/licenses/THIRD-PARTY-NOTICES", notices)
     return path
 
 
@@ -97,6 +109,19 @@ def test_a_wheel_of_another_project_is_refused(dist):
 def test_a_wheel_whose_metadata_names_another_version_is_refused(dist):
     write_wheel(dist, "3.0.0", "any", inner="3.0.1")
     assert "version is '3.0.1', not '3.0.0'" in refused(dist, "3.0.0", wheels=1)
+
+
+@pytest.mark.parametrize(
+    ("notices", "problem"),
+    [
+        (None, "no dist-info/licenses/THIRD-PARTY-NOTICES"),
+        ("MIT only.\n", "THIRD-PARTY-NOTICES does not name CC BY-SA 4.0"),
+    ],
+    ids=["absent", "no-model-licence"],
+)
+def test_a_binary_wheel_without_its_third_party_notices_is_refused(dist, notices, problem):
+    write_wheel(dist, "3.0.0", TARGETS[1], notices=notices)
+    assert problem in refused(dist, "3.0.0", wheels=1)
 
 
 @pytest.mark.parametrize("name", ["Slopvac", "slopvac", "SLOPVAC"])

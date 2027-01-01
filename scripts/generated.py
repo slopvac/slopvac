@@ -194,6 +194,24 @@ ENTRIES: tuple[Entry, ...] = (
         ),
         outputs=("release-please-config.json", ".release-please-manifest.json"),
     ),
+    # The third-party notices that the wheel and the archives ship: every crate's licence from
+    # cargo-about, and the model, prose, PCRE2 and sljit notices.
+    Entry(
+        "third-party-notices",
+        (*UV_PY, "scripts/third_party_notices.py"),
+        inputs=(
+            "scripts/third_party_notices.py",
+            "scripts/install_cargo_about.sh",
+            "scripts/install_release_archive.sh",
+            "about.toml",
+            "Cargo.toml",
+            "Cargo.lock",
+            "rust-toolchain.toml",
+            "crates",
+            "vendor",
+        ),
+        outputs=("crates/slopvac/THIRD-PARTY-NOTICES",),
+    ),
     # The facts the landing page states about the code: the hook kinds by wire name and what
     # each agent harness supports. The example reads `HookKind::ALL` and `HARNESSES`.
     Entry(

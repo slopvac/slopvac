@@ -1,4 +1,4 @@
-"""Fail when the release build of ``slopvac`` does not link rules to the published docs.
+"""Fail when the packaged release of ``slopvac`` lacks its docs address or its notices.
 
 ``crates/slopvac-report/build.rs`` embeds the docs address from the site file. This check
 runs the binary that cargo-dist packaged, before it is attested, signed or uploaded, and
@@ -7,9 +7,12 @@ requires ``explain core:ai-residue.chat-leakage --format json`` to report exactl
 binary runs in an empty directory: from the checkout it would read the repository's
 ``slopvac.toml``, whose plugins a clean runner does not trust.
 
+The binary is the one inside an archive, so the archive's THIRD-PARTY-NOTICES lies beside it.
+It must be there and name the licence of the embedded tagger model.
+
 Usage: python3 scripts/ci/check_release_docs_base.py BINARY
-Exit 0: the address matches; 1: it differs or is missing; 2: the binary could not run or its
-output is not a JSON object.
+Exit 0: the address matches and the notices are there; 1: either differs or is missing; 2: the
+binary could not run or its output is not a JSON object.
 """
 
 from __future__ import annotations
@@ -19,10 +22,22 @@ import os
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from release_provenance import NOTICES_FILE, notices_problem
 
 RULE = "core:ai-residue.chat-leakage"
 EXPECTED_URL = "https://slopvac.dev/v3/rules/ai-residue/chat-leakage/"
 TIMEOUT_SECONDS = 60
+
+
+def packaged_notices_problem(binary: Path) -> str | None:
+    notices = binary.parent / NOTICES_FILE
+    if not notices.is_file():
+        return f"{binary}: no {NOTICES_FILE} beside the binary"
+    return notices_problem(notices.read_bytes(), str(binary))
 
 
 def main(argv: list[str]) -> int:
@@ -55,6 +70,10 @@ def main(argv: list[str]) -> int:
     url = report.get("url")
     if url != EXPECTED_URL:
         print(f"::error::{binary} links {RULE} to {url!r}, not {EXPECTED_URL}")
+        return 1
+    problem = packaged_notices_problem(Path(binary))
+    if problem:
+        print(f"::error::{problem}")
         return 1
     print(f"{binary}: {RULE} links to {EXPECTED_URL}")
     return 0
