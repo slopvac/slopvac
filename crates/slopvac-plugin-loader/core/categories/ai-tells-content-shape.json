@@ -315,7 +315,7 @@
       "message": "superficial -ing analysis: {match} -- it claims significance with no fact. State the fact, or delete the clause.",
       "what": "Flags a trailing `-ing` clause after a comma, such as `, ensuring reliability` or `, keeping the cache warm`, when a verb comes before the comma in the same sentence.",
       "why": "A trailing `-ing` clause tacks a claim onto the sentence. Often it claims significance, as `ensuring reliability` does, and states no fact the reader can check. When the clause does hold a fact, the fact reads better as a sentence of its own.",
-      "severity": "error",
+      "severity": "warning",
       "scope": "prose",
       "match": {
         "kind": "pattern",

@@ -1126,6 +1126,7 @@ OVERRIDE_RULE_FIELDS = frozenset(
         "what",
         "why",
         "exclude_blocks",
+        "severity",
     }
 )
 # The 3.x-only rule keys that the 2.x YAML never has: an override adds them, guarded by the

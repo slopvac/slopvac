@@ -6344,7 +6344,7 @@
     }
   },
   "ai-tells-content-shape.superficial-ing-analysis": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 149) sets the rule text, which the frozen 2.x YAML does not carry. The owner approved the tag condition (slopvac-2jwf.2): a finite or base verb before the comma in the same sentence, optional adverbs, then a token the tagger reads as VBG, in place of the 2.x list of -ing verbs.",
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 149) sets the rule text, which the frozen 2.x YAML does not carry. The owner approved the tag condition (slopvac-2jwf.2): a finite or base verb before the comma in the same sentence, optional adverbs, then a token the tagger reads as VBG, in place of the 2.x list of -ing verbs. The owner set the 3.x severity to warning, where 2.x had error (slopvac-2jwf.2). The legacy styles keep the 2.x levels.",
     "pattern": "(?<!example)(?<!instance)(?<!e\\.g\\.)(?<!i\\.e\\.)(?<comma>,)\\s+(?:(?:[a-z]{1,30}ly|thus|thereby)\\s+){0,3}(?!(?:including|regarding|according|depending|assuming|excluding|trailing|leading(?!\\s{1,8}to(?![\\w'-]))|string|thing|nothing|something|anything|everything|during|morning|evening|ceiling|spring|ring|king|wing)s?(?![\\w'-]))(?<ing>(?-i:[a-z])[a-z]{0,39}ing)(?![\\w'-])(?!\\s{0,8},|\\s{1,8}(?:or|and|nor)(?![\\w'-]))(?=(?:(?:\\s{1,8}[\\w'`./\\x00-]{1,40}){0,5}?(?:\\s{0,8},\\s{1,8}(?:(?:or|and)\\s{1,8})?|\\s{1,8}(?:or|and)\\s{1,8})(?<list>[a-z]{1,40}ing)(?![\\w'-]))?)",
     "source_pattern_sha256": "74c7ef951dbfd4be5b45db870424d5474f3ccc550835a28db0f1d62c6f561386",
     "match_fields": {
@@ -6451,6 +6451,10 @@
       }
     },
     "fields": {
+      "severity": {
+        "source_sha256": "4d01709fcd599118652e3b27bd0ca97c802f832183d01f76a034755f2bc62fa3",
+        "value": "warning"
+      },
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
         "value": "Flags a trailing `-ing` clause after a comma, such as `, ensuring reliability` or `, keeping the cache warm`, when a verb comes before the comma in the same sentence."
