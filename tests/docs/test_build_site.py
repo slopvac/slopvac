@@ -1527,7 +1527,8 @@ def test_a_non_json_category_file_renders_on_the_pack_page(
     assert _run(sources) == 0
     page = _read(sources, "plugins/bundled/style-pack/index.md")
     assert "### `ycat`" in page
-    assert "Yaml rule" in page
+    # A rule is named by its qualified id, `<plugin>:<category>.<rule>` (plugins.md section 2).
+    assert "| `style-pack:ycat.r1` | Yaml rule | `error` |" in page
 
 
 @pytest.mark.parametrize(
@@ -1630,6 +1631,34 @@ def test_without_plugins_dir_the_checkout_core_joins_the_default_packs(
     assert (sources["out"] / "plugins/bundled/style-pack/index.md").is_file()
 
 
+def test_the_core_page_shows_a_rule_that_ships_off_with_its_enabled_level() -> None:
+    import plugin_pages
+
+    # `engine` has no category file, so the core page takes it from the listing, as it takes
+    # `terms` and `diagram`; `core_off_rules` holds the rules whose `effective_severity` is off.
+    engine = {
+        "id": "engine",
+        "title": "Engine",
+        "description": "Built by the engine.",
+        "rules": [{"id": "quiet", "name": "Rule quiet", "severity": "warning"}],
+    }
+    pages = plugin_pages.generate_packs(
+        plugin_pages.SchemaSet(REAL_SCHEMAS),
+        [],
+        core=(build_site.CORE_DIR, build_site.CORE_ROOTS),
+        core_version="3.0.0",
+        # One category file of the core pack, as the binary's inventory would list it.
+        inventory=lambda found: {
+            "core": {**{kind: [] for kind in plugin_pages.CONTENT_KEYS}, "categories": ["categories/ai-residue.json"]}
+        },
+        core_categories=[engine],
+        core_off_rules={"core:engine.quiet"},
+    )
+    page = pages["plugins/bundled/core/index.md"]
+    assert "| `core:engine.quiet` | Rule quiet | `off` (`warning` when enabled) |" in page
+    assert "| `core:ai-residue.chat-leakage` | Delete chat-session leakage | `error` |" in page
+
+
 def test_a_malformed_pack_file_stops_the_build(sources: dict[str, Path]) -> None:
     (sources["packs"] / "style-pack" / "terms" / "a.toml").write_text("terms = [")
     with pytest.raises(SystemExit, match="cannot read pack file"):
@@ -1640,7 +1669,10 @@ def test_the_core_pack_page_lists_its_rules_styles_genres_and_taggers() -> None:
     pages = build_site.build(build_site.load_site())
     page = pages["plugins/bundled/core/index.md"]
     assert "## Rules" in page
-    assert "| [`stale-figure`](../../../rules/orwell/stale-figure.md) | Cut the stale figure |" in page
+    assert (
+        "| [`core:orwell.stale-figure`](../../../rules/orwell/stale-figure.md) | Cut the stale figure |"
+        in page
+    )
     assert "| `ste` | Simplified Technical English" in page
     assert "| `google` |" in page
     assert "| `agent-instructions` | `reference` |" in page

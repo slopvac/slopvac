@@ -98,7 +98,8 @@ impl<'de> Deserialize<'de> for Budget {
 /// The `terms` table of a style.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 pub struct Terms {
-    /// Words the style lets through the spelling check. A list replaces.
+    /// Words the term-casing rules, sentence-case capitalization checks and the title-case
+    /// heading rule skip. A list replaces.
     pub allow: Option<Vec<String>>,
     /// Blocklist files, relative to the style file. A list replaces.
     pub blocklists: Option<Vec<String>>,

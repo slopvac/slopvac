@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import os
 import sys
 from collections.abc import Callable, Iterable
 from typing import Any, BinaryIO, NoReturn
@@ -142,8 +141,6 @@ class Plugin:
         sys.stdout = sys.stderr
         logging.basicConfig(stream=sys.stderr, level=logging.INFO)
         self._core.run()
-        # Unreachable: run() exits or raises. This keeps NoReturn for type checkers.
-        os._exit(1)
 
     def serve(self, stdin: BinaryIO, stdout: BinaryIO) -> int:
         """Run the lifecycle on the given binary streams and return the exit status.

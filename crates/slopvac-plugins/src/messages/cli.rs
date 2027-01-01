@@ -328,7 +328,9 @@ pub(crate) enum CliText {
     ListCoreCompat { styles: String },
     /// A plugin that the config names and the lock does not.
     #[code("plugins-list-not-locked")]
-    #[text("{id}: named in the config, not locked; run `slopvac plugins update`")]
+    #[text(
+        "{id}: named in the config, not locked; remove its entry and run `slopvac plugins add {id}` with its `--source` and `--version`"
+    )]
     ListNotLocked { id: String },
     /// One plugin that `sync` handled.
     #[code("plugins-sync-line")]

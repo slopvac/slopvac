@@ -57,6 +57,7 @@ import nav
 import pack_inventory
 import plugin_pages
 import recipe_pages
+import release_tag
 import scenarios
 import sdk_pages
 import starlight
@@ -65,6 +66,7 @@ from mdtext import cell as _cell
 from mdtext import code, untrusted, untrusted_cell
 from mdtext import one_line as _one_line
 from mdtext import text as _text
+from release_tag import release_version
 
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMAS_DIR = ROOT / "schemas" / "v3"
@@ -77,11 +79,6 @@ DEFAULT_OUT = ROOT / "build" / "site-src"
 # The plugins that the default plugin index lists (docs/contract/plugin-index.md, section 2).
 INDEXED_DIR = ROOT / "plugins"
 PACKS_DIRS = [ROOT / "packages" / "slopvac-plugin" / "examples", ROOT / "plugins"]
-
-
-def release_version(version: str) -> str:
-    """The release that ``version`` leads to: ``1.2.3`` for ``1.2.3`` and for its candidates."""
-    return version.split("-", 1)[0]
 
 
 # The loader gives the core pack the version of the binary, the workspace version. The site
@@ -122,7 +119,8 @@ FILE_EMBEDS = {
     "file/fixer-config": ("examples/fixer.slopvac.toml", "toml"),
     "file/try-plugin": ("examples/try-plugin.sh", "sh"),
 }
-RELEASE_TAG = f"v{CORE_VERSION}"
+# The deploy publishes only once this tag is on the remote (release_tag.py).
+RELEASE_TAG = release_tag.release_tag(ROOT)
 REPO_URL = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["repository"]
 SITE_CONFIG = ROOT / "docs" / "site.toml"
 CARGO = "cargo"
@@ -942,6 +940,9 @@ def build(
             indexed_dir=INDEXED_DIR,
             source_url=f"{REPO_URL}/tree/{RELEASE_TAG}",
             core_categories=core_categories(listing),
+            core_off_rules={
+                r["id"] for r in page_rules(listing) if r.get("effective_severity") == "off"
+            },
         ),
         generate_cli(),
         generate_error_codes(),

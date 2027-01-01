@@ -25,7 +25,8 @@ on:
       - "packages/slopvac-plugin/examples/**"
       - "packages/slopvac-plugin-ts/src/**"
       - "packages/slopvac-plugin-ts/api/**"
-      - "packages/slopvac-plugin/src/slopvac_plugin/_core.pyi"
+      # The Python SDK reference (pdoc) reads the docstrings and the `_core.pyi` stub.
+      - "packages/slopvac-plugin/src/**"
       - "plugins/**"
       - "scripts/docs/**"
       - "tests/docs/**"
@@ -54,9 +55,29 @@ jobs:
     with:
       upload: true
 
-  deploy:
-    needs: build
+  # The site links the repository at the release tag (scripts/docs/release_tag.py). Until
+  # that tag is on origin, the deploy is skipped with a notice and the live site stays.
+  release-tag:
+    name: Check the release tag
     if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      deploy: ${{ steps.tag.outputs.deploy }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check that the release tag exists
+        id: tag
+        run: python3 scripts/docs/release_tag.py
+
+  deploy:
+    needs: [build, release-tag]
+    if: ${{ github.ref == 'refs/heads/main' && needs.release-tag.outputs.deploy == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
