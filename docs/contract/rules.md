@@ -63,7 +63,7 @@ The `citation` note keeps only the source and the implementation detail.
 - `substitution`: a map from a PCRE2 pattern to its replacement.
   A replacement is written by `--fix` only when it is not empty and holds no comma (`,`), pipe (`|`)
   or opening parenthesis (`(`). Otherwise the finding reports with no fix, because the text lists
-  choices or holds an instruction. This applies to built-in substitutions, in core and plugin packs.
+  choices or holds an instruction. This condition applies to built-in substitutions, in core and plugin packs.
   It does not apply to the edits of a plugin's fixer hook, which is configured separately and can
   take a finding that has no built-in fix.
 - `metric`: a counted measurement compared with a threshold.
@@ -465,7 +465,7 @@ Only the rule kinds that lint runs on code comments execute there, so any other 
 A rule whose `applies_to.genres` names a genre that no built-in genre answers to is invalid, because no lint selects that genre.
 Its cases and examples do not run.
 The runner reports each such genre as an incomplete check of the rule, with the reason `context-genre-unknown` naming the genre, so the rule counts as unchecked.
-This holds even when the rule is switched off: the invalid genre wins over the level.
+This result holds even when the rule is switched off: the invalid genre wins over the level.
 Any other switched-off rule reports nothing, whatever it `applies_to`.
 
 - `want` is the finding count, or an inclusive `{min, max}` range.

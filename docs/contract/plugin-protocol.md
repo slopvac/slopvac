@@ -93,7 +93,7 @@ The host sends `shutdown` and `exit` when the run ends, including after an error
 
 ### 4.1 Versions
 
-`InitializeParams` carries `protocolVersion`, the highest version the host speaks, and `minProtocolVersion`, the lowest. A missing minimum means 1. This follows policies.md section 3.4 and adds the lower bound that makes a range.
+`InitializeParams` carries `protocolVersion`, the highest version the host speaks, and `minProtocolVersion`, the lowest. A missing minimum means 1. This pair of fields follows policies.md section 3.4 and adds the lower bound that makes a range.
 
 The plugin picks the highest version both sides support and returns it as `protocolVersion` in `InitializeResult`. The host checks that the value lies in its own range. When the ranges do not overlap, the plugin answers `protocol-version-unsupported` (-32001) with its own range in `data.supported`. The host then does not load the plugin and prints both ranges.
 
@@ -157,7 +157,7 @@ Every hook that works on documents takes a `documents` array. The host sends all
 
 A provider result follows the same rule with the item id. The `item` of each entry must match exactly one requested item. A missing, extra, or duplicate item makes the whole result invalid, and the host does not guess a match by position or text. An entry without `error` must carry `text` and `model`. The `review` command reports a refused provider result as `review-provider-reply-invalid`. That code is the one exception to the generic `plugin-output-invalid`.
 
-A document entry may carry `error`. That fails the one document, and the run exits 2 for it. Other documents in the batch stand. A request-level error fails the whole batch.
+A document entry may carry `error`. That error fails the one document, and the run exits 2 for it. Other documents in the batch stand. A request-level error fails the whole batch.
 
 Each request names one hook id, so a batch holds documents for a single hook.
 
@@ -248,7 +248,7 @@ Detection follows these rules:
 
 A [`BinaryDocument`](../../schemas/v3/plugin-protocol.schema.json#/$defs/BinaryDocument) carries the whole file inline. `bytes` holds standard base64 (RFC 4648 section 4) with padding and no line breaks, and `byte_length` holds the decoded length. Inline bytes keep the protocol free of a shared file system, and they close the race between a check of the file and its use. A plugin answers `invalid-params` for the whole request when `bytes` does not decode, or decodes to a length other than `byte_length`. `path` follows the `document-path` rule of section 8.1.
 
-The plugin gets every byte of the file (section 11.2). That includes images, revision history, comments, embedded objects and metadata.
+The plugin gets every byte of the file (section 11.2). Those bytes include images, revision history, comments, embedded objects and metadata.
 
 #### 5.5.3 Segments
 
@@ -427,7 +427,7 @@ A granted `path` field is relative to the project root. For standard input it is
 
 These rules bind the `path` field of a hook request, not the report that a reporter receives. That report labels its paths as lint-report.md and config.md say. A config file label, such as `config_sources[].file`, follows config.md section 1.4.1. A config file in the same repository but outside the config root shows relative to the root, with a `..` for each directory it climbs out of. So a nested config that extends a sibling in the same repository gives the label `../shared/base.toml`. Any other config file shows as `<external>/<file name>`, as config.md section 1.4.1 lists. When two such labels share a file name, the later one is `<external>/<n>/<file name>`. No label in the report carries an absolute path, a drive letter or the directories above the repository. A reporter must accept a `..` label in the report.
 
-The working directory of the plugin is its private copy of the installed tree (threat-model.md, P11), not the project. This sets only where relative paths resolve. It is not containment: 3.0 ships no sandbox, and a plugin can read any file the user can (threat-model.md, residual risk R1).
+The working directory of the plugin is its private copy of the installed tree (threat-model.md, P11), not the project. This working directory sets only where relative paths resolve. It is not containment: 3.0 ships no sandbox, and a plugin can read any file the user can (threat-model.md, residual risk R1).
 
 ### 8.2 Paths the plugin returns
 
@@ -437,7 +437,7 @@ Only recipes return paths. Each is relative to the project root with the same re
 
 - A reader ignores a field it does not know, in each message and at each depth. It may log the field at debug level.
 - A key with the prefix `x-` is ignored everywhere. Its meaning stays undefined. A plugin or host may use one for private data.
-- The schema leaves `additionalProperties` open on all protocol messages. This differs from user-written files, where an unknown key is an error (policies.md section 3.3).
+- The schema leaves `additionalProperties` open on all protocol messages. This openness differs from user-written files, where an unknown key is an error (policies.md section 3.3).
 - A reader ignores an enum value it does not know only where the schema marks the enum as extensible. In v1 those are hook kinds, feature names, segment roles, binary format ids and binary budget names (section 5.5). The schema marks an extensible enum with `x-slopvac-extensible: true`, and `BinaryFormat` and `BinaryBudget` carry it. Closed enums such as `task`, `action` and `severity` stay closed, so a new value needs a new protocol version.
 - A required field that is missing or has the wrong type makes the message invalid, however lenient the rest of the rules are.
 - Additive changes within version 1 are: a new optional field, a new hook kind, a new feature, a new optional notification. Everything else needs version 2.

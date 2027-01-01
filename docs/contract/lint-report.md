@@ -282,7 +282,7 @@ same keys.
 
 The budget keys appear wherever the code appears: on a notice, on an `unchecked` entry and on an error. They are not only notice data. At present, the rule loader fills them on its error, and the report carries them for `config-budget-exceeded`.
 
-`config-unknown-rule` is a `warning` notice. It does not make the run incomplete and does not change its exit status. A config layer named a rule id that no rule has. This covers a rule that 3.0 removed. The notice has one entry for each place that names the id. Its `path` is the config file, relative to the root, or `<external>/<file name>` outside it. The notice has these keys:
+`config-unknown-rule` is a `warning` notice. It does not make the run incomplete and does not change its exit status. A config layer named a rule id that no rule has. This notice covers a rule that 3.0 removed. The notice has one entry for each place that names the id. Its `path` is the config file, relative to the root, or `<external>/<file name>` outside it. The notice has these keys:
 
 | Key | Meaning |
 | --- | --- |

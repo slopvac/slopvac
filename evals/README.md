@@ -312,7 +312,7 @@ For each of the four old ids it takes the repeats of one text on the archived do
 
 `resampled.jsonl` is evals data, kept in Python with the rest of this tool. It does not use the Rust message registry or a TypeSpec schema, which cover product output only. It has one line per old id, `{"old": <old id>, "new": [<new ids>]}`, and is append only: a rerun validates the recorded lines, writes nothing when they match, and exits 2 rather than remap a recorded old id.
 
-It also exits 2, writing nothing, when a recorded row is not an object with a string `old` and a list of string ids `new`, even under `--dry-run`. `label resample` also exits 2, writing nothing, when `--dir` lacks `id-map.jsonl` or `archive/labels.jsonl`, when an unresolved old id has no archived label, or when two repeats share one column.
+It also exits 2 and writes nothing when a recorded row is not an object with a string `old` and a list of string ids `new`, even under `--dry-run`. `label resample` also exits 2 and writes nothing when `--dir` lacks `id-map.jsonl` or `archive/labels.jsonl`, when an unresolved old id has no archived label, or when two repeats share one column.
 
 It writes `items.jsonl` and `resampled.jsonl` to temporary files and renames both only when both are complete. Each temporary file and each backup has a unique name that the command creates exclusively beside its target. The command deletes only the files it created, so an existing `items.jsonl.bak` or `.tmp` file stays.
 
@@ -324,7 +324,7 @@ The old labels, revisions and disputes of the ambiguous ids (48 labels, 48 revis
 
 `label worksheet` writes both review queues to one CSV, without needing a clean `label merge`. Disputes come first, then rows sort by rule and document, and items with a human verdict are left out.
 
-Fill the `verdict` column with `tp` or `fp` and give a `reason`. `label import-worksheet` records the filled rows in `human.jsonl`, skips blank verdicts, and exits 2 with the row number on a bad row, writing nothing. Importing a file again adds no duplicates. Cells that start with `=`, `+`, `-`, `@`, a tab or a carriage return get a leading quote so a spreadsheet does not run them as formulas. The import removes that quote.
+Fill the `verdict` column with `tp` or `fp` and give a `reason`. `label import-worksheet` records the filled rows in `human.jsonl` and skips blank verdicts. On a bad row it writes nothing and exits 2 with the row number. Importing a file again adds no duplicates. Cells that start with `=`, `+`, `-`, `@`, a tab or a carriage return get a leading quote so a spreadsheet does not run them as formulas. The import removes that quote.
 
 `label worksheet` takes the merge options `--tiebreak`, `--primary`, `--spot-cap` and `--rules-dir`. Pass the values you gave `label merge`, so both draw the same queues. With `--tiebreak`, the worksheet holds no disputes.
 
@@ -642,7 +642,7 @@ The documents a task set reads must be in the cache: at that commit, run `python
 
 ### Rewrite reviewer results, rescored 2026-12-21
 
-The 2026-11-14 run and the 2026-11-17 `gpt-6-luna` run were rescored with scorer `15.24` and engine `slopvac 3.0.0-rc.8`, asking no model. The raw answers came from their archived journals (`2026-11-14.journal.jsonl`, sha256 `96476d30...`, and `2026-11-17-luna.journal.jsonl`, sha256 `0bbc24ae...`), which the results files record under `rescored_from` and which stay out of this repository. The task set was rebuilt at 359a644c and hashes to the runs' `tasks_sha256`, `6c1f5cd2...`.
+The 2026-11-14 run and the 2026-11-17 `gpt-6-luna` run were rescored with scorer `15.24` and engine `slopvac 3.0.0-rc.8`. The rescore asked no model. The raw answers came from their archived journals (`2026-11-14.journal.jsonl`, sha256 `96476d30...`, and `2026-11-17-luna.journal.jsonl`, sha256 `0bbc24ae...`), which the results files record under `rescored_from` and which stay out of this repository. The task set was rebuilt at 359a644c and hashes to the runs' `tasks_sha256`, `6c1f5cd2...`.
 
 ```sh
 python -m evals models rescore <dir>/2026-11-14.json --tasks <tasks>.json --out evals/results/models/2026-12-21-rewrite-rescore.json

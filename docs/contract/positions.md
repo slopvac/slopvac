@@ -38,7 +38,7 @@ LSP mode. Four rules fix how it is read.
    LSP counts a received U+FEFF as a character. See the LSP section.
 3. **Line terminators** are LF, CRLF and a CR that does not precede LF. CRLF is one
    terminator of two bytes. Nothing else ends a line: VT, FF, NEL (U+0085), U+2028 and
-   U+2029 stay inside their line. This matches LSP's end-of-line list (`\n`, `\r\n`, `\r`,
+   U+2029 stay inside their line. This set of terminators matches LSP's end-of-line list (`\n`, `\r\n`, `\r`,
    [LSP 3.17 text documents](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#textDocuments))
    and CommonMark. A file that ends with a terminator has a final empty line. A position
    at the end of such a file is column 1 of the next line.
