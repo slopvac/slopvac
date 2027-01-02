@@ -112,11 +112,13 @@ py-tools:
   # The vendored crates that Cargo.toml selects with [patch.crates-io].
   - 'vendor/**'
   - 'crates/**'
-  # The trigger paths of three prek pytest hooks that fast-checks skips, because this lane runs
+  # The trigger paths of four prek pytest hooks that fast-checks skips, because this lane runs
   # the same tests (tests/test_ci_pytest_lanes.py): ci-gate-routing reads the test-support
-  # sources, codspeed-routing the CodSpeed config, and homebrew-smoke the release docs.
+  # sources, codspeed-routing the CodSpeed config, homebrew-smoke the release docs, and
+  # stable-publish-gate the release config.
   - 'test-support/**/*.rs'
   - 'codspeed.yml'
+  - 'release-please-config.json'
   - 'docs/release/*.md'
   - 'docs/site.toml'
   - 'docs/contract/**'

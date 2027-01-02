@@ -1202,6 +1202,31 @@ RUNBOOK_CONFIG_FILTER = (
     ' | del(.component, ."tag-separator", ."include-component-in-tag"))'
 )
 CANDIDATE_TEST_DEF = "def test_the_candidate_tag_keeps_the_rc_prefix():\n"
+# The root package keys that step 4 removes, so the tag is a plain vX.Y.Z again.
+CANDIDATE_CONFIG_KEYS = ("component", "tag-separator", "include-component-in-tag")
+CANDIDATE_GUARD_LINE = 'RELEASE_MODE = "candidate"'
+STABLE_GUARD_LINE = 'RELEASE_MODE = "stable"'
+
+
+def _missing_target(path: str, what: str) -> AssertionError:
+    return AssertionError(f"{path}: step 4 has no target: {what}")
+
+
+def _config_release_mode(config_text: str) -> str:
+    """``candidate`` or ``stable``, as the root package of the release config sets it.
+
+    A candidate root sets ``prerelease`` and keeps the rc tag keys; step 4 makes it stable. A
+    root in neither state fails, so no drift turns the runbook control off.
+    """
+    root = json.loads(config_text)["packages"]["."]
+    tag_keys = [key for key in CANDIDATE_CONFIG_KEYS if key in root]
+    if root.get("prerelease") is True and len(tag_keys) == 3 and "skip-github-release" not in root:
+        return "candidate"
+    if root.get("prerelease") is False and not tag_keys and root.get("skip-github-release") is True:
+        return "stable"
+    raise AssertionError(
+        f"{prov.RELEASE_PLEASE_CONFIG}: the root package is neither a candidate nor a stable one"
+    )
 
 
 def _runbook_test_statements() -> list[str]:
@@ -1217,29 +1242,50 @@ def _runbook_test_statements() -> list[str]:
     return [line[indent:] + "\n" for line in found[2].split("\n")]
 
 
+def _candidate_test_body(text: str) -> tuple[list[str], int]:
+    """The lines of the candidate tag test file, and where the statements under its comment start."""
+    lines = text.splitlines(keepends=True)
+    if CANDIDATE_TEST_DEF not in lines:
+        raise _missing_target(CONFIG_TEST_PATH, f"no {CANDIDATE_TEST_DEF.strip()}")
+    start = lines.index(CANDIDATE_TEST_DEF) + 1
+    while start < len(lines) and lines[start].lstrip().startswith("#"):
+        start += 1
+    return lines, start
+
+
 def _runbook_step_4(files: dict[str, str]) -> dict[str, str]:
-    """``files`` after step 4 of "Promote to stable", applied as the runbook writes it."""
+    """``files`` after step 4 of "Promote to stable", applied as the runbook writes it.
+
+    In the next cycle's transition (docs/release/candidates.md, "To cut candidates of a later
+    version") the config and the test are candidate ones but the guard keeps ``stable`` until
+    the first candidate lands; there the guard edit is already made. Any other missing target
+    fails.
+    """
     assert RUNBOOK_CONFIG_FILTER in RUNBOOK.read_text(encoding="utf-8")
     config = json.loads(files[prov.RELEASE_PLEASE_CONFIG])
     root = config["packages"]["."]
     root["prerelease"] = False
     root["skip-github-release"] = True
-    for key in ("component", "tag-separator", "include-component-in-tag"):
+    for key in CANDIDATE_CONFIG_KEYS:
         root.pop(key, None)
     guards, count = re.subn(
-        r'^RELEASE_MODE = "candidate"$',
-        'RELEASE_MODE = "stable"',
+        f"^{re.escape(CANDIDATE_GUARD_LINE)}$",
+        STABLE_GUARD_LINE,
         files[GUARDS_PATH],
         flags=re.MULTILINE,
     )
-    assert count == 1
-    lines = files[CONFIG_TEST_PATH].splitlines(keepends=True)
-    start = lines.index(CANDIDATE_TEST_DEF) + 1
-    while lines[start].lstrip().startswith("#"):
-        start += 1
+    stable_lines = re.findall(f"^{re.escape(STABLE_GUARD_LINE)}$", files[GUARDS_PATH], re.M)
+    if count + len(stable_lines) != 1:
+        raise _missing_target(
+            GUARDS_PATH, f"no RELEASE_MODE line, or more than one ({count} candidate)"
+        )
+    lines, start = _candidate_test_body(files[CONFIG_TEST_PATH])
     # The function holds exactly the five statements that step 4 replaces.
-    assert all(line.strip() for line in lines[start : start + 5])
-    assert not lines[start + 5].strip()
+    body = lines[start : start + 6]
+    if len(body) != 6 or not all(line.strip() for line in body[:5]) or body[5].strip():
+        raise _missing_target(
+            CONFIG_TEST_PATH, "the candidate tag test does not hold the five statements"
+        )
     tests = lines[:start] + _runbook_test_statements() + lines[start + 5 :]
     return {
         prov.RELEASE_PLEASE_CONFIG: json.dumps(config, indent=2) + "\n",
@@ -1248,28 +1294,36 @@ def _runbook_step_4(files: dict[str, str]) -> dict[str, str]:
     }
 
 
-def _checkout_candidate_files() -> dict[str, str]:
-    """The checkout's files that step 4 changes; skips when they are not in candidate mode."""
-    files = {
-        path: (ROOT / path).read_text(encoding="utf-8")
+def _checkout_files(checkout: Path) -> dict[str, str]:
+    """The checkout's files that step 4 changes."""
+    return {
+        path: (checkout / path).read_text(encoding="utf-8")
         for path in (prov.RELEASE_PLEASE_CONFIG, GUARDS_PATH, CONFIG_TEST_PATH)
     }
-    in_candidate_mode = (
-        "component" in json.loads(files[prov.RELEASE_PLEASE_CONFIG])["packages"]["."]
-        and '\nRELEASE_MODE = "candidate"\n' in files[GUARDS_PATH]
-        and CANDIDATE_TEST_DEF in files[CONFIG_TEST_PATH]
-    )
-    if not in_candidate_mode:
-        pytest.skip("step 4 applies to candidate-mode files, and the checkout has stable ones")
-    return files
 
 
-def runbook_promotion(spoil: tuple[str, Callable[[str], str]] | None = None):
+def _assert_promoted(files: dict[str, str]) -> None:
+    """A stable checkout holds step 4's guard line and the runbook's test statements."""
+    if not re.search(f"^{re.escape(STABLE_GUARD_LINE)}$", files[GUARDS_PATH], re.M):
+        raise _missing_target(GUARDS_PATH, f"the stable config needs {STABLE_GUARD_LINE}")
+    lines, start = _candidate_test_body(files[CONFIG_TEST_PATH])
+    statements = _runbook_test_statements()
+    if lines[start : start + len(statements)] != statements:
+        raise _missing_target(
+            CONFIG_TEST_PATH, "the stable config needs the runbook's three statements"
+        )
+
+
+def runbook_promotion(
+    spoil: tuple[str, Callable[[str], str]] | None = None, checkout: Path = ROOT
+):
     """The checkout's step 4 files as a candidate, and the tree step 4 makes of them.
 
-    ``spoil`` is a path and a further change to its stable text.
+    ``spoil`` is a path and a further change to its stable text. The checkout's release
+    config must be a candidate one.
     """
-    files = _checkout_candidate_files()
+    files = _checkout_files(checkout)
+    assert _config_release_mode(files[prov.RELEASE_PLEASE_CONFIG]) == "candidate"
     promoted = _runbook_step_4(files)
     if spoil is not None:
         path, change = spoil
@@ -1280,9 +1334,108 @@ def runbook_promotion(spoil: tuple[str, Callable[[str], str]] | None = None):
     return promotion_runner(stable, candidate)
 
 
-def test_the_runbook_promotion_of_the_checkout_passes():
-    runner = runbook_promotion()
+def check_runbook_control(checkout: Path = ROOT) -> None:
+    """Step 4 of the runbook applies to the checkout, or the checkout already holds it.
+
+    The release config decides which: a candidate checkout must promote through
+    ``check_stable``, and a stable one must hold the promoted files.
+    """
+    files = _checkout_files(checkout)
+    if _config_release_mode(files[prov.RELEASE_PLEASE_CONFIG]) == "stable":
+        _assert_promoted(files)
+        return
+    runner = runbook_promotion(checkout=checkout)
     assert prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner) == RC2
+
+
+def test_the_runbook_promotion_of_the_checkout_passes():
+    check_runbook_control()
+
+
+def _write_checkout(path: Path, files: dict[str, str]) -> Path:
+    for name, text in files.items():
+        (path / name).parent.mkdir(parents=True, exist_ok=True)
+        (path / name).write_text(text, encoding="utf-8")
+    return path
+
+
+def _drifted_candidate(path: str, change: Callable[[str], str]) -> dict[str, str]:
+    """The checkout's candidate files, with ``change`` applied to ``path``."""
+    files = _checkout_files(ROOT)
+    files[path] = change(files[path])
+    return files
+
+
+def _stable_root(config_text: str) -> str:
+    config = json.loads(config_text)
+    root = config["packages"]["."]
+    root.update({"prerelease": False, "skip-github-release": True})
+    for key in CANDIDATE_CONFIG_KEYS:
+        root.pop(key)
+    return json.dumps(config)
+
+
+@pytest.mark.parametrize(
+    ("path", "change", "message"),
+    [
+        # The five tag statements move out of the named test into separate checks.
+        (
+            CONFIG_TEST_PATH,
+            lambda text: text.replace(
+                CANDIDATE_TEST_DEF, "def test_the_rc_tag_checks():\n"
+            ),
+            f"{CONFIG_TEST_PATH}: step 4 has no target: no {CANDIDATE_TEST_DEF.strip()}",
+        ),
+        (
+            CONFIG_TEST_PATH,
+            lambda text: text.replace(
+                '    assert tag == "rc/v3.0.0-rc.4"\n', "", 1
+            ),
+            f"{CONFIG_TEST_PATH}: step 4 has no target: the candidate tag test",
+        ),
+        (
+            GUARDS_PATH,
+            lambda text: text.replace(
+                f"\n{CANDIDATE_GUARD_LINE}\n", '\nRELEASE_MODE: str = "candidate"\n'
+            ),
+            f"{GUARDS_PATH}: step 4 has no target: no RELEASE_MODE line",
+        ),
+        # Some candidate keys go, but the config is not stable either.
+        (
+            prov.RELEASE_PLEASE_CONFIG,
+            lambda text: text.replace('"component": "rc",', "", 1),
+            f"{prov.RELEASE_PLEASE_CONFIG}: the root package is neither",
+        ),
+    ],
+    ids=["candidate-test-moved", "statement-moved", "guard-assignment-changed", "mixed-config"],
+)
+def test_a_candidate_checkout_without_a_step_4_target_fails(tmp_path, path, change, message):
+    checkout = _write_checkout(tmp_path, _drifted_candidate(path, change))
+    with pytest.raises(AssertionError, match=re.escape(message)):
+        try:
+            check_runbook_control(checkout)
+        except pytest.skip.Exception as skipped:
+            pytest.fail(f"a candidate config must not skip the runbook control: {skipped}")
+
+
+def test_the_next_cycle_transition_promotes_with_the_guard_already_stable(tmp_path):
+    # docs/release/candidates.md keeps RELEASE_MODE stable until the first candidate lands.
+    swap = lambda text: text.replace(CANDIDATE_GUARD_LINE, STABLE_GUARD_LINE)  # noqa: E731
+    checkout = _write_checkout(tmp_path, _drifted_candidate(GUARDS_PATH, swap))
+    check_runbook_control(checkout)
+
+
+def test_a_fully_promoted_checkout_passes_the_runbook_control(tmp_path):
+    promoted = _runbook_step_4(_checkout_files(ROOT))
+    check_runbook_control(_write_checkout(tmp_path, promoted))
+
+
+def test_a_stable_checkout_without_the_runbook_statements_fails(tmp_path):
+    files = _checkout_files(ROOT)
+    files[prov.RELEASE_PLEASE_CONFIG] = _stable_root(files[prov.RELEASE_PLEASE_CONFIG])
+    files[GUARDS_PATH] = files[GUARDS_PATH].replace(CANDIDATE_GUARD_LINE, STABLE_GUARD_LINE)
+    with pytest.raises(AssertionError, match="the runbook's three statements"):
+        check_runbook_control(_write_checkout(tmp_path, files))
 
 
 @pytest.mark.parametrize("path", [GUARDS_PATH, CONFIG_TEST_PATH])
@@ -1296,6 +1449,9 @@ def test_the_runbook_promotion_of_the_checkout_passes():
     ids=["line-added", "line-changed", "another-value"],
 )
 def test_the_runbook_promotion_with_another_change_fails(path, spoil):
+    config = (ROOT / prov.RELEASE_PLEASE_CONFIG).read_text(encoding="utf-8")
+    if _config_release_mode(config) == "stable":
+        pytest.skip("the release config is stable: no promotion is pending")
     runner = runbook_promotion((path, spoil))
     with pytest.raises(ValueError, match=f"{path}: changes something other than"):
         prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)

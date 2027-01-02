@@ -61,6 +61,7 @@ HOOK_TRIGGER_PATHS = {
     "ci-gate-routing": "test-support/child_writer.rs",
     "codspeed-routing": "codspeed.yml",
     "homebrew-smoke": "docs/release/distribution.md",
+    "stable-publish-gate": "release-please-config.json",
 }
 
 

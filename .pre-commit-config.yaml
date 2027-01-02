@@ -154,8 +154,9 @@ repos:
         files: ^(\.github/workflows/release(-smoke(-homebrew)?|-candidate-smoke)?\.yml|docs/release/[^/]+\.md|scripts/release_smoke\.py|scripts/release/candidate_smoke\.py|tests/(test_release_smoke|test_release_candidate_smoke_workflow|workflow_expr)\.py)$
       # The stable publish gate: publish-pypi.yml calls release-provenance.yml with
       # require-candidate, and check-stable accepts the runbook's promotion and a smoke run's
-      # evidence job. The tests read parsed YAML and the runbook, and drive the script with
-      # fake git and API answers, so no network or build runs. CI stays the authority.
+      # evidence job. The tests read parsed YAML, the runbook and the release config, and drive
+      # the script with fake git and API answers, so no network or build runs. CI stays the
+      # authority.
       - id: stable-publish-gate
         name: stable publish gate
         entry: >-
@@ -166,7 +167,7 @@ repos:
         files: |
           (?x)^(
             \.github/workflows/(publish-pypi|release-provenance|release-candidate-smoke)\.yml|
-            docs/release/candidates\.md|
+            docs/release/candidates\.md|release-please-config\.json|
             scripts/release_provenance\.py|scripts/ci/check_release_guards\.py|
             tests/(test_publish_pypi_workflow|test_release_provenance|
               test_release_please_config|workflow_expr)\.py
