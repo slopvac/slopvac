@@ -19,7 +19,7 @@
       "id": "word-outside-controlled-vocabulary",
       "name": "Do not use a word this project refuses",
       "message": "\"{match}\" is on this project's word blocklist -- use the replacement the list names, or rewrite the sentence",
-      "what": "Flags a word that the project's word list refuses.",
+      "what": "Flags a word that the project blocklist refuses in the part of speech it has in the sentence. Only noun, verb, adjective and adverb entries of three or more letters, and letters only, take part. Lint skips any other entry, and reports `vocabulary-no-taggable-entries` only when no entry is left.",
       "why": "The project keeps a list of words it refuses, so every reader meets only words the project has chosen. The list may suggest a plainer word.",
       "severity": "warning",
       "scope": "prose",
@@ -45,15 +45,18 @@
       "examples": [
         {
           "bad": "The operator will utilize the retry budget to quickly drain the queue.",
-          "good": "The operator uses the retry budget to drain the queue in under a minute."
+          "good": "The operator uses the retry budget to drain the queue in under a minute.",
+          "note": "Blocklist entry: \"utilize\" as a verb."
         },
         {
           "bad": "Leverage the cache for hot paths.",
-          "good": "Read hot paths from the cache."
+          "good": "Read hot paths from the cache.",
+          "note": "Blocklist entry: \"leverage\" as a verb."
         },
         {
           "bad": "The job facilitates cleanup.",
-          "good": "The job deletes expired rows."
+          "good": "The job deletes expired rows.",
+          "note": "Blocklist entry: \"facilitates\" as a verb."
         }
       ],
       "fix": "Use the replacement the list names. If it names none, say the plain action or thing.",
@@ -133,7 +136,7 @@
       "citation": {
         "source": "ASD-STE100",
         "ste_ref": "9:1.1",
-        "note": "The pair set is ours. It seeds from the specification's own recurring-error table (a factual list of 39 word pairs) and adds software-documentation entries. The substitutions map of this rule holds the pair set. Advisory at relaxed tier because a longer synonym is understood, only inconsistent."
+        "note": "The pair set is ours. It seeds from the specification's own recurring-error table (a factual list of 39 word pairs) and adds software-documentation entries. The substitutions map of this rule holds the pair set. Advisory at relaxed tier because a longer synonym is understood, only inconsistent. A level or default that this note gives for a tier or a profile is from 2.x."
       }
     },
     {
@@ -187,14 +190,14 @@
       "citation": {
         "source": "ASD-STE100",
         "ste_ref": "9:1.1",
-        "note": "Advisory at normal tier: outside a specification the distinction between obligation words is a consistency question rather than a defect, and a document that uses `should` throughout is understood."
+        "note": "Advisory at normal tier: outside a specification the distinction between obligation words is a consistency question rather than a defect, and a document that uses `should` throughout is understood. A level or default that this note gives for a tier or a profile is from 2.x."
       }
     },
     {
       "id": "word-used-in-wrong-part-of-speech",
-      "name": "Use the word only in its permitted part of speech",
-      "message": "\"{match}\" is listed as \"{allowed_pos}\", used here as \"{found_pos}\" -- a reader who learned one use can misread it. Use it as \"{allowed_pos}\", or pick another word",
-      "what": "Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so only a refused word and part of speech pair is a finding.",
+      "name": "Do not use a word in a part of speech the project refuses",
+      "message": "\"{match}\" is on this project's word blocklist as {article} {pos}.",
+      "what": "Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. Only noun, verb, adjective and adverb entries of three or more letters, and letters only, take part. Lint skips any other entry, and reports `vocabulary-no-taggable-entries` only when no entry is left. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so only a refused word and part of speech pair is a finding.",
       "why": "A project refuses a word in one part of speech when readers may not know that use, so a reader or a translator can misread it.",
       "severity": "warning",
       "scope": "prose",
@@ -221,25 +224,26 @@
         {
           "bad": "Test the endpoint with an expired token.",
           "good": "Do a test of the endpoint with an expired token.",
-          "note": "\"Test\" is listed as a noun."
+          "note": "Blocklist entry: \"test\" as a verb."
         },
         {
           "bad": "Log the request ID.",
-          "good": "Write the request ID to the log."
+          "good": "Write the request ID to the log.",
+          "note": "Blocklist entry: \"log\" as a verb."
         },
         {
           "bad": "Flag the request as stale.",
           "good": "Mark the request as stale.",
-          "note": "\"Flag\" is listed as a noun."
+          "note": "Blocklist entry: \"flag\" as a verb."
         }
       ],
-      "fix": "Rewrite so the word has its listed part of speech, or choose a word listed for the use you need.",
+      "fix": "Rewrite so the word has a part of speech the blocklist allows, such as `test` as a noun where the blocklist refuses it as a verb, or choose another word.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
         "source": "ASD-STE100",
         "ste_ref": "9:1.2",
-        "note": "Needs the POS-keyed vocabulary and a part-of-speech tagger. A flat word list cannot express this rule, which is why our schema keys on (word, pos). Advisory at normal because tagger error on imperative-initial verbs is the largest single false-positive source we found."
+        "note": "Needs the blocklist keyed by part of speech and the part-of-speech tagger. A flat word list cannot express this rule, which is why the blocklist schema keys on (word, pos). In 2.x, tagger error on imperative-initial verbs was the largest single false-positive source, so the 2.x normal profile made the rule advisory. 3.0 ships it off, and a project that turns it on sets its level."
       }
     },
     {
@@ -296,9 +300,9 @@
     },
     {
       "id": "verb-or-adjective-form-not-permitted",
-      "name": "Use only permitted word forms",
-      "message": "\"{match}\" is not a listed form of \"{lemma}\" -- readers learned only the listed forms. Use one of them, or rewrite the sentence",
-      "what": "Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so an unlisted inflection is not a finding.",
+      "name": "Do not use a word form the project refuses",
+      "message": "\"{match}\" is on this project's word blocklist as {article} {pos}.",
+      "what": "Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. Only noun, verb, adjective and adverb entries of three or more letters, and letters only, take part. Lint skips any other entry, and reports `vocabulary-no-taggable-entries` only when no entry is left. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so an unlisted inflection is not a finding.",
       "why": "A project refuses a word in one part of speech when readers may not know that use, so a reader or a translator can misread it.",
       "severity": "warning",
       "scope": "prose",
@@ -321,24 +325,27 @@
       "examples": [
         {
           "bad": "The queue is the deletablest of the three resources.",
-          "good": "Of the three resources, the queue takes the fewest steps to delete."
+          "good": "Of the three resources, the queue takes the fewest steps to delete.",
+          "note": "Blocklist entry: \"deletablest\" as an adjective."
         },
         {
           "bad": "The job was rerunned.",
-          "good": "The job ran again."
+          "good": "The job ran again.",
+          "note": "Blocklist entry: \"rerunned\" as a verb."
         },
         {
           "bad": "The new index is usefuller for search.",
-          "good": "The new index is more useful for search."
+          "good": "The new index is more useful for search.",
+          "note": "Blocklist entry: \"usefuller\" as an adjective."
         }
       ],
-      "fix": "Use a listed form of the word. If none fits, rewrite the sentence around a different word.",
+      "fix": "Replace the refused word form with one the blocklist allows, such as `more useful` for `usefuller`, or rewrite the sentence around another word.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
         "source": "ASD-STE100",
         "ste_ref": "9:1.4",
-        "note": "Requires the inflected-form basis of the vocabulary (base, third person singular, past, past participle for verbs; base, comparative, superlative for adjectives), not the headword basis."
+        "note": "Reads the project blocklist, keyed by word and part of speech, and no inflection data: a word form is a finding only when the blocklist lists it in the part of speech that it has in the sentence."
       }
     },
     {

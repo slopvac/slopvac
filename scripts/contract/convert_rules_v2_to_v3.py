@@ -304,7 +304,7 @@ FIX_OVERRIDES = {
     ),
     "ste-words.word-used-in-wrong-part-of-speech": (
         "Rewrite so the word carries its permitted part of speech, or choose a different word.",
-        "Rewrite so the word has its listed part of speech, or choose a word listed for the use you need.",
+        "Rewrite so the word has a part of speech the blocklist allows, such as `test` as a noun where the blocklist refuses it as a verb, or choose another word.",
     ),
     "ste-words.word-used-outside-permitted-sense": (
         "Replace the word with one whose permitted sense matches your intent.",
@@ -312,7 +312,7 @@ FIX_OVERRIDES = {
     ),
     "ste-words.verb-or-adjective-form-not-permitted": (
         "Use a listed form of the word, or rewrite the sentence.",
-        "Use a listed form of the word. If none fits, rewrite the sentence around a different word.",
+        "Replace the refused word form with one the blocklist allows, such as `more useful` for `usefuller`, or rewrite the sentence around another word.",
     ),
     "ste-words.domain-noun-category-membership": (
         "Register the term in a domain-noun category, or replace it with a vocabulary word.",
@@ -360,7 +360,7 @@ FIX_OVERRIDES = {
     ),
     "ste-verbs.verb-form-not-listed": (
         "Use a listed form of the verb.",
-        "Use a listed form of the verb. The simple past or present often does the job.",
+        "Replace the refused verb form with one the blocklist allows, such as the simple past or present, or rewrite the sentence around another verb.",
     ),
     "ste-verbs.complex-tense": (
         "Rewrite in the simple present, simple past, or simple future tense.",
@@ -898,6 +898,14 @@ FIX_OVERRIDES = {
         "State the behaviour. Move the commit, PR or ticket pointer to the change note or the tracker.",
         "State the behavior. Move the commit, PR or ticket pointer to the change note or the tracker.",
     ),
+    "prose-craft.unclear-antecedent": (
+        "Add the noun after the demonstrative.",
+        "When the sentences before leave more than one thing that the demonstrative can point at, add the noun after it.",
+    ),
+    "ste-procedural.instruction-not-imperative": (
+        "Rewrite the step as a direct command to the reader.",
+        "If the sentence tells the reader to act, rewrite it as a direct command, such as `Stop the pump at 90 degrees.` Keep a sentence that states a requirement on a system, or describes it, as it is.",
+    ),
 }
 # Citation notes that name a retired file or a stale fact. The 2.x source is not edited;
 # a note equal to the stale text below is replaced at conversion, and any other note
@@ -1126,15 +1134,16 @@ OVERRIDE_RULE_FIELDS = frozenset(
         "allowlist",
         "examples",
         "message",
+        "name",
         "what",
         "why",
         "exclude_blocks",
         "severity",
     }
 )
-# The 3.x-only rule keys that the 2.x YAML never has: an override adds them, guarded by the
-# hash of an absent value.
-OVERRIDE_TEXT_FIELDS = frozenset({"message", "what", "why"})
+# The rule keys an override must give nonblank text. `what` and `why` are 3.x only: the 2.x
+# YAML never has them, so an override adds them, guarded by the hash of an absent value.
+OVERRIDE_TEXT_FIELDS = frozenset({"message", "name", "what", "why"})
 # The match keys an override may set, each with the matcher kind that owns it. An override
 # never gives a matcher the payload of another kind (docs/contract/rules.md, the match kinds).
 OVERRIDE_MATCH_FIELDS = {
@@ -1274,6 +1283,101 @@ def _apply_fix_override(category_id: str, source: dict, rule: dict) -> dict:
     return {**rule, "fix": override[1]}
 
 
+# Rules whose citation note gives a 2.x level or profile default, by tier or profile, and does
+# not date it. A 3.0 profile sets no rule level (docs/contract/profiles.md, section 1), so
+# such a claim is history: the converter ends the note with ``TWO_X_LEVEL_MARKER``, and the
+# rule page says under a marked note how to set the level. A note that dates its own claim
+# (`In 2.x, ...`) or gives a 3.x level is not listed.
+TWO_X_LEVEL_MARKER = (
+    "A level or default that this note gives for a tier or a profile is from 2.x."
+)
+TWO_X_LEVEL_NOTES = frozenset(
+    {
+        "ai-residue.chat-leakage",
+        "ai-tells-content-shape.fabricated-citations-remainder",
+        "ai-tells-content-shape.over-writing-remainder",
+        "ai-tells-content-shape.unasked-for-rationale",
+        "ai-tells-content-shape.vaporware-description",
+        "ai-tells-formatting.em-dash-density",
+        "ai-tells-formatting.heading-hierarchy",
+        "ai-tells-formatting.title-case-heading",
+        "ai-tells-register.organic-consequence-core",
+        "ai-tells-register.sycophantic-meta-residue",
+        "ai-tells-register.urgency-inflation-core",
+        "ai-tells-structure.cataphoric-lead-in-core",
+        "ai-tells-structure.fragment-question-pivot",
+        "ai-tells-structure.negative-guarantee-core",
+        "ai-tells-structure.vague-attribution-core",
+        "docs-discipline.history-narration",
+        "docs-discipline.internal-refs",
+        "docs-discipline.no-longer-change",
+        "docs-discipline.status-language",
+        "prose-agency.false-agency",
+        "prose-agency.narrator-distance",
+        "prose-craft.acronym-periods",
+        "prose-craft.conflict-markers",
+        "prose-craft.directional-ref",
+        "prose-craft.first-person-plural",
+        "prose-craft.future-tense",
+        "prose-craft.gerund-heading",
+        "prose-craft.hyphens",
+        "prose-craft.latinisms",
+        "prose-craft.link-text",
+        "prose-craft.negative-requirement",
+        "prose-craft.ordinals",
+        "prose-craft.politeness",
+        "prose-craft.unclear-antecedent",
+        "prose-craft.versions",
+        "prose-format.no-unicode-dash",
+        "prose-format.prose-block",
+        "prose-inclusive.ableist",
+        "prose-inclusive.device-assumption",
+        "prose-inflation.apologizing",
+        "prose-inflation.borderline-hype",
+        "prose-inflation.business-jargon",
+        "prose-inflation.document-preamble",
+        "prose-inflation.hedge-stack",
+        "prose-inflation.intensifier",
+        "prose-inflation.slop-lexicon",
+        "prose-inflation.vague-quantifier",
+        "prose-scope.epigram",
+        "prose-scope.implementation-leak",
+        "prose-scope.rejected-alternative",
+        "prose-scope.unrequested-reassurance",
+        "ste-descriptive.paragraph-has-multiple-topics",
+        "ste-descriptive.paragraph-without-related-information",
+        "ste-nouns.multiword-noun-too-long",
+        "ste-practices.ambiguous-preposition-with",
+        "ste-practices.false-friend-term",
+        "ste-practices.latin-abbreviation",
+        "ste-practices.omitted-conjunction-that",
+        "ste-practices.possessive-form-unclear",
+        "ste-practices.unclear-demonstrative-this",
+        "ste-practices.unclear-pronoun",
+        "ste-procedural.note-gives-instruction",
+        "ste-procedural.sentence-too-long-procedural",
+        "ste-punctuation.hyphen-missing-in-compound-modifier",
+        "ste-punctuation.parentheses-misuse",
+        "ste-punctuation.semicolon-used",
+        "ste-safety.risk-level-word-missing-or-wrong",
+        "ste-sentences.missing-article-or-determiner",
+        "ste-sentences.sentence-not-short-or-clear",
+        "ste-verbs.passive-voice",
+        "ste-words.approved-word-substitution",
+        "ste-words.obligation-word-substitution",
+    }
+)
+
+
+def _mark_two_x_level(category_id: str, rule: dict) -> dict:
+    """End the citation note of a rule in ``TWO_X_LEVEL_NOTES`` with the marker."""
+    if f"{category_id}.{rule['id']}" not in TWO_X_LEVEL_NOTES:
+        return rule
+    citation = rule["citation"]
+    note = f"{citation['note'].rstrip()} {TWO_X_LEVEL_MARKER}"
+    return {**rule, "citation": {**citation, "note": note}}
+
+
 def convert_category(category: dict, *, core: bool = True) -> dict:
     """One 2.x category mapping to a v3 category instance.
 
@@ -1307,6 +1411,7 @@ def convert_category(category: dict, *, core: bool = True) -> dict:
     ]
     if core:
         out["rules"] += added_rules(category["id"], {r["id"] for r in category["rules"]})
+        out["rules"] = [_mark_two_x_level(category["id"], r) for r in out["rules"]]
     return out
 
 

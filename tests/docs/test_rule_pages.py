@@ -13,7 +13,9 @@ import re
 import subprocess
 import sys
 import tempfile
+import tomllib
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 import pytest
@@ -22,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "docs"))
 
 import build_site
+from convert_rules_v2_to_v3 import TWO_X_LEVEL_NOTES
 
 
 def _built_catalogue() -> dict:
@@ -234,6 +237,77 @@ def _page_rule(**fields: object) -> dict[str, object]:
         "citation": {"source": "S."},
         **fields,
     }
+
+
+def _toml_blocks(page: str) -> list[dict[str, Any]]:
+    return [tomllib.loads(block) for block in re.findall(r"```toml\n(.*?)```", page, re.S)]
+
+
+def test_a_blocklist_rule_page_gives_the_config_and_blocklist_its_examples_run_under() -> None:
+    rule = _page_rule(
+        id="core:ste-words.demo",
+        kind="vocabulary",
+        match={"kind": "vocabulary", "check": "demo"},
+        examples=[
+            {"bad": "Leverage it.", "good": "Use it.", "note": 'Blocklist entry: "leverage" as a verb.'},
+            {"bad": "An easy fix.", "note": 'Blocklist entry: "easy" as an adjective.'},
+        ],
+    )
+    config, blocklist = _toml_blocks(build_site._rule_page({"title": "C"}, rule))
+    assert config["terms"] == {"blocklists": ["blocklist.toml"]}
+    assert config["rules"] == {"ste-words.demo": "warning"}
+    assert [(e["word"], e["pos"]) for e in blocklist["entries"]] == [
+        ("leverage", "verb"),
+        ("easy", "adjective"),
+    ]
+
+
+def test_a_blocklist_rule_example_without_its_entry_stops_the_build() -> None:
+    rule = _page_rule(kind="vocabulary", match={"kind": "vocabulary", "check": "demo"})
+    with pytest.raises(SystemExit, match="blocklist entry"):
+        build_site._rule_page({"title": "C"}, rule)
+
+
+def test_a_term_casing_rule_page_has_no_blocklist() -> None:
+    rule = _page_rule(kind="vocabulary", match={"kind": "vocabulary", "check": "term-casing"})
+    assert _toml_blocks(build_site._rule_page({"title": "C"}, rule)) == []
+
+
+@pytest.mark.parametrize(
+    ("shipped", "level", "action"),
+    [
+        ({}, "off", "To lower the rule, or to turn it off"),
+        ({"effective_severity": "off"}, "warning", "To turn the rule on"),
+    ],
+)
+def test_a_note_marked_as_a_2x_level_dates_it_and_shows_how_to_set_the_level(
+    shipped: dict[str, str], level: str, action: str
+) -> None:
+    note = f"Advisory at relaxed. {build_site.TWO_X_LEVEL_MARKER}"
+    rule = _page_rule(citation={"source": "S.", "note": note}, **shipped)
+    page = build_site._rule_page({"title": "C"}, rule)
+    assert "A level or default that this note gives for a tier or a profile is from 2.x." in page
+    assert f"A 3.0 profile sets no rule level, so the rule ships as the table at the top says. {action}" in page
+    assert _toml_blocks(page) == [{"rules": {"demo.rule": level}}]
+    assert page.index("Note:") < page.index("```toml")
+
+
+def test_a_note_without_the_2x_marker_shows_no_level_setting() -> None:
+    note = "3.0 ships it as an error under every profile."
+    page = build_site._rule_page({"title": "C"}, _page_rule(citation={"source": "S.", "note": note}))
+    assert _toml_blocks(page) == []
+
+
+def test_every_listed_2x_level_note_of_the_core_catalogue_is_marked() -> None:
+    marked = set()
+    for path in (ROOT / "crates/slopvac-plugin-loader/core/categories").glob("*.json"):
+        category = json.loads(path.read_text(encoding="utf-8"))
+        for rule in category["rules"]:
+            note = (rule.get("citation") or {}).get("note", "")
+            if note.endswith(build_site.TWO_X_LEVEL_MARKER):
+                marked.add(f"{category['id']}.{rule['id']}")
+    assert marked == TWO_X_LEVEL_NOTES
+    assert "ste-practices.latin-abbreviation" in marked
 
 
 def test_a_rule_without_what_or_why_keeps_the_fix_before_the_examples() -> None:

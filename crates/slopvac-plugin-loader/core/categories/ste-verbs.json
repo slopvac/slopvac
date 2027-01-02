@@ -17,9 +17,9 @@
   "rules": [
     {
       "id": "verb-form-not-listed",
-      "name": "Use only listed verb forms",
-      "message": "\"{match}\" is not a listed form of \"{lemma}\" -- readers learned only the listed forms. Use one of them",
-      "what": "Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so an unlisted verb form is not a finding.",
+      "name": "Do not use a verb form the project refuses",
+      "message": "\"{match}\" is on this project's word blocklist as {article} {pos}.",
+      "what": "Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. Only noun, verb, adjective and adverb entries of three or more letters, and letters only, take part. Lint skips any other entry, and reports `vocabulary-no-taggable-entries` only when no entry is left. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so an unlisted verb form is not a finding.",
       "why": "A project refuses a word in one part of speech when readers may not know that use, so a reader or a translator can misread it.",
       "severity": "warning",
       "scope": "prose",
@@ -42,24 +42,27 @@
       "examples": [
         {
           "bad": "The runner had been retrying the request for ten minutes.",
-          "good": "The runner retried the request for ten minutes."
+          "good": "The runner retried the request for ten minutes.",
+          "note": "Blocklist entry: \"retrying\" as a verb."
         },
         {
           "bad": "The key has been rotated.",
-          "good": "The key rotation completed."
+          "good": "The key rotation completed.",
+          "note": "Blocklist entry: \"rotated\" as a verb."
         },
         {
           "bad": "The worker will be draining the queue.",
-          "good": "The worker drains the queue."
+          "good": "The worker drains the queue.",
+          "note": "Blocklist entry: \"draining\" as a verb."
         }
       ],
-      "fix": "Use a listed form of the verb. The simple past or present often does the job.",
+      "fix": "Replace the refused verb form with one the blocklist allows, such as the simple past or present, or rewrite the sentence around another verb.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
         "source": "ASD-STE100",
         "ste_ref": "9:3.1",
-        "note": "Overlaps ste-words/verb-or-adjective-form-not-permitted but scopes to verbs only, where the inflection data is richest. Both read the same vocabulary dataset; a runtime should report only the more specific finding."
+        "note": "Overlaps ste-words.verb-or-adjective-form-not-permitted, which is not limited to verbs. All four vocabulary rules read the same project blocklist, keyed by word and part of speech, and no inflection data. When several of them are on, the sweep runs once, under one of them, so a word is reported once."
       }
     },
     {
@@ -67,7 +70,7 @@
       "name": "Use simple tenses only",
       "message": "complex verb construction \"{match}\" -- stacked tenses are hard to parse and translate. Use the simple present, past or future",
       "what": "Flags a perfect, progressive or future-perfect verb construction.",
-      "why": "Perfect and progressive tenses stack helper verbs in front of the main verb. They are hard for non-native readers and translators, and a simple tense carries the same fact.",
+      "why": "Perfect and progressive tenses stack helper verbs in front of the main verb, which is hard for non-native readers and translators. A simple tense often carries the same fact. When the tense also carries a time, such as a deadline, keep that time in the rewrite.",
       "severity": "error",
       "scope": "sentence",
       "match": {
@@ -193,7 +196,8 @@
         },
         {
           "bad": "By the next release, the flag will have been removed.",
-          "good": "Version 4.0 removes the flag."
+          "good": "The flag goes away by the next release.",
+          "note": "The rewrite keeps the deadline: the flag is gone at the next release or earlier."
         }
       ],
       "fix": "Rewrite the verb in the simple present, past or future tense.",
@@ -401,7 +405,7 @@
       "citation": {
         "source": "ASD-STE100",
         "ste_ref": "9:3.6",
-        "note": "Issue 9 permits the passive in descriptive text only when the actor is genuinely unknown, which is the unknown-agent exception. Tested: the bad examples match and the good examples do not. The allowlist is the false-positive control and it matters: adjectival predicates share the surface shape of a passive (\"is deprecated\" is a state, not an action by a hidden actor), and without the allowlist this rule is the single noisiest in the set. Confidence is highest when the match ends in \"by\", so a runtime should raise severity on that branch and lower it otherwise. The 2026-09-12 audit added the `-en` non-participles (`often`, `open`, `even`, `seven`, ...) to the guard after \"is often useful\" was reported as a passive, and demoted the rule to advisory at normal: it was the largest single finding source on pre-2022 human prose (11.3 per 1,000 words against 4.9 in model prose), every sampled hit was a real passive, and the active-voice contract belongs to the strict profile that STE is for. A second branch reads part-of-speech tags: a form of `be`, then `not`, `n't` or up to two listed adverbs, then a word the tagger reads as `VBN`, outside the same guard and the participles of the allowlist. It finds the negated and irregular passives that the participle list misses (`is not checked`, `was not run`, `is done`, `is paid`). The list stays, because the tagger reads some passives as adjectives (`is emitted`, `is bound`). On the committed eval corpus the findings go from 8.53 to 9.21 per 1,000 words in 483 human documents and from 4.21 to 4.70 in 72 stated-LLM documents. Every match of the list is still reported, and 30 of 32 sampled added matches in those documents were passives."
+        "note": "Issue 9 permits the passive in descriptive text only when the actor is genuinely unknown, which is the unknown-agent exception. Tested: the bad examples match and the good examples do not. The allowlist is the false-positive control and it matters: adjectival predicates share the surface shape of a passive (\"is deprecated\" is a state, not an action by a hidden actor), and without the allowlist this rule is the single noisiest in the set. Confidence is highest when the match ends in \"by\", so a runtime should raise severity on that branch and lower it otherwise. The 2026-09-12 audit added the `-en` non-participles (`often`, `open`, `even`, `seven`, ...) to the guard after \"is often useful\" was reported as a passive, and demoted the rule to advisory at normal: it was the largest single finding source on pre-2022 human prose (11.3 per 1,000 words against 4.9 in model prose), every sampled hit was a real passive, and the active-voice contract belongs to the strict profile that STE is for. A second branch reads part-of-speech tags: a form of `be`, then `not`, `n't` or up to two listed adverbs, then a word the tagger reads as `VBN`, outside the same guard and the participles of the allowlist. It finds the negated and irregular passives that the participle list misses (`is not checked`, `was not run`, `is done`, `is paid`). The list stays, because the tagger reads some passives as adjectives (`is emitted`, `is bound`). On the committed eval corpus the findings go from 8.53 to 9.21 per 1,000 words in 483 human documents and from 4.21 to 4.70 in 72 stated-LLM documents. Every match of the list is still reported, and 30 of 32 sampled added matches in those documents were passives. A level or default that this note gives for a tier or a profile is from 2.x."
       }
     }
   ]

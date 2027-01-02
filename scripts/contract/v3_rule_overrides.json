@@ -243,7 +243,7 @@
   "ai-tells-structure.contrastive-appositive": {
     "why": "3.x only: the 2.x YAML is frozen; the 3.x finding and citation say why the rule fired (owner 2026-12-24). The owner's rule review (2026-12-24, rule 87) sets the rule text. Bead slopvac-sc49.4 (owner 2026-12-24) states a real limit in varied forms in the fix and examples. 3.x also reads `any`, `each` and `every` as the subject's determiner (slopvac-2jwf.6).",
     "source_note_sha256": "7ee6487df569fa6a2b382b6a982869c8df0a7126f3111b6620eec7fb954447af",
-    "note": "The tell: the sentence defines its subject by what it is not (\"A, not B\"), which pads the claim and reads as generated prose. The rewrite varies with the sentence: an A that states the exclusion itself where that keeps the same boundary (\"reads JSON and rejects YAML input\"; \"accepts only JSON\" only if nothing else is accepted), a limit folded into A as a scope or condition, or the mechanism that enforces the boundary. Appositive half of the former contrastive-inversion-frames rule. On 92 public docs the former rule fired five times, all on this form, and none was slop: each stated a real scope or limit. The rule therefore reports a warning, and only at the strict tier. It skips a sentence that the requirement tagger tags, and a negation whose term one of the two sentences before already names (negated-antecedent). The pattern also skips a negated clause with a requirement word (need, needs, require, requires, required, must, should) or inline code that starts after at most 60 characters of the negated clause. The requirement words stay in the pattern because the requirement tagger does not tag need, needs or should, and because 2.x applies no context skips, so the pattern keeps both engines alike. A bounded lookbehind starts the match at the subject, because Vale accepts `\\K` but never fires it. The lookbehind allows 1 to 200 spaces or tabs after the sentence end; a subject after 201 or more finds no start, so the rule stays silent there. The detectors do not cover inline code either: the projection masks inline code, so the requirement tagger cannot see a backticked literal in Markdown, and code-span holds only when the whole match is inside the code span. On the committed eval corpus (351,455 human words, 24,680 stated-LLM words) the rule fires twice on human text (0.0006 per 100 words) and never on LLM text, with or without these skips, and both findings are false positives. At the human rate the LLM side would show 0.14 findings, so its zero cannot tell the two sides apart.",
+    "note": "The tell: the sentence defines its subject by what it is not (\"A, not B\"), which pads the claim and reads as generated prose. The rewrite varies with the sentence: an A that states the exclusion itself where that keeps the same boundary (\"reads JSON and rejects YAML input\"; \"accepts only JSON\" only if nothing else is accepted), a limit folded into A as a scope or condition, or the mechanism that enforces the boundary. Appositive half of the former contrastive-inversion-frames rule. On 92 public docs the former rule fired five times, all on this form, and none was slop: each stated a real scope or limit. In 2.x the rule therefore reported a warning at the strict tier only. 3.0 ships it as a warning in every genre and under every profile. It skips a sentence that the requirement tagger tags, and a negation whose term one of the two sentences before already names (negated-antecedent). The pattern also skips a negated clause with a requirement word (need, needs, require, requires, required, must, should) or inline code that starts after at most 60 characters of the negated clause. The requirement words stay in the pattern because the requirement tagger does not tag need, needs or should, and because 2.x applies no context skips, so the pattern keeps both engines alike. A bounded lookbehind starts the match at the subject, because Vale accepts `\\K` but never fires it. The lookbehind allows 1 to 200 spaces or tabs after the sentence end; a subject after 201 or more finds no start, so the rule stays silent there. The detectors do not cover inline code either: the projection masks inline code, so the requirement tagger cannot see a backticked literal in Markdown, and code-span holds only when the whole match is inside the code span. On the committed eval corpus (351,455 human words, 24,680 stated-LLM words) the rule fires twice on human text (0.0006 per 100 words) and never on LLM text, with or without these skips, and both findings are false positives. At the human rate the LLM side would show 0.14 findings, so its zero cannot tell the two sides apart.",
     "fields": {
       "message": {
         "source_sha256": "1d5a51de8f5c99ff25f1248db966c9c704129fab3eabc6bf8f039df5fda35010",
@@ -2003,7 +2003,7 @@
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Flags a word that the project's word list refuses."
+        "value": "Flags a word that the project blocklist refuses in the part of speech it has in the sentence. Only noun, verb, adjective and adverb entries of three or more letters, and letters only, take part. Lint skips any other entry, and reports `vocabulary-no-taggable-entries` only when no entry is left."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -2018,15 +2018,18 @@
         "value": [
           {
             "bad": "The operator will utilize the retry budget to quickly drain the queue.",
-            "good": "The operator uses the retry budget to drain the queue in under a minute."
+            "good": "The operator uses the retry budget to drain the queue in under a minute.",
+            "note": "Blocklist entry: \"utilize\" as a verb."
           },
           {
             "bad": "Leverage the cache for hot paths.",
-            "good": "Read hot paths from the cache."
+            "good": "Read hot paths from the cache.",
+            "note": "Blocklist entry: \"leverage\" as a verb."
           },
           {
             "bad": "The job facilitates cleanup.",
-            "good": "The job deletes expired rows."
+            "good": "The job deletes expired rows.",
+            "note": "Blocklist entry: \"facilitates\" as a verb."
           }
         ]
       }
@@ -2131,7 +2134,7 @@
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so only a refused word and part of speech pair is a finding."
+        "value": "Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. Only noun, verb, adjective and adverb entries of three or more letters, and letters only, take part. Lint skips any other entry, and reports `vocabulary-no-taggable-entries` only when no entry is left. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so only a refused word and part of speech pair is a finding."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -2139,7 +2142,7 @@
       },
       "message": {
         "source_sha256": "74e884a2fbff2683f4a3181ddd61f3c1585eeb9065193f60a39256e6817b9be6",
-        "value": "\"{match}\" is listed as \"{allowed_pos}\", used here as \"{found_pos}\" -- a reader who learned one use can misread it. Use it as \"{allowed_pos}\", or pick another word"
+        "value": "\"{match}\" is on this project's word blocklist as {article} {pos}."
       },
       "examples": {
         "source_sha256": "e629d94d3badbc8e3045eaea27ac18461fba8c8f1f0401b229ef40077a2e0d4e",
@@ -2147,20 +2150,27 @@
           {
             "bad": "Test the endpoint with an expired token.",
             "good": "Do a test of the endpoint with an expired token.",
-            "note": "\"Test\" is listed as a noun."
+            "note": "Blocklist entry: \"test\" as a verb."
           },
           {
             "bad": "Log the request ID.",
-            "good": "Write the request ID to the log."
+            "good": "Write the request ID to the log.",
+            "note": "Blocklist entry: \"log\" as a verb."
           },
           {
             "bad": "Flag the request as stale.",
             "good": "Mark the request as stale.",
-            "note": "\"Flag\" is listed as a noun."
+            "note": "Blocklist entry: \"flag\" as a verb."
           }
         ]
+      },
+      "name": {
+        "source_sha256": "9e21f3e8b3e079ff2f96affdada7e4623a0f4124a0804ea5cad877b815a5f4ea",
+        "value": "Do not use a word in a part of speech the project refuses"
       }
-    }
+    },
+    "source_note_sha256": "766a4481a1401b495c1bc0380f2e0bc247085e711f65e5c1a168dfa60f5670f5",
+    "note": "Needs the blocklist keyed by part of speech and the part-of-speech tagger. A flat word list cannot express this rule, which is why the blocklist schema keys on (word, pos). In 2.x, tagger error on imperative-initial verbs was the largest single false-positive source, so the 2.x normal profile made the rule advisory. 3.0 ships it off, and a project that turns it on sets its level."
   },
   "ste-words.word-used-outside-permitted-sense": {
     "why": "3.x only: the owner's rule review (2026-12-24, rule 11) sets the rule text, which the frozen 2.x YAML does not carry. The owner's rule review (2026-12-25, slopvac-sc49.19) folds ste-practices.word-sense-incorrect (rule 43) into this rule, with all three of its example pairs.",
@@ -2218,7 +2228,7 @@
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so an unlisted inflection is not a finding."
+        "value": "Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. Only noun, verb, adjective and adverb entries of three or more letters, and letters only, take part. Lint skips any other entry, and reports `vocabulary-no-taggable-entries` only when no entry is left. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so an unlisted inflection is not a finding."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -2226,26 +2236,35 @@
       },
       "message": {
         "source_sha256": "c56fbd5b0345e93b0e0a905f73a93807105a6cc176918341d6b9e6877ed30923",
-        "value": "\"{match}\" is not a listed form of \"{lemma}\" -- readers learned only the listed forms. Use one of them, or rewrite the sentence"
+        "value": "\"{match}\" is on this project's word blocklist as {article} {pos}."
       },
       "examples": {
         "source_sha256": "349c1616c61b7132daf98e9f4f77c1bba38a563a1941f63fa40e47e2ebb9afc5",
         "value": [
           {
             "bad": "The queue is the deletablest of the three resources.",
-            "good": "Of the three resources, the queue takes the fewest steps to delete."
+            "good": "Of the three resources, the queue takes the fewest steps to delete.",
+            "note": "Blocklist entry: \"deletablest\" as an adjective."
           },
           {
             "bad": "The job was rerunned.",
-            "good": "The job ran again."
+            "good": "The job ran again.",
+            "note": "Blocklist entry: \"rerunned\" as a verb."
           },
           {
             "bad": "The new index is usefuller for search.",
-            "good": "The new index is more useful for search."
+            "good": "The new index is more useful for search.",
+            "note": "Blocklist entry: \"usefuller\" as an adjective."
           }
         ]
+      },
+      "name": {
+        "source_sha256": "50627a47dc3dc8976114547d0fcbff1e735e60047dd866c85665b30dc02bd176",
+        "value": "Do not use a word form the project refuses"
       }
-    }
+    },
+    "source_note_sha256": "0136df3f46af2def228f654beffcf0973bb661c85a3ddaef2ddd18ad439ddf27",
+    "note": "Reads the project blocklist, keyed by word and part of speech, and no inflection data: a word form is a finding only when the blocklist lists it in the part of speech that it has in the sentence."
   },
   "ste-words.domain-noun-category-membership": {
     "why": "3.x only: the owner's rule review (2026-12-24, rule 13) sets the rule text, which the frozen 2.x YAML does not carry.",
@@ -2647,7 +2666,7 @@
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so an unlisted verb form is not a finding."
+        "value": "Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. Only noun, verb, adjective and adverb entries of three or more letters, and letters only, take part. Lint skips any other entry, and reports `vocabulary-no-taggable-entries` only when no entry is left. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so an unlisted verb form is not a finding."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -2655,26 +2674,35 @@
       },
       "message": {
         "source_sha256": "053451d49dea8fb29204001d3a355c63b46aebe11019e8c5abcf34bff99a6814",
-        "value": "\"{match}\" is not a listed form of \"{lemma}\" -- readers learned only the listed forms. Use one of them"
+        "value": "\"{match}\" is on this project's word blocklist as {article} {pos}."
       },
       "examples": {
         "source_sha256": "13ebb661928c0910266162dd43e6f843d709eb8f4929111e8cbe8abc2a4c5def",
         "value": [
           {
             "bad": "The runner had been retrying the request for ten minutes.",
-            "good": "The runner retried the request for ten minutes."
+            "good": "The runner retried the request for ten minutes.",
+            "note": "Blocklist entry: \"retrying\" as a verb."
           },
           {
             "bad": "The key has been rotated.",
-            "good": "The key rotation completed."
+            "good": "The key rotation completed.",
+            "note": "Blocklist entry: \"rotated\" as a verb."
           },
           {
             "bad": "The worker will be draining the queue.",
-            "good": "The worker drains the queue."
+            "good": "The worker drains the queue.",
+            "note": "Blocklist entry: \"draining\" as a verb."
           }
         ]
+      },
+      "name": {
+        "source_sha256": "37727738fa6b9e4d8ec8741d4753ea419b627acc386a599742d63698c91722b9",
+        "value": "Do not use a verb form the project refuses"
       }
-    }
+    },
+    "source_note_sha256": "433e73161080427e560cf3170e5396711c0873e47b3a46cee061ac755bafab21",
+    "note": "Overlaps ste-words.verb-or-adjective-form-not-permitted, which is not limited to verbs. All four vocabulary rules read the same project blocklist, keyed by word and part of speech, and no inflection data. When several of them are on, the sweep runs once, under one of them, so a word is reported once."
   },
   "ste-verbs.complex-tense": {
     "why": "3.x only: the owner's rule review (2026-12-24, rule 26) sets the rule text, which the frozen 2.x YAML does not carry. The 3.x pattern reads part-of-speech tags through `pos`, and the note gives what that changed on the eval corpus.",
@@ -2782,7 +2810,7 @@
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Perfect and progressive tenses stack helper verbs in front of the main verb. They are hard for non-native readers and translators, and a simple tense carries the same fact."
+        "value": "Perfect and progressive tenses stack helper verbs in front of the main verb, which is hard for non-native readers and translators. A simple tense often carries the same fact. When the tense also carries a time, such as a deadline, keep that time in the rewrite."
       },
       "message": {
         "source_sha256": "a99a202a7f11d50c9b8b129e6535257ce5d465a8e6a423f6540daa17da0cfb6d",
@@ -2801,7 +2829,8 @@
           },
           {
             "bad": "By the next release, the flag will have been removed.",
-            "good": "Version 4.0 removes the flag."
+            "good": "The flag goes away by the next release.",
+            "note": "The rewrite keeps the deadline: the flag is gone at the next release or earlier."
           }
         ]
       }
@@ -3874,7 +3903,7 @@
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Flags a step that isn't written as a command."
+        "value": "Flags a sentence that opens with a subject and an obligation (`The worker must`, `Each host has to`), with `you`, `the user`, `the operator` or `the reader` before `must`, `should`, `shall`, `will`, `can` or `may`, or with an opener such as `It is necessary to`. It cannot tell a step from a requirement, a description or a forecast, so it also flags `The pump must stop at 90 degrees.` and `You will see the prompt.`"
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -4695,7 +4724,7 @@
     "source_pattern_sha256": "9b7498eace8df80bc47e2946df31cdff9e24b22e6f52df6f796e1aeba7d6d847",
     "pattern": "\\b(?:perform|performs|performed|conduct|conducts|conducted|carry out|carries out|carried out|undertake|undertakes|undertook|effect|effects|effected|achieve|achieves|achieved|do|does|did|make|makes|provide|provides|give|gives|(?:take|takes)(?!\\s+precedence\\b))(?!\\s+(?:(?:a|an|the|any|some|another|every)\\s+)?(?:document|comment|element|segment|environment|argument|fragment|instrument|moment|department|apartment|attachment)s?\\b)\\s+(?:(?:a|an|the|any|some|another|every)\\b)?\\s*(?=(?<noun1>[\\w-]+))\\w*(?:tion|tions|ment|ments|ance|ence|sion|sions|ysis|yses)\\b|\\b(?:make|makes|made) (?:a|the|some|any|another|every) (?:decision|choice|selection|determination|comparison|attempt|request|change)\\b|\\b(?:take|takes|took) (?:a|the|some|any|another|every) (?:look|decision|measurement)\\b|\\b(?:provide|provides|provided) support for\\b|\\b(?:is|are|was|were) (?:responsible for|in charge of) \\w+ing\\b|\\b(?:do|does|did|perform[s]?|make[s]?|carry\\s+out|conduct[s]?|provide[s]?|give[s]?|take[s]?(?!\\s+precedence\\b))(?!\\s+(?:(?:a|an|the|any|some|another|every)\\s+)?(?:document|comment|element|segment|environment|argument|fragment|instrument|moment|department|apartment|attachment)s?\\b)\\s+(?:(?:a|an|the|some|any|another|every)\\b)?\\s*(?=(?<noun2>[\\w-]+))\\w+(?:tion|sion|ment|ance|ence|al)\\b|\\b(?:do|does|did|perform[s]?|carry\\s+out|conduct[s]?)\\s+(?:(?:a|an|the|some|any|another|every)\\s+)?(?:following\\b|(?:warning|reading|accounting|testing|checking|logging|tracking|handling|processing|indexing|rebalancing|sampling|monitoring|reporting|scanning|polling|parsing|sorting|filtering|cleaning)\\b(?=\\s*(?:[.,;:!?)]|$)|\\s+(?:of|when|if|before|after|on|to|for|at)\\b))|\\b(?:make[s]?|provide[s]?|give[s]?|take[s]?)\\s+(?:(?:a|an|some|any|another|every)\\s+(?:warning|reading|accounting|testing|checking|logging|tracking|handling|processing|indexing|rebalancing|sampling|monitoring|reporting|scanning|polling|parsing|sorting|filtering|cleaning)\\b(?=\\s*(?:[.,;:!?)]|$)|\\s+(?:of|when|if|before|after|on|to|for|at)\\b)|(?:the\\s+)?(?:warning|reading|accounting|testing|checking|logging|tracking|handling|processing|indexing|rebalancing|sampling|monitoring|reporting|scanning|polling|parsing|sorting|filtering|cleaning)\\b(?=\\s+of\\b))|\\b(?:perform|performs|performed|conduct|conducts|conducted|carry\\s+out|carries\\s+out|carried\\s+out)\\s+(?:(?:a|an|the|some|any|another|every)\\s+)?(?!(?:nothing|something|anything|everything|morning|evening|ceiling|building|railing|drawing|finding|findings|setting|settings|heading|padding|during|string|spring|swing|bring|sibling|following)\\b)\\w{3,}ing\\b(?=\\s*(?:[.,;:!?)]|$)|\\s+(?:of|and|or|across|in|with|during|between|per|from|by|against|over|within|through|via|as|while|until|into|under|when|if|before|after|on|to|for|at)\\b)|\\b(?:do|does|did)\\s+(?:a|an|the|some|any|another|every)\\s+(?!(?:nothing|something|anything|everything|morning|evening|ceiling|building|railing|drawing|finding|findings|setting|settings|heading|padding|during|string|spring|swing|bring|sibling|following)\\b)\\w{3,}ing\\b(?=\\s*(?:[.,;:!?)]|$)|\\s+(?:of|and|or|across|in|with|during|between|per|from|by|against|over|within|through|via|as|while|until|into|under|when|if|before|after|on|to|for|at)\\b)",
     "source_note_sha256": "446acff09829ba3f5754a153248d98a4439b3810699c5dd4144bd6c24972152a",
-    "note": "SLOP AXIS on a measured base rate: 0.9 hits per 10k words across 147,473 words of human-written technical documentation, against a slop-axis median of 0.8. From Openly's VerbingNouns, widened past its perform/do/run trio to the full light-verb set and anchored so a real noun phrase (\"the validation step\") stays clean. `do`, `make`, `provide`, `give` and `take` count as light verbs only before a noun with a nominalising suffix, which came with the ste-verbs rule that the owner's rule review (2026-12-25) folded into this rule: \"do a verification\" fires, and \"make a backup\" names a real action on a real object and stays clean. `run` is not a light verb: \"run the migration\" names a real action. This is the register prose-density.passive-density measures in aggregate, caught one phrase at a time. Advisory at relaxed: formal-report register is a genre. After a light verb, a word with a nominalising suffix must be tagged as a noun that no noun follows (slopvac-2jwf.5), so `make traditional` and `make a configuration change` stay silent. In the accuracy corpus this drops 26 human and 5 stated-LLM matches, which by one reader's judgement are adjectives, noun modifiers or names.",
+    "note": "SLOP AXIS on a measured base rate: 0.9 hits per 10k words across 147,473 words of human-written technical documentation, against a slop-axis median of 0.8. From Openly's VerbingNouns, widened past its perform/do/run trio to the full light-verb set and anchored so a real noun phrase (\"the validation step\") stays clean. `do`, `make`, `provide`, `give` and `take` count as light verbs only before a noun with a nominalising suffix, which came with the ste-verbs rule that the owner's rule review (2026-12-25) folded into this rule: \"do a verification\" fires, and \"make a backup\" names a real action on a real object and stays clean. `run` is not a light verb: \"run the migration\" names a real action. This is the register prose-density.passive-density measures in aggregate, caught one phrase at a time. 2.x made it advisory at the relaxed tier, because formal-report register is a genre. 3.0 ships it as an error in every genre and under every profile. After a light verb, a word with a nominalising suffix must be tagged as a noun that no noun follows (slopvac-2jwf.5), so `make traditional` and `make a configuration change` stay silent. In the accuracy corpus this drops 26 human and 5 stated-LLM matches, which by one reader's judgement are adjectives, noun modifiers or names.",
     "match_fields": {
       "pos": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -6628,7 +6657,7 @@
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Flags a document where nearly every noun in running prose carries an adjective. Headings, table cells and the bold label that opens a paragraph or a list item are not counted, and a document with fewer than 10 nouns in running prose is not measured."
+        "value": "Flags a document in which the words tagged as adjectives number more than half of the words tagged as common nouns, in running prose. The metric divides the two counts and does not pair an adjective with a noun, so ten adjectives on one noun count as much as one adjective on each of ten nouns. Headings, table cells and the bold label that opens a paragraph or a list item are not counted, and a document with fewer than 10 common nouns in running prose is not measured."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -8196,7 +8225,7 @@
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Flags a demonstrative that points at nothing named."
+        "value": "Flags `This`, `That`, `These` or `Those` at the start of a line, after `.`, `!` or `?`, or after a semicolon, when a verb follows it instead of a noun: a listed verb such as `is`, `means` or `makes`, or a word the tagger reads as a finite verb that agrees with it. It does not read the sentences before, so it also flags a demonstrative whose referent they make plain."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",

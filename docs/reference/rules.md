@@ -109,7 +109,7 @@ Cut decorative modifiers
 - **Part of speech.** The `adjectives_per_noun` metric reads the part-of-speech tags of the text.
 - **Ships as.** warning
 - **Scope.** document
-- **What.** Flags a document where nearly every noun in running prose carries an adjective. Headings, table cells and the bold label that opens a paragraph or a list item are not counted, and a document with fewer than 10 nouns in running prose is not measured.
+- **What.** Flags a document in which the words tagged as adjectives number more than half of the words tagged as common nouns, in running prose. The metric divides the two counts and does not pair an adjective with a noun, so ten adjectives on one noun count as much as one adjective on each of ten nouns. Headings, table cells and the bold label that opens a paragraph or a list item are not counted, and a document with fewer than 10 common nouns in running prose is not measured.
 - **Why.** When every noun wears a modifier, the adjectives that change what the reader does are lost among the decoration.
 - **Fix.** Keep adjectives that change what the reader does. Cut decoration.
 - **Examples.** <https://slopvac.dev/v3/rules/ai-tells-content-shape/adjective-per-noun-spray/>
@@ -1524,9 +1524,9 @@ Name the noun the demonstrative points at
 - **Part of speech.** The `verb` group is tagged `MD`, `VBD`, `VBP` or `VBZ`; the token after the `sg` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `MD`, `VBD` or `VBZ`; the token after the `pl` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `MD`, `VBD` or `VBP`; the token after the `verb` group, past tokens tagged `RB`, `RBR` or `RBS`, is not tagged `MD`, `VBD`, `VBP` or `VBZ`. An entry whose group takes no part in the match passes.
 - **Ships as.** warning
 - **Scope.** prose
-- **What.** Flags a demonstrative that points at nothing named.
+- **What.** Flags `This`, `That`, `These` or `Those` at the start of a line, after `.`, `!` or `?`, or after a semicolon, when a verb follows it instead of a noun: a listed verb such as `is`, `means` or `makes`, or a word the tagger reads as a finite verb that agrees with it. It does not read the sentences before, so it also flags a demonstrative whose referent they make plain.
 - **Why.** `This is why` makes the reader guess what `this` points at.
-- **Fix.** Add the noun after the demonstrative.
+- **Fix.** When the sentences before leave more than one thing that the demonstrative can point at, add the noun after it.
 - **Examples.** <https://slopvac.dev/v3/rules/prose-craft/unclear-antecedent/>
 - **AI register signal.** `none` (unmeasured)
 
@@ -2266,9 +2266,9 @@ Write instructions in the imperative
 - **Part of speech.** The `w1` group is tagged `JJ`, `JJR`, `JJS`, `NN`, `NNS`, `NNP` or `NNPS`; the `w2` group is tagged `JJ`, `JJR`, `JJS`, `NN`, `NNS`, `NNP` or `NNPS`; the `w3` group is tagged `JJ`, `JJR`, `JJS`, `NN`, `NNS`, `NNP` or `NNPS`; the `w4` group is tagged `JJ`, `JJR`, `JJS`, `NN`, `NNS`, `NNP` or `NNPS`; the `w5` group is tagged `JJ`, `JJR`, `JJS`, `NN`, `NNS`, `NNP` or `NNPS`; the `w6` group is tagged `JJ`, `JJR`, `JJS`, `NN`, `NNS`, `NNP` or `NNPS`. An entry whose group takes no part in the match passes.
 - **Ships as.** off (warning when enabled)
 - **Scope.** sentence
-- **What.** Flags a step that isn't written as a command.
+- **What.** Flags a sentence that opens with a subject and an obligation (`The worker must`, `Each host has to`), with `you`, `the user`, `the operator` or `the reader` before `must`, `should`, `shall`, `will`, `can` or `may`, or with an opener such as `It is necessary to`. It cannot tell a step from a requirement, a description or a forecast, so it also flags `The pump must stop at 90 degrees.` and `You will see the prompt.`
 - **Why.** A step written as a statement reads like a description, and the reader can't tell whether it's theirs to do now.
-- **Fix.** Rewrite the step as a direct command to the reader.
+- **Fix.** If the sentence tells the reader to act, rewrite it as a direct command, such as `Stop the pump at 90 degrees.` Keep a sentence that states a requirement on a system, or describes it, as it is.
 - **Suppressible with.** `quotation`, `code-span`, `note-block`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 5.3
 - **Examples.** <https://slopvac.dev/v3/rules/ste-procedural/instruction-not-imperative/>
@@ -2494,7 +2494,7 @@ Use simple tenses only
 - **Ships as.** off (error when enabled)
 - **Scope.** sentence
 - **What.** Flags a perfect, progressive or future-perfect verb construction.
-- **Why.** Perfect and progressive tenses stack helper verbs in front of the main verb. They are hard for non-native readers and translators, and a simple tense carries the same fact.
+- **Why.** Perfect and progressive tenses stack helper verbs in front of the main verb, which is hard for non-native readers and translators. A simple tense often carries the same fact. When the tense also carries a time, such as a deadline, keep that time in the rewrite.
 - **Fix.** Rewrite the verb in the simple present, past or future tense.
 - **Suppressible with.** `quotation`, `code-span`, `changelog-entry`, `status-report`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 3.2
@@ -2519,14 +2519,14 @@ Use the active voice
 
 #### `core:ste-verbs.verb-form-not-listed`
 
-Use only listed verb forms
+Do not use a verb form the project refuses
 
 - **Kind.** vocabulary (a lookup in a word list: the project blocklist or the declared terms)
 - **Ships as.** off (warning when enabled)
 - **Scope.** prose
-- **What.** Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so an unlisted verb form is not a finding.
+- **What.** Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. Only noun, verb, adjective and adverb entries of three or more letters, and letters only, take part. Lint skips any other entry, and reports `vocabulary-no-taggable-entries` only when no entry is left. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so an unlisted verb form is not a finding.
 - **Why.** A project refuses a word in one part of speech when readers may not know that use, so a reader or a translator can misread it.
-- **Fix.** Use a listed form of the verb. The simple past or present often does the job.
+- **Fix.** Replace the refused verb form with one the blocklist allows, such as the simple past or present, or rewrite the sentence around another verb.
 - **Suppressible with.** `identifier-fidelity`, `code-span`, `quotation`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 3.1
 - **Examples.** <https://slopvac.dev/v3/rules/ste-verbs/verb-form-not-listed/>
@@ -2600,14 +2600,14 @@ Do not use slang or jargon as a domain term
 
 #### `core:ste-words.verb-or-adjective-form-not-permitted`
 
-Use only permitted word forms
+Do not use a word form the project refuses
 
 - **Kind.** vocabulary (a lookup in a word list: the project blocklist or the declared terms)
 - **Ships as.** off (warning when enabled)
 - **Scope.** prose
-- **What.** Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so an unlisted inflection is not a finding.
+- **What.** Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. Only noun, verb, adjective and adverb entries of three or more letters, and letters only, take part. Lint skips any other entry, and reports `vocabulary-no-taggable-entries` only when no entry is left. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so an unlisted inflection is not a finding.
 - **Why.** A project refuses a word in one part of speech when readers may not know that use, so a reader or a translator can misread it.
-- **Fix.** Use a listed form of the word. If none fits, rewrite the sentence around a different word.
+- **Fix.** Replace the refused word form with one the blocklist allows, such as `more useful` for `usefuller`, or rewrite the sentence around another word.
 - **Suppressible with.** `identifier-fidelity`, `code-span`, `quotation`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 1.4
 - **Examples.** <https://slopvac.dev/v3/rules/ste-words/verb-or-adjective-form-not-permitted/>
@@ -2636,7 +2636,7 @@ Do not use a word this project refuses
 - **Kind.** vocabulary (a lookup in a word list: the project blocklist or the declared terms)
 - **Ships as.** off (warning when enabled)
 - **Scope.** prose
-- **What.** Flags a word that the project's word list refuses.
+- **What.** Flags a word that the project blocklist refuses in the part of speech it has in the sentence. Only noun, verb, adjective and adverb entries of three or more letters, and letters only, take part. Lint skips any other entry, and reports `vocabulary-no-taggable-entries` only when no entry is left.
 - **Why.** The project keeps a list of words it refuses, so every reader meets only words the project has chosen. The list may suggest a plainer word.
 - **Fix.** Use the replacement the list names. If it names none, say the plain action or thing.
 - **Suppressible with.** `identifier-fidelity`, `code-span`, `quotation`, `registered-domain-term`. Any other reason is reported, not honoured.
@@ -2646,14 +2646,14 @@ Do not use a word this project refuses
 
 #### `core:ste-words.word-used-in-wrong-part-of-speech`
 
-Use the word only in its permitted part of speech
+Do not use a word in a part of speech the project refuses
 
 - **Kind.** vocabulary (a lookup in a word list: the project blocklist or the declared terms)
 - **Ships as.** off (warning when enabled)
 - **Scope.** prose
-- **What.** Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so only a refused word and part of speech pair is a finding.
+- **What.** Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. Only noun, verb, adjective and adverb entries of three or more letters, and letters only, take part. Lint skips any other entry, and reports `vocabulary-no-taggable-entries` only when no entry is left. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so only a refused word and part of speech pair is a finding.
 - **Why.** A project refuses a word in one part of speech when readers may not know that use, so a reader or a translator can misread it.
-- **Fix.** Rewrite so the word has its listed part of speech, or choose a word listed for the use you need.
+- **Fix.** Rewrite so the word has a part of speech the blocklist allows, such as `test` as a noun where the blocklist refuses it as a verb, or choose another word.
 - **Suppressible with.** `identifier-fidelity`, `code-span`, `quotation`, `api-name`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 1.2
 - **Examples.** <https://slopvac.dev/v3/rules/ste-words/word-used-in-wrong-part-of-speech/>

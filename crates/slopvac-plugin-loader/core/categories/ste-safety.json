@@ -48,7 +48,7 @@
       "citation": {
         "source": "ASD-STE100",
         "ste_ref": "9:7.1",
-        "note": "Two halves. Whether a marker is present is mechanizable (a destructive-command detector can require one) but classifying the severity requires knowing the real consequence, so the rule stays judgement. In software documentation the higher marker maps to unrecoverable data loss or a security exposure and the lower one to a recoverable failure; that mapping is our adaptation, since the specification's own split is injury against equipment damage. Enforced at every tier, and the category weight is raised, because a missing warning is the highest-cost defect in a runbook."
+        "note": "Two halves. Whether a marker is present is mechanizable (a destructive-command detector can require one) but classifying the severity requires knowing the real consequence, so the rule stays judgement. In software documentation the higher marker maps to unrecoverable data loss or a security exposure and the lower one to a recoverable failure; that mapping is our adaptation, since the specification's own split is injury against equipment damage. Enforced at every tier, and the category weight is raised, because a missing warning is the highest-cost defect in a runbook. A level or default that this note gives for a tier or a profile is from 2.x."
       }
     },
     {

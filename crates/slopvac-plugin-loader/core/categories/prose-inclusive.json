@@ -75,7 +75,7 @@
       "citation": {
         "source": "Retired Vale style — prose-inclusive/Ableist.yml",
         "url": "https://github.com/srobroek/slopvac/blob/75f3bf9182c3df40197e3c4ead2432d9da01ca7b/vale-styles/prose-inclusive/Ableist.yml",
-        "note": "Two shapes in one rule: a slur applied to a person, and a disability standing in for a shortcoming. The second is the one that reaches technical prose, and it is always replaceable by the plainer word that was meant, which is why the rule is enforced at every tier. `disabled` is deliberately ABSENT: Microsoft's Accessibility rule includes it and fired twice on the source corpus, both times on a config state (\"the rule is disabled\"); Elastic dropped it for the same reason."
+        "note": "Two shapes in one rule: a slur applied to a person, and a disability standing in for a shortcoming. The second is the one that reaches technical prose, and it is always replaceable by the plainer word that was meant, which is why the rule is enforced at every tier. `disabled` is deliberately ABSENT: Microsoft's Accessibility rule includes it and fired twice on the source corpus, both times on a config state (\"the rule is disabled\"); Elastic dropped it for the same reason. A level or default that this note gives for a tier or a profile is from 2.x."
       }
     },
     {
@@ -125,7 +125,7 @@
       "citation": {
         "source": "Retired Vale style — prose-inclusive/DeviceAssumption.yml",
         "url": "https://www.w3.org/WAI/WCAG22/Understanding/",
-        "note": "\"Click the button\" excludes keyboard, touch, and screen-reader users; \"Select the button\" covers all of them and is no longer. Hover has no touch equivalent at all. Enforced at every tier as an accessibility defect, the same disposition as prose-craft.link-text and prose-craft.directional-ref. Bare `click` is deliberately NOT matched: \"a click event\" and \"click-through rate\" are nouns, so the pattern requires the instruction shape (click + on/the/this)."
+        "note": "\"Click the button\" excludes keyboard, touch, and screen-reader users; \"Select the button\" covers all of them and is no longer. Hover has no touch equivalent at all. Enforced at every tier as an accessibility defect, the same disposition as prose-craft.link-text and prose-craft.directional-ref. Bare `click` is deliberately NOT matched: \"a click event\" and \"click-through rate\" are nouns, so the pattern requires the instruction shape (click + on/the/this). A level or default that this note gives for a tier or a profile is from 2.x."
       }
     },
     {

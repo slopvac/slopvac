@@ -385,37 +385,50 @@ fn a_raw_html_block_in_a_block_quote_keeps_exact_positions() {
     assert_eq!(&source[span.start()..span.end()], "request");
 }
 
-#[test]
-fn heavy_fallback_owners_report_a_blocklist_message_without_open_placeholders() {
-    // The shipped vocabulary rules, with the preferred owner and then the next ones off.
+fn core_set() -> slopvac_rules::RuleSet {
     let core = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../slopvac-plugin-loader/core/categories");
-    let owner = "ste-words.word-outside-controlled-vocabulary";
-    let wrong = "ste-words.word-used-in-wrong-part-of-speech";
-    let forms = "ste-words.verb-or-adjective-form-not-permitted";
+    slopvac_rules::RuleSet::load_dir(
+        &slopvac_model::PluginId::new("core").unwrap(),
+        &core,
+        // The core patterns are trusted, as in the embedded core load.
+        &slopvac_rules::CompileOptions {
+            trusted_patterns: true,
+            ..slopvac_rules::CompileOptions::default()
+        },
+    )
+    .unwrap()
+}
+
+/// The shipped vocabulary rules, the preferred owner of the sweep first.
+const SHIPPED: [&str; 4] = [
+    "ste-words.word-outside-controlled-vocabulary",
+    "ste-words.word-used-in-wrong-part-of-speech",
+    "ste-words.verb-or-adjective-form-not-permitted",
+    "ste-verbs.verb-form-not-listed",
+];
+
+/// The core engine with the shipped vocabulary rules in `off` switched off.
+fn core_engine_without(off: &[&str], blocklist: &Blocklist) -> Engine {
+    let mut s = settings();
+    for name in off {
+        s.rule_levels.insert(
+            common::id(&format!("core:{name}")),
+            slopvac_engine::Level::Off,
+        );
+    }
+    Engine::new(vec![core_set()], s)
+        .unwrap()
+        .with_blocklist(blocklist)
+        .unwrap()
+}
+
+#[test]
+fn heavy_fallback_owners_report_a_blocklist_message_without_open_placeholders() {
+    let [owner, wrong, forms, _] = SHIPPED;
     let off_sets: [&[&str]; 3] = [&[owner], &[owner, wrong], &[owner, wrong, forms]];
     for off in off_sets {
-        let set = slopvac_rules::RuleSet::load_dir(
-            &slopvac_model::PluginId::new("core").unwrap(),
-            &core,
-            // The core patterns are trusted, as in the embedded core load.
-            &slopvac_rules::CompileOptions {
-                trusted_patterns: true,
-                ..slopvac_rules::CompileOptions::default()
-            },
-        )
-        .unwrap();
-        let mut s = settings();
-        for name in off {
-            s.rule_levels.insert(
-                common::id(&format!("core:{name}")),
-                slopvac_engine::Level::Off,
-            );
-        }
-        let engine = Engine::new(vec![set], s)
-            .unwrap()
-            .with_blocklist(&list(&[("deploy", "noun")]))
-            .unwrap();
+        let engine = core_engine_without(off, &list(&[("deploy", "noun")]));
         let doc = engine
             .lint(&Input::markdown("a.md", "The deploy failed.\n"))
             .unwrap();
@@ -431,6 +444,57 @@ fn heavy_fallback_owners_report_a_blocklist_message_without_open_placeholders() 
             "off: {off:?}"
         );
     }
+}
+
+/// The rule pages and `slopvac rules` show a rule's `message`, so each shipped blocklist
+/// rule, as the only one on, reports the message its rule states: `{match}` is the word,
+/// `{article}` and `{pos}` the part of speech the blocklist refuses it as. The roster is
+/// read from the shipped matcher declarations, so a new blocklist rule is checked too.
+#[test]
+fn each_shipped_vocabulary_rule_reports_the_message_it_states() {
+    let core = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../slopvac-plugin-loader/core/categories");
+    let blocklist = list(&[("deploy", "noun")]);
+    let mut checked = 0;
+    for file in std::fs::read_dir(core).unwrap() {
+        let text = std::fs::read_to_string(file.unwrap().path()).unwrap();
+        let shipped: Value = serde_json::from_str(&text).unwrap();
+        let cat = shipped["id"].as_str().unwrap();
+        for rule in shipped["rules"].as_array().unwrap() {
+            // A term-casing rule reads the declared terms, not the blocklist.
+            let matcher = &rule["match"];
+            if matcher["kind"] != "vocabulary" || matcher["check"] == "term-casing" {
+                continue;
+            }
+            let qualified = format!("core:{cat}.{}", rule["id"].as_str().unwrap());
+            let rules = [category(cat, std::slice::from_ref(rule))];
+            let engine = Engine::new(vec![ruleset(rules.into())], settings())
+                .unwrap()
+                .with_blocklist(&blocklist)
+                .unwrap();
+            let doc = engine
+                .lint(&Input::markdown("a.md", "The deploy failed.\n"))
+                .unwrap();
+            let reported: Vec<(&str, &str)> = doc
+                .findings
+                .iter()
+                .map(|f| (f.rule_id().as_str(), f.message().as_str()))
+                .collect();
+            let want = rule["message"]
+                .as_str()
+                .unwrap()
+                .replace("{match}", "deploy")
+                .replace("{article}", "a")
+                .replace("{pos}", "noun");
+            assert_eq!(
+                reported,
+                [(qualified.as_str(), want.as_str())],
+                "{qualified}"
+            );
+            checked += 1;
+        }
+    }
+    assert!(checked > 0, "no shipped blocklist rule");
 }
 #[test]
 fn a_multi_line_pre_in_a_block_quote_hides_its_lines() {

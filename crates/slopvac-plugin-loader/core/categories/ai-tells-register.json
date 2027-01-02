@@ -356,7 +356,7 @@
       "ai_signal_source": "catalog",
       "citation": {
         "source": "AI tells catalog — register.md (\"Sycophantic meta-residue\")",
-        "note": "Enforced at every tier for the same reason ai-residue.chat-leakage is: it is session residue, never a register choice. Fully mechanizable as a token list, so no judgement partner; the catalog's own fix names the audit step, which is carried in `fix`. Overlaps upstream ai-tells.SycophancyMarkers, ai-tells.AffirmativeFormulas (kept at error even for source comments in the retired 2.x .vale.ini), and ai-tells.ClosingPleasantries."
+        "note": "Enforced at every tier for the same reason ai-residue.chat-leakage is: it is session residue, never a register choice. Fully mechanizable as a token list, so no judgement partner; the catalog's own fix names the audit step, which is carried in `fix`. Overlaps upstream ai-tells.SycophancyMarkers, ai-tells.AffirmativeFormulas (kept at error even for source comments in the retired 2.x .vale.ini), and ai-tells.ClosingPleasantries. A level or default that this note gives for a tier or a profile is from 2.x."
       }
     },
     {
@@ -489,7 +489,7 @@
       "ai_signal_source": "catalog",
       "citation": {
         "source": "AI tells catalog — register.md (\"Urgency inflation\")",
-        "note": "Mechanizable core, enforced at every tier: the retired 2.x .vale.ini already keeps upstream ai-tells.UrgencyInflation at error even for source comments, so this port inherits that disposition. Stakes asserted to substitute for consequence. Judgement remainder in ai-tells-register.urgency-inflation-remainder."
+        "note": "Mechanizable core, enforced at every tier: the retired 2.x .vale.ini already keeps upstream ai-tells.UrgencyInflation at error even for source comments, so this port inherits that disposition. Stakes asserted to substitute for consequence. Judgement remainder in ai-tells-register.urgency-inflation-remainder. A level or default that this note gives for a tier or a profile is from 2.x."
       }
     },
     {
@@ -580,7 +580,7 @@
       "ai_signal_source": "catalog",
       "citation": {
         "source": "AI tells catalog — register.md (\"Organic-consequence framing\")",
-        "note": "Mechanizable core, enforced at every tier because it erases the agent who chose -- the same defect prose-agency.false-agency and prose-agency.agentless-passive gate at error in every register. Upstream ai-tells.OrganicConsequence covers this and stays enabled. Judgement remainder in ai-tells-register.organic-consequence-remainder."
+        "note": "Mechanizable core, enforced at every tier because it erases the agent who chose -- the same defect prose-agency.false-agency and prose-agency.agentless-passive gate at error in every register. Upstream ai-tells.OrganicConsequence covers this and stays enabled. Judgement remainder in ai-tells-register.organic-consequence-remainder. A level or default that this note gives for a tier or a profile is from 2.x."
       }
     },
     {
