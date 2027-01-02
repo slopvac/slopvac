@@ -68,7 +68,7 @@ The `citation` note keeps only the source and the implementation detail.
   take a finding that has no built-in fix.
 - `metric`: a counted measurement compared with a threshold.
 - `structure`: a block-level check selected by name.
-- `capitalization`: a capitalization style, with words exempt from it.
+- `capitalization`: a capitalization style, with words exempt from it. The schema accepts the styles `sentence`, `title`, `lower` and `upper`, and 3.0 runs only `sentence`.
 - `vocabulary`: a controlled-vocabulary lookup selected by name.
 - `judgement`: a question for a reviewer.
 
@@ -145,6 +145,10 @@ The 2.x engine measures these names: `sentence_words`, `clause_boundaries`, `par
 `passive_ratio`, `hedge_per_100_words`, `abstraction_density`, `concrete_referents_per_paragraph`,
 `paragraph_words_stdev`, `adjectives_per_noun`, `consecutive_bold_colon_bullets`,
 `multiword_noun_words`, `coordinated_items`, `bold_spans_per_1000_words` and `dash_per_1000_words`.
+3.0 measures these 12 names, and no others: `sentence_words`, `clause_boundaries`, `lead_in_words`,
+`paragraph_sentences`, `enumerating_paragraph_words`, `multiword_noun_words`, `coordinated_items`,
+`adjectives_per_noun`, `consecutive_bold_colon_bullets`, `bold_spans_per_1000_words`,
+`dash_per_1000_words` and `pattern_per_1000_words`.
 3.0 measures four of them on part-of-speech tags, for a plugin rule as for a core one:
 
 - `adjectives_per_noun` counts adjectives per common noun, and is 0 in a document with fewer than 10 common nouns;
@@ -152,7 +156,9 @@ The 2.x engine measures these names: `sentence_words`, `clause_boundaries`, `par
 - `coordinated_items` leaves out an item after the first that opens a clause (`and the new worker stopped`). Such an item starts with a subject and then a finite verb. The subject is a run of determiners, possessives, numbers, adjectives, nouns and pronouns that ends in a noun, pronoun or determiner, and adverbs, prepositions and subordinating conjunctions may come before it. A subject and verb later in an item, as in `a loader that it invokes`, leave the item in;
 - `enumerating_paragraph_words` counts a sentence as a series with the `coordinated_items` count, so it changes with it.
 
-A plugin can add a metric. A rule that names a metric nothing measures is reported as unchecked, never as clean.
+A plugin cannot register a metric of its own. A rule that names another metric loads and passes `plugins validate`, but it never runs.
+A lint run with such a rule active reports the warning notice `rule-kind-not-implemented`, which lists the rule in `data.rules`, and the run is incomplete (exit 2).
+To count a phrase or construct of your own, use `pattern_per_1000_words`.
 3.0 adds `pattern_per_1000_words`. It counts the matches of the rule's `match.pattern` in the document's markup, with code blocks, front matter, inline code and HTML comments masked, per 1,000 prose words, as `dash_per_1000_words` does.
 Only this metric takes a `pattern`, and it needs one: a rule file that breaks either half does not load.
 The pattern compiles as written: `(?i)` makes it ignore case.
@@ -165,6 +171,8 @@ In 3.0 the rule names it in `check`.
 
 `capitalization` is new in 3.0.
 2.x has no producer for it: `title-case-heading` is a `pattern` rule.
+The engine runs only the `sentence` style. A rule whose `style` is `title`, `lower` or `upper` loads, but it never runs.
+A lint run with such a rule active reports the warning notice `rule-style-not-implemented`, which lists the rule in `data.rules`, and the run is incomplete (exit 2), as [policies.md](policies.md), section 3.5, defines.
 
 ## PCRE2 patterns
 
