@@ -182,7 +182,7 @@ jobs:
       # the pull request. The tap serves the formula only once that pull request merges, after
       # the release exists (docs/release/candidates.md), so the formula never names missing URLs.
       - name: Open the formula pull request on the tap
-        uses: sjors-agentic/ci-workflows/actions/publish-homebrew@e1598675507374df686fbfb61680cb5abe72acad # v3.14.0
+        uses: sjors-agentic/ci-workflows/actions/publish-homebrew@3a824314def9799e7e9aced630590e0cea259900 # v3.16.0
         with:
           tap: slopvac/homebrew-tap
           kind: formula

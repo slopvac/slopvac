@@ -141,7 +141,7 @@ jobs:
     permissions:
       actions: read
     # yamllint disable-line rule:line-length
-    uses: sjors-agentic/ci-workflows/.github/workflows/release-verified-run.yml@e1598675507374df686fbfb61680cb5abe72acad # v3.14.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/release-verified-run.yml@3a824314def9799e7e9aced630590e0cea259900 # v3.16.0
     with:
       workflow: ts-sdk.yml
       name: ts-sdk-dist
@@ -204,7 +204,7 @@ jobs:
       # ci-workflows package-contents at CIWF_REF: reads each tarball as it is, and packs nothing.
       - name: Check the tarballs ship no agent or tooling path
         env:
-          CIWF_REF: e1598675507374df686fbfb61680cb5abe72acad # v3.14.0
+          CIWF_REF: 3a824314def9799e7e9aced630590e0cea259900 # v3.16.0
           CIWF_MODE: block
           CIWF_PACKAGES: ${{ steps.tarballs.outputs.tarballs }}
           PYTHONPATH: ""
