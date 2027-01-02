@@ -51,7 +51,9 @@ download came from the slopvac release pipeline before you run it. Download the 
 - `gh attestation verify slopvac-x86_64-unknown-linux-gnu.tar.gz -R slopvac/slopvac`
 
 minisign reads the `.minisig` file next to the download and exits non-zero for a changed file or a
-signature from another key. [Signatures](https://github.com/slopvac/slopvac/blob/main/docs/release/distribution.md#signatures)
+signature from another key. It also prints the signed trusted comment, which names the file and the
+release, such as `slopvac-release file:slopvac-x86_64-unknown-linux-gnu.tar.gz version:X.Y.Z`.
+[Signatures](https://github.com/slopvac/slopvac/blob/main/docs/release/distribution.md#signatures)
 describes the key and the trusted comment.
 
 Release builds cover macOS (arm64) and Linux (arm64 and x86_64). Windows needs WSL, because no

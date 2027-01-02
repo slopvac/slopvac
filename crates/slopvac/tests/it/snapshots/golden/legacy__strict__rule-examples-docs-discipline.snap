@@ -397,7 +397,7 @@ expression: document
       "end_line": 5,
       "line": 5,
       "matched_text": "is not yet implemented",
-      "message": "passive voice \"is not yet implemented\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"is not yet implemented\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "error",
       "span": {
@@ -461,7 +461,7 @@ expression: document
       "end_line": 17,
       "line": 17,
       "matched_text": "was previously named",
-      "message": "passive voice \"was previously named\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"was previously named\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "error",
       "span": {
@@ -557,7 +557,7 @@ expression: document
       "end_line": 33,
       "line": 33,
       "matched_text": "is set",
-      "message": "passive voice \"is set\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"is set\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "error",
       "span": {

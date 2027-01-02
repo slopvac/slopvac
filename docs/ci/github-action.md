@@ -27,14 +27,14 @@ The permissions of this workflow are read-only. Some delivery modes need a write
 
 | Delivery | Inputs | Token permission |
 | --- | --- | --- |
-| Annotations (above) | `reporter: annotations`, `sarif: false` | none beyond `contents: read` |
-| Review with suggestions | `reporter: review` or `auto` | `pull-requests: write` |
-| Check run on a push | `reporter: auto` on `push` | `checks: write` |
+| Annotations on a pull request (above) | `reporter: annotations`, `sarif: false` | none beyond `contents: read` |
+| Review with suggestions on a pull request | `reporter: review` or `auto` | `pull-requests: write` |
+| Check run on a push | `reporter: auto`, `review` or `annotations` on `push` | `checks: write` |
 | Code scanning | `sarif: true`, the default | `security-events: write` |
 
 For review comments, pass a token that holds that permission as `github-token`, as the template [`examples/github-workflow-reviewdog.yml`](../../examples/github-workflow-reviewdog.yml) does, so the workflow token stays read-only. The published guide [Report through reviewdog](https://slopvac.dev/v3/guides/reviewdog-setup/) explains it.
 
-`changed-files-only: true` takes its file list from the pull request, so it needs a `pull_request` or `pull_request_target` event. It lints the changed files with these suffixes: `.md`, `.mdx`, `.markdown`, `.txt`, `.rst` and `.html`. When none changed, the lint step passes with zero documents. The steps before it still run, and a failed install or plugin sync still fails the job. The clone must hold the base commit, the head and their merge base. `fetch-depth: 0` is the simple way to get them.
+`changed-files-only: true` takes its file list from the pull request, so it needs a `pull_request` or `pull_request_target` event. It lints the changed files with these suffixes: `.md`, `.mdx`, `.markdown`, `.txt`, `.rst` and `.html`. When none changed, the lint step passes with zero documents. The steps before it still run, and a failed install or plugin sync still fails the job. The clone must hold the base commit, the head and their merge base. `fetch-depth: 0` is the simple way to get them. When a `pull_request` workflow checks out the pull request head, the action also needs the merge commit that GitHub built for the run. It fetches that commit from `origin` when the clone lacks it, so the job must be able to read `origin`.
 
 To lint other inputs, such as `.docx` files, set `changed-files-only: false` and name them in `paths`. Source comments also need comment mode, because the action passes no `--mode` and a source file under a prose config is refused with `input-unsupported` (exit 2). Set `mode = "code-comments"` in the `slopvac.toml` that covers the source files, such as a nested config in the source directory, and name that directory in `paths`.
 
@@ -101,7 +101,7 @@ Delivery is best effort. A failed reviewdog install or post logs a warning, and 
 
 Writing the reports is not best effort. The lint step runs `slopvac lint` once per format: JSON for the gate, then `rdjsonl`, then SARIF and Code Climate unless you turn them off. `reporter: none` stops the posting only, so the step still writes the `rdjsonl` report. When any of those runs ends with a status other than 0 or 1, the job fails.
 
-A `reporter` value outside the four fails the report step. That step runs only when the lint step wrote the `rdjsonl` report. So the value goes unchecked when there is no target path, as with `changed-files-only: true` and no changed prose file. It also goes unchecked when the install or the plugin sync fails, or when the lint step cannot write the report. A target list that yields zero documents, such as a directory with no prose file, still writes the reports and checks the value.
+A `reporter` value outside the four fails the report step, except an empty value, which reads as `auto`. That step runs only when the lint step wrote the `rdjsonl` report. So the value goes unchecked when there is no target path, as with `changed-files-only: true` and no changed prose file. It also goes unchecked when the install or the plugin sync fails, or when the lint step cannot write the report. A target list that yields zero documents, such as a directory with no prose file, still writes the reports and checks the value.
 
 A separate `Sync plugins` step runs before the lint. When the working directory has a `.slopvac/plugins.lock` lockfile, the step runs `slopvac plugins sync`, which installs what the lockfile pins and checks each digest. Without a lockfile, the step prints a notice and passes. The notice does not show that the project needs no plugins. A project that depends on plugins must commit `.slopvac/plugins.lock`, so the step syncs them before the lint, which runs with `--offline`.
 

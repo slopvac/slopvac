@@ -720,8 +720,14 @@ fn pos_line(entries: &[slopvac_rules::PosCondition]) -> Option<String> {
     let text = clauses.join("; ");
     let mut chars = text.chars();
     let first = chars.next()?;
+    let neighbours = if entries.iter().any(|entry| entry.token.is_some()) {
+        " Where the prose block has no such token before or after a group, a condition that the \
+         token is tagged fails, and one that it is not tagged passes."
+    } else {
+        ""
+    };
     Some(format!(
-        "- **Part of speech.** {}{}. An entry whose group takes no part in the match passes.",
+        "- **Part of speech.** {}{}.{neighbours} An entry whose group takes no part in the match passes.",
         first.to_uppercase(),
         chars.as_str()
     ))
@@ -909,8 +915,10 @@ mod tests {
             line,
             "- **Part of speech.** The `verb` group is tagged `VBZ`; the token before the \
              `only` group is not tagged `MD`, `VB`, `VBZ` or ``` `` ```; the token after the \
-             `verb` group, past tokens tagged `RB` or `RBR`, is tagged `VBN`. An entry whose \
-             group takes no part in the match passes.",
+             `verb` group, past tokens tagged `RB` or `RBR`, is tagged `VBN`. Where the prose \
+             block has no such token before or after a group, a condition that the token is \
+             tagged fails, and one that it is not tagged passes. An entry whose group takes \
+             no part in the match passes.",
             "{doc}"
         );
     }

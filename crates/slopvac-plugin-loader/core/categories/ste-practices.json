@@ -267,7 +267,7 @@
       "id": "unclear-demonstrative-this",
       "name": "Give the referent for a bare demonstrative",
       "message": "bare demonstrative \"{match}\" -- it can point at more than one thing. Name what it refers to",
-      "what": "Flags a bare \"this\" or \"that\" with no noun after it.",
+      "what": "Flags \"this\", \"that\", \"these\" or \"those\" with no noun after it, at the start of a line, after `.`, `!` or `?`, or after an opening parenthesis, as in `Those are expensive.` It often reports at the same place as `core:prose-craft.unclear-antecedent`.",
       "why": "A bare \"this\" can point at the last noun, the last sentence or the whole paragraph, and the reader has to guess which.",
       "severity": "suggestion",
       "scope": "sentence",

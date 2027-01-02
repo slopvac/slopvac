@@ -579,7 +579,7 @@ expression: document
       "end_line": 24,
       "line": 24,
       "matched_text": "be made",
-      "message": "passive voice \"be made\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"be made\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "suggestion",
       "span": {

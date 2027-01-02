@@ -552,7 +552,7 @@ expression: document
       "end_line": 17,
       "line": 17,
       "matched_text": "be handled",
-      "message": "passive voice \"be handled\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"be handled\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "suggestion",
       "span": {
@@ -953,7 +953,7 @@ expression: document
       "end_line": 35,
       "line": 35,
       "matched_text": "is currently deployed",
-      "message": "passive voice \"is currently deployed\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"is currently deployed\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "suggestion",
       "span": {
@@ -1028,7 +1028,7 @@ expression: document
       "end_line": 35,
       "line": 35,
       "matched_text": "be removed",
-      "message": "passive voice \"be removed\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"be removed\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "suggestion",
       "span": {

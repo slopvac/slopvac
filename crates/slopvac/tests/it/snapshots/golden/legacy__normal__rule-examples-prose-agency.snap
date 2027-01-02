@@ -445,7 +445,7 @@ expression: document
       "end_line": 13,
       "line": 13,
       "matched_text": "was decided",
-      "message": "passive voice \"was decided\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"was decided\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "suggestion",
       "span": {
@@ -477,7 +477,7 @@ expression: document
       "end_line": 17,
       "line": 17,
       "matched_text": "were made",
-      "message": "passive voice \"were made\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"were made\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "suggestion",
       "span": {
@@ -509,7 +509,7 @@ expression: document
       "end_line": 21,
       "line": 21,
       "matched_text": "is assumed",
-      "message": "passive voice \"is assumed\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"is assumed\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "suggestion",
       "span": {
@@ -525,7 +525,7 @@ expression: document
       "end_line": 23,
       "line": 23,
       "matched_text": "is assumed",
-      "message": "passive voice \"is assumed\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"is assumed\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "suggestion",
       "span": {
@@ -573,7 +573,7 @@ expression: document
       "end_line": 25,
       "line": 25,
       "matched_text": "was agreed",
-      "message": "passive voice \"was agreed\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"was agreed\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "suggestion",
       "span": {
@@ -589,7 +589,7 @@ expression: document
       "end_line": 27,
       "line": 27,
       "matched_text": "was rejected",
-      "message": "passive voice \"was rejected\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"was rejected\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "suggestion",
       "span": {
@@ -605,7 +605,7 @@ expression: document
       "end_line": 27,
       "line": 27,
       "matched_text": "was determined",
-      "message": "passive voice \"was determined\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"was determined\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "suggestion",
       "span": {
@@ -717,7 +717,7 @@ expression: document
       "end_line": 41,
       "line": 41,
       "matched_text": "is recommended",
-      "message": "passive voice \"is recommended\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"is recommended\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "suggestion",
       "span": {
@@ -749,7 +749,7 @@ expression: document
       "end_line": 47,
       "line": 47,
       "matched_text": "are recommended",
-      "message": "passive voice \"are recommended\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"are recommended\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "suggestion",
       "span": {

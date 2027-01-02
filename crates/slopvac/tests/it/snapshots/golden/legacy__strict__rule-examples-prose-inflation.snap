@@ -851,7 +851,7 @@ expression: document
       "end_line": 49,
       "line": 49,
       "matched_text": "is needed",
-      "message": "passive voice \"is needed\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"is needed\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "error",
       "span": {

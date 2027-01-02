@@ -493,7 +493,7 @@ expression: document
       "end_line": 33,
       "line": 33,
       "matched_text": "be managed by",
-      "message": "passive voice \"be managed by\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"be managed by\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "error",
       "span": {

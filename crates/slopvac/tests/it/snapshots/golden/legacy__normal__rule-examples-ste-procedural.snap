@@ -552,7 +552,7 @@ expression: document
       "end_line": 21,
       "line": 21,
       "matched_text": "be revoked",
-      "message": "passive voice \"be revoked\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"be revoked\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "suggestion",
       "span": {
@@ -664,7 +664,7 @@ expression: document
       "end_line": 45,
       "line": 45,
       "matched_text": "is stopped",
-      "message": "passive voice \"is stopped\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"is stopped\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "suggestion",
       "span": {

@@ -13,7 +13,7 @@ One possible rewrite, from a fixture:
 
 <!-- landing: inputs -->
 
-Lint Word, PowerPoint and Excel files without converting them. Each finding names the part of the file and the location that holds it, such as a paragraph, slide or cell. slopvac does not rewrite these files, so you fix them by hand, and it lists the content it skips. See [Office and diagram files](guides/binary-inputs.md).
+Lint Word, PowerPoint and Excel files without converting them. Each finding names the part of the file and the location that holds it, such as a paragraph, slide or cell. slopvac does not rewrite these files, so you fix them by hand, and it reports unsupported parts, such as an embedded object or a chart sheet. See [Office and diagram files](guides/binary-inputs.md).
 
 ## Your agent drafts. *slopvac* briefs it and plans the review. <!-- markdownlint-disable-line MD026 -->
 

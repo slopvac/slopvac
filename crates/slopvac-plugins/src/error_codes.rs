@@ -234,7 +234,7 @@ pub(crate) const HOST_CODES: &[HostCode] = &[
     ),
     HostCode::new(
         "input-unsupported",
-        "The host's existing code for a named input that it does not lint. It also covers a file the user named whose format no enabled extractor reads, such as EPUB or PDF. The document goes in `unchecked`, `data.format` names the detected format (section 5.5.1), and the run exits 2. The binary extraction contract adds no code of its own for it.",
+        "The host's existing code for a named input that it does not lint. It also covers a file the user named whose format no enabled extractor reads, such as EPUB or PDF: that document goes in `unchecked`, and `data.format` names the detected format (section 5.5.1). A named file that never reaches an extractor, such as a `.svg` or `.drawio` file, gets no document: one root warning names its path, with no `data.format`. Either way the run exits 2. The binary extraction contract adds no code of its own for it.",
     ),
     HostCode::new(
         EXTRACT_UNSUPPORTED,

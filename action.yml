@@ -57,7 +57,7 @@ inputs:
     default: "true"
   reporter:
     description: >-
-      auto, review, annotations or none. auto tries a reviewdog pull request
+      auto, review, annotations or none; an empty value reads as auto. auto tries a reviewdog pull request
       review with suggestions for a same-repository pull request, unless the
       workflow actor is `dependabot[bot]` or `renovate[bot]`. When the review
       fails (for example a read-only token), auto falls back to annotations.

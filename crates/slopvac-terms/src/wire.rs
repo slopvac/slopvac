@@ -105,7 +105,7 @@ pub(crate) struct Pattern {
 pub(crate) struct Term {
     /// The canonical spelling. When, trimmed, it holds an uppercase letter or a space, its
     /// occurrences exempt their span from the lexical rules (pattern, token, substitution and
-    /// capitalization rules, spelling included). A lowercase single word exempts nothing.
+    /// capitalization rules). A lowercase single word exempts nothing.
     term: TermText,
     /// More spellings of the term. The same exemption applies to each variant on its own.
     #[schemars(extend("uniqueItems" = true))]

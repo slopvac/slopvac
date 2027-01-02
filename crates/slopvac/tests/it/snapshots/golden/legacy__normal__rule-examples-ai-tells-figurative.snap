@@ -589,7 +589,7 @@ expression: document
       "end_line": 35,
       "line": 35,
       "matched_text": "is unverified",
-      "message": "passive voice \"is unverified\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"is unverified\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "suggestion",
       "span": {

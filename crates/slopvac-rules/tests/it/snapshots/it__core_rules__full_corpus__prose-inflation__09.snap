@@ -1,0 +1,11 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+6299	core:prose-inflation.document-preamble	0..17	"This guide covers"
+6314	core:prose-inflation.document-preamble	0..17	"THIS GUIDE COVERS"
+6315	core:prose-inflation.document-preamble	0..17	"This Guide Covers"
+6316	core:prose-inflation.document-preamble	0..17	"tHIS GUIDE COVERS"
+6323	core:prose-inflation.document-preamble	0..19	"Thiſ guide coverſ"
+6325	core:prose-inflation.document-preamble	5..22	"This guide covers"
+6326	core:prose-inflation.document-preamble	10..27	"This guide covers"

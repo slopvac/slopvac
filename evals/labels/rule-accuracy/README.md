@@ -4,20 +4,20 @@ Hand judgments of rule findings on the committed human eval corpus. One file per
 
 ## Format
 
-Each line is one finding:
+Each line is one finding. Every file has these fields:
 
 - `rule`, `document` (manifest id), `line`, `text`: the finding.
-- `verdict`: `tp` when the matched text narrates a change to the documented artifact in a document body, `fp` otherwise.
-- `silenced_by_change_note_gate`: true when the rule's `change-note` context gate removes the finding.
-- `note`: the reason.
+- `verdict`: `tp` for a true positive and `fp` for a false positive, as the rubric of that rule defines them.
 
-## Rubric
+Most files also give `note`, the reason for the verdict. The section of each file names the other fields that its rows add.
 
-A finding is `tp` when the text tells the reader what the artifact was before, for example a rename or a refactor. It is `fp` when the word describes runtime state ("previously bound"), the reader's earlier step, a person's history, or a changelog page whose purpose is to narrate deltas.
+## docs-discipline.history-narration
 
-## Sample
+Rows add `silenced_by_change_note_gate`, true when the rule's `change-note` context gate removes the finding.
 
-`docs-discipline.history-narration`: every finding (38) on the 219 Markdown documents of the committed corpus, from a run of the engine without the gate. The sample is exhaustive, so it has no seed. Reproduce it with `python -m evals run` and an engine built without the gate.
+Rubric: a finding is `tp` when the text tells the reader what the artifact was before, for example a rename or a refactor. It is `fp` when the word describes runtime state ("previously bound"), the reader's earlier step, a person's history, or a changelog page whose purpose is to narrate deltas.
+
+Sample: every finding (38) on the 219 Markdown documents of the committed corpus, from a run of the engine without the gate. The sample is exhaustive, so it has no seed. Reproduce it with `python -m evals run` and an engine built without the gate.
 
 ## ste-procedural.condition-after-command
 
@@ -53,7 +53,7 @@ Rows add three fields:
 
 ### Sample
 
-The engine was the release build of slopvac 3.0.0-rc.5 from this branch. Its core rules match main at 6c16618fed. The runner in `evals.runner` staged the documents. The sample holds every finding, so it needs no seed.
+The engine was a release build of a development revision before 3.0.0, and each row records the finding that it judged. The runner in `evals.runner` staged the documents. The sample holds every finding, so it needs no seed.
 
 The random stratum has 31 documents from the `vendor-docs:` sources in `evals/sources.toml`. Those sources prefer overview and concept pages.
 

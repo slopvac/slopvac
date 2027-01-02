@@ -44,7 +44,7 @@
 "opt:rules:--config" = { disposition = "preserve", owner = "slopvac-8l4.12.11", note = "Same meaning." }
 "opt:rules:--rules-dir" = { disposition = "remove", owner = "slopvac-8l4.9.1", note = "Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. A 2.x rules directory does not load as a plugin as it is. Convert its rules to 3.0 rule files ([rules.md](../rules.md#converting-2x-rules)). List those files in the `slopvac-plugin.toml` manifest of a data plugin ([writing-plugins.md](../../guides/writing-plugins.md#write-a-data-plugin)). Then add that plugin as a `plugins` entry in `slopvac.toml`." }
 "cmd:explain" = { disposition = "preserve", owner = "slopvac-8l4.12.11", note = "Rule explanation." }
-"opt:explain:rule_id" = { disposition = "migrate", owner = "slopvac-8l4.2.3", note = "IDs gain the plugin namespace; bare 2.x IDs error. `slopvac migrate` rewrites directive IDs." }
+"opt:explain:rule_id" = { disposition = "migrate", owner = "slopvac-8l4.2.3", note = "IDs gain the plugin namespace; bare 2.x IDs error, except the renamed ids `ste-practices.word-sense-incorrect`, `ste-verbs.nominalized-action` and `orwell.unsupported-evaluative`, which are read as their new ids. `slopvac migrate` rewrites directive IDs." }
 "opt:explain:--format" = { disposition = "preserve", owner = "slopvac-8l4.12.11", note = "text, json and md stay." }
 "opt:explain:--profile" = { disposition = "remove", owner = "slopvac-8l4.12.11", note = "Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. Set the `profile` or `styles` key in `slopvac.toml` instead." }
 "opt:explain:--config" = { disposition = "preserve", owner = "slopvac-8l4.12.11", note = "Same meaning." }

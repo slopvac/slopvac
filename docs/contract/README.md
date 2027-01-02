@@ -59,9 +59,11 @@ The schemas in schemas/v3 are generated from the Rust types by slopvac-schemas. 
 3. Run `python3 scripts/generated.py --write --only schemas`. The generator writes the schema
    file and deletes any schema file in `schemas/v3` that no entry generates, so a hand-written
    schema does not survive.
-4. Add its conformance files under `schemas/v3/conformance/<artifact>/`. The harness in
+4. List the file in [`directions.toml`](../../schemas/v3/directions.toml) as `input`, `output` or
+   `both`, so `scripts/contract/schema_compat.py` knows how its enums may grow.
+5. Add its conformance files under `schemas/v3/conformance/<artifact>/`. The harness in
    `tests/contract/test_schemas.py` discovers them, so the harness needs no code change.
-5. Run `task contract`.
+6. Run `task contract`.
 
 ## Prose
 

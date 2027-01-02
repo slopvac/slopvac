@@ -109,7 +109,7 @@ def generate_validation_plugins(
         f"the {_names(published)} SDK{'s' if len(published) > 1 else ''}. "
         "Each has a valid sentinel. The refusal column says what slopvac refuses for a pack; "
         "`none` marks a pack with a sentinel only. The fixture of a pack holds the exact exit "
-        "codes and JSON fields that the test suite checks against the built binary.",
+        "codes and output that the test suite checks against the built binary.",
     ]
     if source_url:
         lines += [

@@ -222,7 +222,10 @@ text_newtype!(
     r"^[A-Za-z_][A-Za-z0-9_]{0,127}(?![\s\S])"
 );
 
-/// Which token a `pos` entry tests, when not the token of its group.
+/// Which token a `pos` entry tests, when not the token of its group: the nearest one before
+/// or after it in the same prose block. With no such token, because the block starts or ends
+/// first or every token on the way is skipped, a `tags` entry fails and a `not_tags` entry
+/// passes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 #[schemars(inline)]
@@ -259,7 +262,7 @@ pub struct PosCondition {
     /// span exactly one token, or the entry fails. An unset optional group passes.
     pub group: GroupName,
     /// Test the nearest token before or after the group's token instead of the group's own
-    /// token. With no such token in the text, `tags` fails and `not_tags` passes.
+    /// token. With no such token in the prose block, `tags` fails and `not_tags` passes.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

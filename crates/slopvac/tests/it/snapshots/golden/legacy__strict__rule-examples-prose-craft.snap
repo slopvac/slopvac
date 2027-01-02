@@ -654,7 +654,7 @@ expression: document
       "end_line": 57,
       "line": 57,
       "matched_text": "be removed",
-      "message": "passive voice \"be removed\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"be removed\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "error",
       "span": {
@@ -670,7 +670,7 @@ expression: document
       "end_line": 59,
       "line": 59,
       "matched_text": "be dropped",
-      "message": "passive voice \"be dropped\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"be dropped\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "error",
       "span": {
@@ -878,7 +878,7 @@ expression: document
       "end_line": 109,
       "line": 109,
       "matched_text": "was added",
-      "message": "passive voice \"was added\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"was added\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "error",
       "span": {
@@ -910,7 +910,7 @@ expression: document
       "end_line": 111,
       "line": 111,
       "matched_text": "was added",
-      "message": "passive voice \"was added\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"was added\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "error",
       "span": {

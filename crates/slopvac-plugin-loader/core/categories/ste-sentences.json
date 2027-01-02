@@ -108,7 +108,7 @@
       "id": "complex-text-not-in-vertical-list",
       "name": "Use a vertical list for complex content",
       "message": "sentence carries {value} coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
-      "what": "Flags a sentence that lists four or more items inline. An item that opens with its own subject and verb is a clause and does not count.",
+      "what": "Flags a sentence that lists four or more items inline, with commas and a closing `and` or `or`. An item after the first that opens with its own subject and verb is a clause and does not count.",
       "why": "A run of four or more items in one sentence hides each item, while a vertical list lets the reader scan them and check each one off.",
       "severity": "warning",
       "scope": "sentence",

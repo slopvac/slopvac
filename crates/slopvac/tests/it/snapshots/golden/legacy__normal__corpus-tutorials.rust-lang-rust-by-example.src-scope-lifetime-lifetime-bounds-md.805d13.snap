@@ -365,7 +365,7 @@ expression: document
       "end_line": 3,
       "line": 3,
       "matched_text": "be bounded",
-      "message": "passive voice \"be bounded\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"be bounded\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "suggestion",
       "span": {

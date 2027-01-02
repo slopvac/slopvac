@@ -493,7 +493,7 @@ expression: document
       "end_line": 21,
       "line": 21,
       "matched_text": "be overstated",
-      "message": "passive voice \"be overstated\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"be overstated\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "suggestion",
       "span": {

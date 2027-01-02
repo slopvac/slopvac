@@ -13,6 +13,7 @@ Each eval answers one question, and each has its own command. The table lists th
 
 | Eval | Question | Command |
 | --- | --- | --- |
+| Rule baseline | How often does each rule of one installed `slopvac` fire, and what changed between two versions? | `uv run python scripts/evals/rule_baseline.py record`, then `compare` (see the [evals README](../../evals/README.md#rule-baseline)) |
 | Rule scorecard | For each rule: recall on seeded defects, precision on labeled findings, false positives on clean controls, and findings per 100 words of human and LLM text. | `task eval-run OUT=results.json` (the engine is `slopvac` on `PATH`, or set `ENGINE`), or `python -m evals run --available --out results.json` on a partial cache, then `python -m evals score results.json --labels evals/labels/labels.jsonl`; without `--labels` the score has no adjudicated precision |
 | A/B | Does a change to the engine or a rule make any rule worse? | `task eval-ab A=a.json B=b.json` (two stored results of `eval-run`) |
 | Differential | Do eight report formats agree on the findings (severity is compared for JSON and text only), does `--fix` settle, and does the engine never panic? No model call. | `python -m evals differential --engine slopvac --out differential.json` (a 3.x `slopvac` on `PATH`, or the path of a build such as `target/release/slopvac`) |
@@ -27,7 +28,7 @@ The differential eval writes its report to the file that `--out` names, and it t
 - The command exits 0 when every check passes, 1 when a check fails and 2 when the run is incomplete. Treat exit 2 as no result.
 - A skipped document that is not in the cache counts as an undocumented skip, so a run on a partial cache exits 2.
 
-A score is a rate with an interval, because the corpus is a sample. For seeded recall and for false positives on controls, the resampling draws root parents, because a document and its variants are correlated. A rate with a wide interval is a rough check, not a ranking.
+Recall, precision and false-positive rates each come with an interval, because the corpus is a sample. The findings per 100 words come without one. For seeded recall and for false positives on controls, the resampling draws root parents, because a document and its variants are correlated. A rate with a wide interval is a rough check, not a ranking.
 
 ## Results that exist
 

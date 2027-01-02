@@ -1248,7 +1248,7 @@
         "kind": "argument"
       },
       "disposition": "migrate",
-      "note": "IDs gain the plugin namespace; bare 2.x IDs error. `slopvac migrate` rewrites directive IDs.",
+      "note": "IDs gain the plugin namespace; bare 2.x IDs error, except the renamed ids `ste-practices.word-sense-incorrect`, `ste-verbs.nominalized-action` and `orwell.unsupported-evaluative`, which are read as their new ids. `slopvac migrate` rewrites directive IDs.",
       "owner": "slopvac-8l4.2.3",
       "test": "n/a"
     },

@@ -365,7 +365,7 @@ expression: document
       "end_line": 7,
       "line": 7,
       "matched_text": "was previously named",
-      "message": "passive voice \"was previously named\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"was previously named\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "error",
       "span": {
