@@ -1,6 +1,6 @@
 {
   ".": "3.0.0-rc.19",
-  "packages/slopvac-plugin": "0.2.1",
+  "packages/slopvac-plugin": "0.2.2",
   "plugins/terms": "0.1.1",
   "packages/slopvac-plugin-ts": "0.1.0"
 }
