@@ -164,7 +164,11 @@ pub(crate) struct BlocklistDocument {
 pub(crate) struct PosForm;
 
 /// One refused word. The word is trimmed and lower-cased on load. A word and part of speech
-/// pair appears once.
+/// pair appears once. The vocabulary rules match only an entry whose part of speech is a noun,
+/// verb, adjective or adverb and whose word is three or more letters and nothing else. Lint
+/// skips any other entry: 2.x had no rule for the other parts of speech, and the tagger
+/// cannot tag a shorter word, or one with a digit or a symbol, reliably. Lint reports
+/// `vocabulary-no-taggable-entries` only when no entry is left to match.
 #[derive(JsonSchema)]
 #[schemars(transform = x_extensions)]
 #[expect(

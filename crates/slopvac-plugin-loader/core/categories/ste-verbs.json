@@ -19,7 +19,7 @@
       "id": "verb-form-not-listed",
       "name": "Do not use a verb form the project refuses",
       "message": "\"{match}\" is on this project's word blocklist as {article} {pos}.",
-      "what": "Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so an unlisted verb form is not a finding.",
+      "what": "Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. Only noun, verb, adjective and adverb entries of three or more letters, and letters only, take part. Lint skips any other entry, and reports `vocabulary-no-taggable-entries` only when no entry is left. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so an unlisted verb form is not a finding.",
       "why": "A project refuses a word in one part of speech when readers may not know that use, so a reader or a translator can misread it.",
       "severity": "warning",
       "scope": "prose",

@@ -2524,7 +2524,7 @@ Do not use a verb form the project refuses
 - **Kind.** vocabulary (a lookup in a word list: the project blocklist or the declared terms)
 - **Ships as.** off (warning when enabled)
 - **Scope.** prose
-- **What.** Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so an unlisted verb form is not a finding.
+- **What.** Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. Only noun, verb, adjective and adverb entries of three or more letters, and letters only, take part. Lint skips any other entry, and reports `vocabulary-no-taggable-entries` only when no entry is left. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so an unlisted verb form is not a finding.
 - **Why.** A project refuses a word in one part of speech when readers may not know that use, so a reader or a translator can misread it.
 - **Fix.** Replace the refused verb form with one the blocklist allows, such as the simple past or present, or rewrite the sentence around another verb.
 - **Suppressible with.** `identifier-fidelity`, `code-span`, `quotation`. Any other reason is reported, not honoured.
@@ -2605,7 +2605,7 @@ Do not use a word form the project refuses
 - **Kind.** vocabulary (a lookup in a word list: the project blocklist or the declared terms)
 - **Ships as.** off (warning when enabled)
 - **Scope.** prose
-- **What.** Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so an unlisted inflection is not a finding.
+- **What.** Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. Only noun, verb, adjective and adverb entries of three or more letters, and letters only, take part. Lint skips any other entry, and reports `vocabulary-no-taggable-entries` only when no entry is left. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so an unlisted inflection is not a finding.
 - **Why.** A project refuses a word in one part of speech when readers may not know that use, so a reader or a translator can misread it.
 - **Fix.** Replace the refused word form with one the blocklist allows, such as `more useful` for `usefuller`, or rewrite the sentence around another word.
 - **Suppressible with.** `identifier-fidelity`, `code-span`, `quotation`. Any other reason is reported, not honoured.
@@ -2636,7 +2636,7 @@ Do not use a word this project refuses
 - **Kind.** vocabulary (a lookup in a word list: the project blocklist or the declared terms)
 - **Ships as.** off (warning when enabled)
 - **Scope.** prose
-- **What.** Flags a word that the project's word list refuses.
+- **What.** Flags a word that the project blocklist refuses in the part of speech it has in the sentence. Only noun, verb, adjective and adverb entries of three or more letters, and letters only, take part. Lint skips any other entry, and reports `vocabulary-no-taggable-entries` only when no entry is left.
 - **Why.** The project keeps a list of words it refuses, so every reader meets only words the project has chosen. The list may suggest a plainer word.
 - **Fix.** Use the replacement the list names. If it names none, say the plain action or thing.
 - **Suppressible with.** `identifier-fidelity`, `code-span`, `quotation`, `registered-domain-term`. Any other reason is reported, not honoured.
@@ -2651,7 +2651,7 @@ Do not use a word in a part of speech the project refuses
 - **Kind.** vocabulary (a lookup in a word list: the project blocklist or the declared terms)
 - **Ships as.** off (warning when enabled)
 - **Scope.** prose
-- **What.** Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so only a refused word and part of speech pair is a finding.
+- **What.** Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. Only noun, verb, adjective and adverb entries of three or more letters, and letters only, take part. Lint skips any other entry, and reports `vocabulary-no-taggable-entries` only when no entry is left. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so only a refused word and part of speech pair is a finding.
 - **Why.** A project refuses a word in one part of speech when readers may not know that use, so a reader or a translator can misread it.
 - **Fix.** Rewrite so the word has a part of speech the blocklist allows, such as `test` as a noun where the blocklist refuses it as a verb, or choose another word.
 - **Suppressible with.** `identifier-fidelity`, `code-span`, `quotation`, `api-name`. Any other reason is reported, not honoured.
