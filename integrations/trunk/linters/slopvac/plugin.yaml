@@ -8,7 +8,7 @@ tools:
       runtime: python
       package: slopvac
       shims: [slopvac]
-      known_good_version: 3.0.0-rc.18 # x-release-please-version
+      known_good_version: 3.0.0-rc.19 # x-release-please-version
 lint:
   files:
     - name: slopvac-prose
@@ -34,7 +34,7 @@ lint:
       direct_configs: [slopvac.toml]
       affects_cache: [slopvac.toml]
       suggest_if: config_present
-      known_good_version: 3.0.0-rc.18 # x-release-please-version
+      known_good_version: 3.0.0-rc.19 # x-release-please-version
       version_command:
         parse_regex: slopvac (\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)
         run: slopvac --version
