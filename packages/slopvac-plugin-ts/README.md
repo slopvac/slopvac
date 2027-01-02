@@ -12,7 +12,7 @@ contract and owns standard output.
 npm install @slopvac/plugin
 ```
 
-The package lists its four platform packages as optional dependencies, each pinned to its own version, and npm installs the one that fits your machine: `@slopvac/plugin-darwin-arm64`, `-linux-arm64-gnu`, `-linux-x64-gnu` or `-linux-x64-musl`. Each release on npm carries a provenance statement that links it to the GitHub Actions run that published it. `npm audit signatures` in your project checks it.
+The package lists its four platform packages as optional dependencies, each pinned to its own version, and npm installs the one that fits your machine: `@slopvac/plugin-darwin-arm64`, `-linux-arm64-gnu`, `-linux-x64-gnu` or `-linux-x64-musl`. Every release after 0.1.0 carries a provenance statement that links it to the GitHub Actions run that published it. 0.1.0, the first release, was published by hand from the tarballs that CI built for it, and carries none. `npm audit signatures` in your project checks the provenance.
 
 ## A plugin
 

@@ -40,6 +40,9 @@ import { PLATFORMS } from "./platforms.mjs";
 export const REGISTRY = "https://registry.npmjs.org/";
 export const REPOSITORY = "git+https://github.com/slopvac/slopvac.git";
 const MAIN = "@slopvac/plugin";
+// npm sends a scoped package to the registry that an npmrc names for its scope even when
+// --registry names another, so every npm call that reaches the registry names both.
+const REGISTRY_ARGS = ["--registry", REGISTRY, `--@slopvac:registry=${REGISTRY}`];
 const ADDON = "package/slopvac-plugin.node";
 // The first npm that publishes through trusted publishing (docs.npmjs.com/trusted-publishers).
 const MIN_NPM = [11, 5, 1];
@@ -136,7 +139,7 @@ const E404 = Symbol("E404");
 
 /** One `npm view` as JSON; E404 when the registry has no such package or version. */
 function view(npm, args) {
-  const done = npm(["view", ...args, "--json", "--registry", REGISTRY]);
+  const done = npm(["view", ...args, "--json", ...REGISTRY_ARGS]);
   let body;
   try {
     body = JSON.parse(done.stdout);
@@ -234,7 +237,7 @@ export function publish(packages, version, { npm }) {
         process.stderr.write(`${pkg.name}@${version} is already on the registry with these bytes; skipped\n`);
         continue;
       }
-      const args = ["publish", pkg.path, "--provenance", "--access", "public", "--registry", REGISTRY];
+      const args = ["publish", pkg.path, "--provenance", "--access", "public", ...REGISTRY_ARGS];
       const done = npm(pkg.backfill ? [...args, "--tag", BACKFILL_TAG] : args, { NPM_CONFIG_USERCONFIG: oidc });
       if (done.status !== 0) {
         throw new ReleaseError(`npm publish ${pkg.file} failed (exit ${done.status}): ${done.stderr.trim()}`);

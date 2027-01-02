@@ -113,7 +113,7 @@ function fakeNpm(registry, { version = "11.21.3", failPublish, beforeWrite } = {
   };
   const publishes = () => calls.filter((c) => c.args[0] === "publish");
   const published = () => publishes().map((c) => ORDER.find((name) => c.args[1].endsWith(file(name))));
-  return { npm, publishes, published };
+  return { npm, calls, publishes, published };
 }
 const distTags = (calls) =>
   calls.map((c) => {
@@ -201,33 +201,21 @@ test("check refuses a missing or an extra file, and a version that is not X.Y.Z"
   assert.throws(() => check("0.3", good), ReleaseError);
 });
 
+// An npmrc that names a registry for the @slopvac scope overrides --registry, so each registry
+// call names the public registry for the scope as well.
+const REGISTRY_ARGS = ["--registry", "https://registry.npmjs.org/", "--@slopvac:registry=https://registry.npmjs.org/"];
+
 test("publish puts each platform package before the main package", () => {
-  const { npm, publishes, published } = fakeNpm(existing());
+  const { npm, calls, publishes, published } = fakeNpm(existing());
   publish(checked, V, { npm });
   assert.deepEqual(published(), ORDER);
   for (const call of publishes()) {
-    assert.deepEqual(call.args.slice(2), ["--provenance", "--access", "public", "--registry", "https://registry.npmjs.org/"]);
+    assert.deepEqual(call.args.slice(2), ["--provenance", "--access", "public", ...REGISTRY_ARGS]);
     assert.equal(call.env.NPM_TOKEN, undefined);
   }
-});
-
-// Trusted publishing cannot make a package's first publish, and this publisher has no token: the
-// owner publishes a new package's first version by hand, then reruns.
-test("a package the registry does not have stops the run before any publish", () => {
-  const registry = existing();
-  delete registry["@slopvac/plugin-linux-x64-musl"];
-  const { npm, published } = fakeNpm(registry);
-  assert.throws(
-    () => publish(checked, V, { npm }),
-    (err) => {
-      assert.deepEqual(
-        err.problems.map(({ file: f, kind }) => [f, kind]),
-        [[file("@slopvac/plugin-linux-x64-musl"), "new"]],
-      );
-      return true;
-    },
-  );
-  assert.deepEqual(published(), []);
+  const views = calls.filter((c) => c.args[0] === "view");
+  assert.ok(views.length >= ORDER.length);
+  for (const call of views) assert.deepEqual(call.args.slice(-4), ["--json", ...REGISTRY_ARGS]);
 });
 
 test("a rerun skips the versions the registry holds with the same bytes", () => {
@@ -317,10 +305,11 @@ test("a release that arrives during another's publish waits for it, so latest en
   }
 });
 
-// The real child processes: a `tar` on PATH and the npm that NPM names record the environment
-// they get. No child gets a token that the job's environment holds.
-test("tar and every npm child get no NPM_TOKEN and no NODE_AUTH_TOKEN", () => {
-  const dir = join(root, "subprocess");
+// The real CLI and child processes: a `tar` on PATH and the npm that NPM names record the
+// environment they get and every npm command. The job's environment holds an NPM_TOKEN and a
+// NODE_AUTH_TOKEN. `registry` maps a package name to {version: integrity}.
+function runPublishCli(label, registry) {
+  const dir = join(root, label);
   mkdirSync(dir);
   const log = join(dir, "env.log");
   const realTar = execFileSync("sh", ["-c", "command -v tar"], { encoding: "utf8" }).trim();
@@ -329,7 +318,6 @@ test("tar and every npm child get no NPM_TOKEN and no NODE_AUTH_TOKEN", () => {
     tar,
     `#!/bin/sh\nprintf 'tar %s %s\\n' "\${NPM_TOKEN-none}" "\${NODE_AUTH_TOKEN-none}" >> "$FAKE_LOG"\nexec ${realTar} "$@"\n`,
   );
-  const registry = Object.fromEntries(Object.entries(existing()).map(([name, pkg]) => [name, pkg.versions]));
   writeFileSync(join(dir, "registry.json"), JSON.stringify(registry));
   const npm = join(dir, "npm");
   writeFileSync(
@@ -364,8 +352,14 @@ console.log(JSON.stringify(field === "versions" ? versions : versions.at(-1)));
       FAKE_REGISTRY: join(dir, "registry.json"),
     },
   });
-  assert.equal(done.status, 0, done.stderr);
-  const lines = readFileSync(log, "utf8").trim().split("\n");
+  return { ...done, lines: readFileSync(log, "utf8").trim().split("\n") };
+}
+const registryVersions = (registry) =>
+  Object.fromEntries(Object.entries(registry).map(([name, pkg]) => [name, pkg.versions]));
+
+test("tar and every npm child get no NPM_TOKEN and no NODE_AUTH_TOKEN", () => {
+  const { status, stderr, lines } = runPublishCli("subprocess", registryVersions(existing()));
+  assert.equal(status, 0, stderr);
   assert.deepEqual(
     lines.filter((line) => line.startsWith("tar ")),
     Array(5).fill("tar none none"),
@@ -375,4 +369,20 @@ console.log(JSON.stringify(field === "versions" ? versions : versions.at(-1)));
     [],
   );
   assert.equal(lines.filter((line) => line.startsWith("npm publish ")).length, 5);
+});
+
+// Trusted publishing cannot make a package's first publish, and the publisher uses no token for
+// one even when the job's environment holds NPM_TOKEN: the owner publishes a new package's first
+// version by hand, then reruns. The missing package comes after platform packages the registry
+// has, so a run that published in order up to it would already have written.
+test("a package the registry does not have stops the run before any publish, with NPM_TOKEN set", () => {
+  const registry = existing();
+  delete registry["@slopvac/plugin-linux-x64-musl"];
+  const { status, stderr, lines } = runPublishCli("first-publish", registryVersions(registry));
+  assert.equal(status, 1, stderr);
+  assert.match(stderr, /@slopvac\/plugin-linux-x64-musl is not on the registry yet: publish its first version by hand/);
+  assert.deepEqual(
+    lines.filter((line) => line.startsWith("npm publish ")),
+    [],
+  );
 });
