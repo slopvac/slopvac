@@ -1,5 +1,28 @@
 # Changelog
 
+## [3.0.0-rc.19](https://github.com/slopvac/slopvac/compare/rc/v3.0.0-rc.18...rc/v3.0.0-rc.19) (2027-01-02)
+
+
+### Features
+
+* **rules:** restore superficial-ing-analysis and add trailing-participle-clause ([#1960](https://github.com/slopvac/slopvac/issues/1960)) ([dfed66f](https://github.com/slopvac/slopvac/commit/dfed66f828d4c0374dcda8aa5d9e399de5e9da24))
+
+
+### Bug Fixes
+
+* **release:** require a smoke-tested candidate for stable PyPI publish ([#1953](https://github.com/slopvac/slopvac/issues/1953)) ([f8265bd](https://github.com/slopvac/slopvac/commit/f8265bde2dcb21e6c463807d368b12088e7ebabf))
+* **rules:** conditional messages for instruction-not-imperative and unclear-antecedent ([#1957](https://github.com/slopvac/slopvac/issues/1957)) ([ebd67b1](https://github.com/slopvac/slopvac/commit/ebd67b150c35defdb85a208a47e60b7e60c0ead7))
+
+
+### Documentation
+
+* correct the trust, plugin and security contract text found by the docs council ([#1952](https://github.com/slopvac/slopvac/issues/1952)) ([ada5313](https://github.com/slopvac/slopvac/commit/ada531307ef9fb024ff2901d1db49a83c19e6e67))
+* fix the docs-council findings in the guides and README ([#1951](https://github.com/slopvac/slopvac/issues/1951)) ([9e4d6a0](https://github.com/slopvac/slopvac/commit/9e4d6a0eb3680f11a3e21f5766545921045f9a61))
+* **release:** make the release runbooks match the workflows ([#1949](https://github.com/slopvac/slopvac/issues/1949)) ([65d9544](https://github.com/slopvac/slopvac/commit/65d95444e38616e29574969411b31b16596febb5))
+* **release:** say the immutable ruleset covers the SDK tags ([c0c5bea](https://github.com/slopvac/slopvac/commit/c0c5bea86cc1061aea6115805826af93ff9c8e39))
+* **release:** SDK release tags are immutable ([#1955](https://github.com/slopvac/slopvac/issues/1955)) ([c0c5bea](https://github.com/slopvac/slopvac/commit/c0c5bea86cc1061aea6115805826af93ff9c8e39))
+* **rules:** fix the docs-council findings on the rule reference pages ([#1956](https://github.com/slopvac/slopvac/issues/1956)) ([be2fb03](https://github.com/slopvac/slopvac/commit/be2fb03e7cf2e86059dbdb93ab229dc38bd7f583))
+
 ## [3.0.0-rc.18](https://github.com/slopvac/slopvac/compare/rc/v3.0.0-rc.17...rc/v3.0.0-rc.18) (2027-01-02)
 
 
