@@ -19,11 +19,11 @@
 // the package's `latest` or below any X.Y.Z version the registry holds (an earlier release rerun
 // after a later one) publishes under the `backfill` dist-tag, so `latest` stays where it is. This
 // lookup is not atomic with the publish, so publish-ts-sdk.yml runs one publish at a time across
-// all tags. A package the registry does not have yet
-// is a first publish, which npm's trusted publishing cannot do (npm/cli#8544): only that npm
-// publish child gets the NPM_TOKEN secret, and without it nothing is published. No tar child and
-// no other npm child gets it; every other publish authenticates through trusted publishing
-// (OIDC) alone.
+// all tags. Every publish authenticates through trusted
+// publishing (OIDC) alone: no tar or npm child gets a token. Trusted publishing cannot make a
+// package's first publish (npm/cli#8544), so a package the registry does not have yet stops the
+// run before it publishes any; the owner publishes that first version by hand and reruns
+// (docs/release/maintainer-setup.md).
 //
 // Exit 0 on success, 1 on a failed check or publish, 2 on a usage error.
 
@@ -40,6 +40,9 @@ import { PLATFORMS } from "./platforms.mjs";
 export const REGISTRY = "https://registry.npmjs.org/";
 export const REPOSITORY = "git+https://github.com/slopvac/slopvac.git";
 const MAIN = "@slopvac/plugin";
+// npm sends a scoped package to the registry that an npmrc names for its scope even when
+// --registry names another, so every npm call that reaches the registry names both.
+const REGISTRY_ARGS = ["--registry", REGISTRY, `--@slopvac:registry=${REGISTRY}`];
 const ADDON = "package/slopvac-plugin.node";
 // The first npm that publishes through trusted publishing (docs.npmjs.com/trusted-publishers).
 const MIN_NPM = [11, 5, 1];
@@ -136,7 +139,7 @@ const E404 = Symbol("E404");
 
 /** One `npm view` as JSON; E404 when the registry has no such package or version. */
 function view(npm, args) {
-  const done = npm(["view", ...args, "--json", "--registry", REGISTRY]);
+  const done = npm(["view", ...args, "--json", ...REGISTRY_ARGS]);
   let body;
   try {
     body = JSON.parse(done.stdout);
@@ -195,9 +198,9 @@ function requireNpm(npm) {
 /**
  * Look every package up on the registry before any write: each gets its registry state and
  * whether `version` publishes under BACKFILL_TAG. A version the registry holds with other bytes, or a
- * first publish without `token`, stops the run here.
+ * package the registry does not have, stops the run here.
  */
-function publishPlan(packages, version, { npm, token }) {
+function publishPlan(packages, version, npm) {
   const plan = packages.map((pkg) => {
     const found = registryState(npm, pkg.name, version);
     // npm refuses an implicit `latest` below a published version, so a rerun of an earlier
@@ -207,37 +210,35 @@ function publishPlan(packages, version, { npm, token }) {
   const problems = [];
   for (const pkg of plan) {
     if (pkg.state === "published" && pkg.registryIntegrity !== pkg.integrity) {
-      problems.push(`${pkg.name}@${version} is on the registry, and its tarball differs from ${pkg.file}`);
+      const detail = `${pkg.name}@${version} is on the registry, and its tarball differs from ${pkg.file}`;
+      problems.push({ file: pkg.file, kind: "differs", detail });
     }
-    if (pkg.state === "new" && !token) {
-      problems.push(`${pkg.name} is not on the registry yet: its first publish needs the NPM_TOKEN secret`);
+    if (pkg.state === "new") {
+      const detail = `${pkg.name} is not on the registry yet: publish its first version by hand, then rerun (docs/release/maintainer-setup.md)`;
+      problems.push({ file: pkg.file, kind: "new", detail });
     }
   }
-  if (problems.length > 0) throw new ReleaseError(problems.join("\n"));
+  if (problems.length > 0) throw new ReleaseError(problems.map((p) => p.detail).join("\n"), problems);
   return plan;
 }
 
-/** Publish `packages`, the result of `check`, at `version`; `token` reaches only a first publish. */
-export function publish(packages, version, { npm, token }) {
+/** Publish `packages`, the result of `check`, at `version`. */
+export function publish(packages, version, { npm }) {
   requireNpm(npm);
-  const plan = publishPlan(packages, version, { npm, token });
+  const plan = publishPlan(packages, version, npm);
 
   const config = mkdtempSync(join(tmpdir(), "slopvac-plugin-npmrc-"));
   try {
-    // npm expands ${NPM_TOKEN} itself, so the token never reaches a file.
+    // A userconfig that names the registry alone, so no token of another npmrc reaches a publish.
     const oidc = join(config, "oidc.npmrc");
-    const bootstrap = join(config, "token.npmrc");
     writeFileSync(oidc, `registry=${REGISTRY}\n`, { mode: 0o600 });
-    writeFileSync(bootstrap, `registry=${REGISTRY}\n//registry.npmjs.org/:_authToken=\${NPM_TOKEN}\n`, { mode: 0o600 });
     for (const pkg of plan) {
       if (pkg.state === "published") {
         process.stderr.write(`${pkg.name}@${version} is already on the registry with these bytes; skipped\n`);
         continue;
       }
-      const first = pkg.state === "new";
-      const env = first ? { NPM_CONFIG_USERCONFIG: bootstrap, NPM_TOKEN: token } : { NPM_CONFIG_USERCONFIG: oidc };
-      const args = ["publish", pkg.path, "--provenance", "--access", "public", "--registry", REGISTRY];
-      const done = npm(pkg.backfill ? [...args, "--tag", BACKFILL_TAG] : args, env);
+      const args = ["publish", pkg.path, "--provenance", "--access", "public", ...REGISTRY_ARGS];
+      const done = npm(pkg.backfill ? [...args, "--tag", BACKFILL_TAG] : args, { NPM_CONFIG_USERCONFIG: oidc });
       if (done.status !== 0) {
         throw new ReleaseError(`npm publish ${pkg.file} failed (exit ${done.status}): ${done.stderr.trim()}`);
       }
@@ -249,8 +250,7 @@ export function publish(packages, version, { npm, token }) {
 }
 
 // The job's environment minus NPM_TOKEN, NODE_AUTH_TOKEN and every variable whose name holds
-// `_authToken`: the environment of each tar and npm child. `extra` adds the one credential a
-// publish may use.
+// `_authToken`: the environment of each tar and npm child. `extra` adds a publish's userconfig.
 function childEnv(extra = {}) {
   const base = Object.fromEntries(
     Object.entries(process.env).filter(
@@ -283,7 +283,7 @@ export function main(argv) {
     const done =
       command === "check"
         ? check(version, resolve(dir))
-        : publish(check(version, resolve(dir)), version, { npm: runNpm, token: process.env.NPM_TOKEN || undefined });
+        : publish(check(version, resolve(dir)), version, { npm: runNpm });
     for (const pkg of done) process.stdout.write(`${pkg.path}\n`);
     return 0;
   } catch (err) {

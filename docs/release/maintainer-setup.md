@@ -59,32 +59,79 @@ In Settings, Environments, `pypi`:
 6. Add the one-time bootstrap token: a crates.io token scoped to `publish-new` for the crate name `slopvac-plugin` that expires within one day, stored as the environment secret `CARGO_REGISTRY_TOKEN` in `crates-io`, never as a repository secret. Create it yourself; no agent creates it. The exception is recorded in [engineering standards](../engineering.md#approved-departures).
 7. Revoke the token at crates.io after the first publish, and delete the environment secret.
 
+To publish, run `publish-crates.yml` on the release tag (the tag of the exact crate version: `v3.0.0` or `rc/v3.0.0-rc.N`) with `dry-run` off, and approve the deployment. Who dispatches follows step 3: another eligible account when self-review is prevented, the owner otherwise. The first publish also sets `bootstrap-token` on. Every later publish leaves it off, and the job exchanges its OIDC token for a short-lived crates.io token with the pinned `rust-lang/crates-io-auth-action`. Pull requests that touch the crate run `cargo publish --dry-run` with no secret and no OIDC token.
+
 ## npm trusted publishing
 
-`publish-ts-sdk.yml` publishes the TypeScript plugin SDK to npm: `@slopvac/plugin`, `@slopvac/plugin-darwin-arm64`, `@slopvac/plugin-linux-arm64-gnu`, `@slopvac/plugin-linux-x64-gnu` and `@slopvac/plugin-linux-x64-musl` ([the TypeScript plugin SDK on npm](distribution.md#the-typescript-plugin-sdk-on-npm)). Its `npm` job runs in the `npm` environment and needs npm 11.5.1 or later, which the pinned node ships. The owner does these steps by hand, in this order, before the SDK's first release PR merges. Steps 2 to 4 are done, and the `NPM_TOKEN` secret of step 5 exists (checked 2027-01-02). The token's npm settings were not recorded then, so step 6 checks them before the approval. Steps 1 and 6 to 8 remain. GitHub creates a missing environment without protection rules the first time a job names it. When you set the environment up again, finish steps 2 to 4 before any run reaches the `npm` job.
+`publish-ts-sdk.yml` publishes the TypeScript plugin SDK to npm: `@slopvac/plugin`, `@slopvac/plugin-darwin-arm64`, `@slopvac/plugin-linux-arm64-gnu`, `@slopvac/plugin-linux-x64-gnu` and `@slopvac/plugin-linux-x64-musl` ([the TypeScript plugin SDK on npm](distribution.md#the-typescript-plugin-sdk-on-npm)). Its `npm` job runs in the `npm` environment and needs npm 11.5.1 or later, which the pinned node ships. The owner published 0.1.0 of the five packages by hand. The `npm` environment holds no secret (checked 2027-01-02), and no workflow reads an npm token.
+
+The one-time setup of the organisation and the environment is below. GitHub creates a missing environment without protection rules the first time a job names it. When you set the environment up again, finish steps 2 to 4 before any run reaches the `npm` job.
 
 1. Create the npm organisation `slopvac` at <https://www.npmjs.com/org/create>, or confirm that your npm account can publish to the `@slopvac` scope. Turn on two-factor authentication for the account.
 2. Create the `npm` environment in Settings, Environments, and set required reviewers to the owner.
 3. Turn off "Allow administrators to bypass configured protection rules". Set prevent self-review as for [the `crates-io` environment](#the-crates-io-environment).
-4. Under deployment branches and tags, select the selected-refs option and allow only the `slopvac-plugin-ts-v*` tag pattern. Allow no branch.
-5. Add the one-time bootstrap token: an npm granular access token with read and write access to the `@slopvac` scope, the shortest expiry npm offers, and Bypass 2FA selected. The first publish runs unattended and cannot enter a one-time password, so without Bypass 2FA npm refuses it. Select Bypass 2FA on this token only, and keep two-factor authentication on for the account. Store the token as the environment secret `NPM_TOKEN` in `npm`, never as a repository secret. Create it yourself; no agent creates it. npm trusted publishing cannot make a package's first publish ([npm/cli#8544](https://github.com/npm/cli/issues/8544)): npm configures a trusted publisher in the settings of a package that exists. The exception is recorded in [engineering standards](../engineering.md#approved-departures).
-6. Before the approval, open the token under Access Tokens on npmjs.com and check that it has Bypass 2FA, read and write access to the `@slopvac` scope only, and an expiry that has not passed. If a setting differs, create a new token as in step 5, store it as `NPM_TOKEN`, and revoke the old one. Then merge the SDK's release PR, and approve the `npm` deployment of the `publish-ts-sdk.yml` run that its tag starts. `scripts/publish.mjs` gives the token to the `npm publish` of each package the registry does not have yet, and to no other process.
-7. On npmjs.com, open the settings of each of the five packages and add a trusted publisher for GitHub Actions:
+4. Under deployment branches and tags, select the selected-refs option and allow only the `slopvac-plugin-ts-v*` tag pattern. Allow no branch. Add no secret to the environment.
 
-   | Field | Value |
-   | --- | --- |
-   | Organization or user | `slopvac` |
-   | Repository | `slopvac` |
-   | Workflow filename | `publish-ts-sdk.yml` |
-   | Environment name | `npm` |
-   | Allowed actions | `npm publish` |
+Each package has this trusted publisher for GitHub Actions, in its settings on npmjs.com:
 
-   npm expires a trusted publisher that makes no publish within 2 days of its creation. So add it when a later release PR of the SDK is ready to merge, or add it again after it expires.
-8. Revoke the token at npm after the first publish, and delete the environment secret. In each package's settings, select "Require two-factor authentication and disallow tokens", so only the trusted publisher can publish.
+| Field | Value |
+| --- | --- |
+| Organization or user | `slopvac` |
+| Repository | `slopvac` |
+| Workflow filename | `publish-ts-sdk.yml` |
+| Environment name | `npm` |
+| Allowed actions | `npm publish` |
 
-Repositories created after 2026-07-15 send an immutable OIDC subject claim, and `slopvac/slopvac` does. npm rejected some such publishes with `package not found` in [npm/cli#9969](https://github.com/npm/cli/issues/9969), still open when this setup was written. If a publish through the trusted publisher fails that way, the run stops at that package, before the packages that follow it in the order; `scripts/publish.mjs` never gives the token to a package that exists. Check the trusted publisher fields against the table, then rerun the `npm` job, which skips the versions already published.
+npm expires a trusted publisher that makes no successful publish within 2 days of its creation ([trusted publishing](https://docs.npmjs.com/trusted-publishers)). Until a trusted publisher has published once, check it with `npm trust list <package>` when a release PR of the SDK is ready to merge. Revoke an expired one with `npm trust revoke --id <id> <package>`, then add it again.
 
-To publish, run `publish-crates.yml` on the release tag (the tag of the exact crate version: `v3.0.0` or `rc/v3.0.0-rc.N`) with `dry-run` off, and approve the deployment. Who dispatches follows step 3: another eligible account when self-review is prevented, the owner otherwise. The first publish also sets `bootstrap-token` on. Every later publish leaves it off, and the job exchanges its OIDC token for a short-lived crates.io token with the pinned `rust-lang/crates-io-auth-action`. Pull requests that touch the crate run `cargo publish --dry-run` with no secret and no OIDC token.
+Repositories created after 2026-07-15 send an immutable OIDC subject claim, and `slopvac/slopvac` does. npm rejected some such publishes with `package not found` in [npm/cli#9969](https://github.com/npm/cli/issues/9969), still open when this setup was written. If a publish through the trusted publisher fails that way, the run stops at that package, before the packages that follow it in the order. Check the trusted publisher fields against the table, then rerun the `npm` job, which skips the versions already published.
+
+### A new npm package
+
+npm trusted publishing cannot make a package's first publish ([npm/cli#8544](https://github.com/npm/cli/issues/8544)): npm configures a trusted publisher in the settings of a package that exists. So the owner makes a new package's first publish by hand, with a one-time password, from the tarballs that the merge queue built. The exception is recorded in [engineering standards](../engineering.md#approved-departures). Create no npm token for it. No agent does these steps.
+
+1. Merge the SDK's release PR and approve the `npm` deployment of the `publish-ts-sdk.yml` run that its tag starts. The `npm` job names each package that the registry does not have, and publishes nothing.
+2. Find the build that the run fetched: the `ts-sdk-dist` artifact of the first attempt of the successful `merge_group` run of `ts-sdk.yml` at the tag's commit. The run's `Fetch the verified build` job names that run and artifact in a notice. In a checkout of the release tag, check both against the API. `<commit>` is what `git rev-parse 'slopvac-plugin-ts-vX.Y.Z^{commit}'` prints:
+
+   ```sh
+   gh run list --repo slopvac/slopvac --workflow ts-sdk.yml --event merge_group --status success --commit <commit> --json databaseId,attempt,headSha
+   gh api repos/slopvac/slopvac/actions/runs/<queue-run-id>/artifacts --jq '.artifacts[] | select(.name == "ts-sdk-dist") | "\(.id) \(.digest)"'
+   ```
+
+   The first command must list one run, `<queue-run-id>`: the one that the notice names, with `attempt` 1. The second command prints the id of the artifact, which must be the one that the notice names, and the SHA-256 digest that GitHub recorded when the merge-queue run uploaded it.
+3. Make an empty directory with `mktemp -d` and work in it, so no other file can stand in for a tarball. Download the artifact, check its digest before you extract it, then check the tarballs. Paste the four commands as one block:
+
+   ```sh
+   gh api repos/slopvac/slopvac/actions/artifacts/<artifact-id>/zip > ts-sdk-dist.zip &&
+   echo '<digest>  ts-sdk-dist.zip' | shasum -a 256 -c - &&
+   unzip -q ts-sdk-dist.zip -d ts-sdk-dist &&
+   node <checkout>/packages/slopvac-plugin-ts/scripts/publish.mjs check --version X.Y.Z --dir ts-sdk-dist
+   ```
+
+   `<digest>` is the digest without its `sha256:` prefix. The `&&` chain ends at the first command that fails, so a failed download, digest check, extraction or package check prints no tarball path. On success, `shasum` prints `ts-sdk-dist.zip: OK` and `check` prints the five tarball paths in publish order. Stop unless you see both, and start again in a new directory.
+4. In that directory, check the registry that npm sends `@slopvac` packages to. npm sends a scoped package to the registry that an npmrc names for its scope, even when `--registry` names another:
+
+   ```sh
+   npm config get registry
+   npm config get @slopvac:registry
+   ```
+
+   The first must print `https://registry.npmjs.org/`, and the second `undefined` or `https://registry.npmjs.org/`. Otherwise remove the other registry from your npmrc before you go on.
+5. Log in with `npm login --registry https://registry.npmjs.org/`. For each new package, and in the order that `check` printed them, run this command, and enter the one-time password when npm asks for it:
+
+   ```sh
+   npm publish <path> --access public --registry https://registry.npmjs.org/ --@slopvac:registry=https://registry.npmjs.org/
+   ```
+
+   Publish no package that the registry already has. A version published by hand carries no provenance statement.
+6. Rerun the failed jobs of the `publish-ts-sdk.yml` run (`gh run rerun <publish-run-id> --failed`), and approve the deployment again. The `npm` job compares each version published by hand with the verified tarball, stops if one differs, and publishes the rest through trusted publishing.
+7. With npm 11.15.0 or later, add the trusted publisher of each new package, and in the package's settings select "Require two-factor authentication and disallow tokens":
+
+   ```sh
+   npm trust github <package> --repo slopvac/slopvac --file publish-ts-sdk.yml --env npm --allow-publish
+   ```
+
+   The new package's version is already on the registry, so its trusted publisher first publishes at the next release. Because of the 2-day expiry, run this step when that release PR is ready to merge.
 
 ## The `candidate-signing` environment
 

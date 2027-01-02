@@ -3,14 +3,18 @@
 # conformance suite against each example plugin, copied out of the checkout, so nothing
 # but the wheel provides slopvac_plugin, its native module or its schemas.
 #
-#   scripts/ci/plugin-sdk-smoke.sh DIR    # DIR holds exactly one slopvac_plugin wheel
+#   scripts/ci/plugin-sdk-smoke.sh DIR [SOURCE]    # DIR holds exactly one slopvac_plugin wheel
+#
+# SOURCE is the checkout the wheel was built from, and defaults to the one this script is in.
+# Its licence files, examples and expected statuses judge the wheel; the script and
+# release_provenance.py come from this script's checkout, so an older commit needs neither.
 #
 # Each example must give exactly the statuses examples/conformance-expected.json lists for it,
 # which crates/slopvac-plugin-py/tests/conformance.rs checks too: the cases that apply pass and
 # the others skip. A status the file does not list, a missing case or an extra one fails.
 set -euo pipefail
 
-dir="${1:?usage: plugin-sdk-smoke.sh DIR}"
+dir="${1:?usage: plugin-sdk-smoke.sh DIR [SOURCE]}"
 shopt -s nullglob
 wheels=("$dir"/slopvac_plugin-*.whl)
 if [ "${#wheels[@]}" -ne 1 ]; then
@@ -18,7 +22,8 @@ if [ "${#wheels[@]}" -ne 1 ]; then
   exit 2
 fi
 wheel="$(cd "$(dirname "${wheels[0]}")" && pwd)/$(basename "${wheels[0]}")"
-repo="$(cd "$(dirname "$0")/../.." && pwd)"
+tooling="$(cd "$(dirname "$0")/.." && pwd)"
+repo="$(cd "${2:-$tooling/..}" && pwd)"
 
 smoke="$(mktemp -d)"
 trap 'rm -rf "$smoke"' EXIT
@@ -26,16 +31,17 @@ uv venv --quiet "$smoke/venv"
 VIRTUAL_ENV="$smoke/venv" uv pip install --quiet "${wheel}[conformance]"
 # The wheel declares its licence and carries the committed licence files, whose notices name
 # every library that it bundles, and its libgcc_s is the GCC build that they pin.
-"$smoke/venv/bin/python" - "$wheel" "$repo/scripts" <<'PY'
+"$smoke/venv/bin/python" - "$wheel" "$tooling" "$repo" <<'PY'
 import sys
 import zipfile
+from pathlib import Path
 
 sys.path.insert(0, sys.argv[2])
 import release_provenance
 
 with zipfile.ZipFile(sys.argv[1]) as wheel:
     problems = release_provenance.sdk_wheel_problems(
-        wheel, sys.argv[1], release_provenance.THIS_CHECKOUT
+        wheel, sys.argv[1], Path(sys.argv[3])
     )
 if problems:
     sys.exit("\n".join(problems))
