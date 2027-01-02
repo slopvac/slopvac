@@ -73,6 +73,8 @@ _RC_TAG = re.compile(rf"rc/v(?P<base>{_BASE})-rc\.(?P<n>[1-9][0-9]*)")
 _STABLE_TAG = re.compile(rf"v(?P<base>{_BASE})")
 # Tags of the slopvac-plugin SDK, published by publish-plugin-sdk.yml.
 _SDK_TAG = re.compile(rf"slopvac-plugin-v{_BASE}")
+# Tags of the TypeScript plugin SDK, published to npm by publish-ts-sdk.yml.
+_TS_SDK_TAG = re.compile(rf"slopvac-plugin-ts-v{_BASE}")
 # A first-party plugin tag, as release-please makes it from the component
 # plugin-<name> (scripts/sync_release_please_crates.py). The name rule is the one
 # that script and scripts/release_ruleset.py use; a plugin id must also start with
@@ -1097,10 +1099,10 @@ def remote_tag_commit(tag: str, runner: Runner = run_command) -> str:
 
 def verify_tag(tag: str, sha: str, runner: Runner = run_command) -> None:
     """Fail unless the remote tag still points at ``sha``."""
-    if not any(p.fullmatch(tag) for p in (_STABLE_TAG, _SDK_TAG, _PLUGIN_TAG)):
+    if not any(p.fullmatch(tag) for p in (_STABLE_TAG, _SDK_TAG, _TS_SDK_TAG, _PLUGIN_TAG)):
         raise ValueError(
-            "not a stable tag (expected vX.Y.Z, slopvac-plugin-vX.Y.Z or"
-            f" plugin-<name>-vX.Y.Z): {tag}"
+            "not a stable tag (expected vX.Y.Z, slopvac-plugin-vX.Y.Z,"
+            f" slopvac-plugin-ts-vX.Y.Z or plugin-<name>-vX.Y.Z): {tag}"
         )
     current = remote_tag_commit(tag, runner)
     if current != sha:

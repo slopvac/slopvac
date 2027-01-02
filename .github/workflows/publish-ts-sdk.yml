@@ -1,0 +1,375 @@
+name: Publish the TypeScript SDK
+
+# Publishes the TypeScript plugin SDK (packages/slopvac-plugin-ts) to npm: @slopvac/plugin and its
+# four platform packages, @slopvac/plugin-darwin-arm64, -linux-arm64-gnu, -linux-x64-gnu and
+# -linux-x64-musl (bead slopvac-8l4.13.195).
+#
+# BUILD ONCE, PUBLISH ON THE TAG. Release-please gives the SDK its own component, so merging its
+# release PR creates the tag `slopvac-plugin-ts-vX.Y.Z` with the release App token, and that push
+# starts this workflow. The release PR's merge-queue entry ran ts-sdk.yml, which builds the addon
+# of all four targets for an entry that moves the SDK's manifest version, packs the five
+# tarballs and uploads them as `ts-sdk-dist`. The queue merged that entry's commit, so the tag
+# names it. This workflow builds and packs nothing: `verified` (sjors-agentic/ci-workflows
+# release-verified-run.yml) fetches `ts-sdk-dist` of the first attempt of the successful
+# merge_group run of ts-sdk.yml whose head_sha is the tag's commit, and fails closed when there
+# is none. The jobs below check and publish exactly those bytes.
+#
+# NPM. Each publish runs `npm publish --provenance --access public` in the `npm` environment,
+# whose required reviewer approves it, and authenticates through npm trusted publishing (OIDC),
+# which binds each package to this file name and that environment. npm cannot trust a publisher
+# for a package that does not exist yet (npm/cli#8544), so the first publish of a package takes
+# the environment secret NPM_TOKEN instead, and only the npm child of that publish sees it
+# (packages/slopvac-plugin-ts/scripts/publish.mjs). docs/release/maintainer-setup.md lists the
+# one-time setup.
+#
+# TRIGGER. `workflow_dispatch` is a dry run by default: it checks that the tag you name points at
+# the commit it runs on, fetches the verified build of that commit, checks the build against the
+# tag, and stops. It publishes only when dry-run is false and the run starts on that tag.
+
+on:
+  push:
+    tags:
+      - "slopvac-plugin-ts-v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "SDK tag to check, for example slopvac-plugin-ts-v0.1.0"
+        required: true
+        type: string
+      dry-run:
+        description: "Check only; never publish"
+        required: true
+        type: boolean
+        default: true
+
+# Every job declares its own permissions; the default grants none.
+permissions: {}
+
+# One run per tag, and a running one is never cancelled. `queue: max` keeps every waiting run of
+# the tag: GitHub's default keeps one and cancels it when another arrives. The npm job has a
+# group of its own across all tags.
+concurrency:
+  group: publish-ts-sdk-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  validate:
+    name: Validate the tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.mode.outputs.publish }}
+    steps:
+      # The event commit, never a tag name: the tag could move during the run.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The tag must be exactly slopvac-plugin-ts-vX.Y.Z and name the version of package.json,
+      # which release-please bumps in the same release PR as the four platform packages.
+      - name: Resolve the version
+        id: version
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^slopvac-plugin-ts-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "not a TypeScript SDK tag (expected slopvac-plugin-ts-vX.Y.Z): $TAG" >&2
+            exit 1
+          fi
+          version="${TAG#slopvac-plugin-ts-v}"
+          declared="$(jq -r .version packages/slopvac-plugin-ts/package.json)"
+          if [[ "$declared" != "$version" ]]; then
+            echo "tag $TAG names $version, but package.json has $declared" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # A dry run too: the tag must exist and point at the commit whose verified build the run
+      # fetches. The npm job checks it again after the approval.
+      - name: Require the tag to point at this commit
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: python3 scripts/release_provenance.py verify-tag "$TAG" "$SHA"
+
+      - name: Decide whether this run may publish
+        id: mode
+        env:
+          EVENT: ${{ github.event_name }}
+          DRY_RUN: ${{ inputs.dry-run }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          publish=false
+          if [[ "$EVENT" == "push" ]]; then
+            publish=true
+          elif [[ "$DRY_RUN" == "false" ]]; then
+            # A real dispatch run must be started on the tag itself.
+            if [[ "$REF_TYPE" != "tag" || "$REF_NAME" != "$INPUT_TAG" ]]; then
+              echo "dry-run is off: run this workflow on the tag $INPUT_TAG, not on $REF_NAME" >&2
+              exit 1
+            fi
+            publish=true
+          fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
+      - name: Require the commit to be on main
+        if: ${{ steps.mode.outputs.publish == 'true' }}
+        run: |
+          set -euo pipefail
+          if ! git branch -r --contains "$GITHUB_SHA" | grep -Eq '^\s*origin/main\s*$'; then
+            echo "the tagged commit is not on main" >&2
+            exit 1
+          fi
+
+  # The tarballs the merge queue packed for this commit: the one `ts-sdk-dist` artifact, by its
+  # id, of the first attempt of the successful merge_group run of ts-sdk.yml whose head_sha is
+  # this run's commit, put into this run as `verified-run` (ts-sdk-dist/*.tgz). Only this job
+  # reads the Actions API. No such run or artifact, or a rerun of the run, fails the job, and
+  # every job below needs it. A dry run fetches too, and stops after `check`.
+  verified:
+    name: Fetch the verified build
+    needs: validate
+    permissions:
+      actions: read
+    # yamllint disable-line rule:line-length
+    uses: sjors-agentic/ci-workflows/.github/workflows/release-verified-run.yml@e1598675507374df686fbfb61680cb5abe72acad # v3.14.0
+    with:
+      workflow: ts-sdk.yml
+      name: ts-sdk-dist
+
+  # The five tarballs name this tag's version, each platform tarball holds its addon, and the
+  # main package pins the four platform packages to exactly that version. ci-workflows
+  # package-contents then blocks an agent or tooling path in any of them. A dry run ends here.
+  check:
+    name: Check the fetched tarballs
+    needs: [validate, verified]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # mise verifies the node download against mise.lock. No cache on the publishing path.
+      - name: Install node
+        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        with:
+          version: 2026.11.9
+          sha256: f13f3e5ec88807e0161669b3aa07a91d84478cdf1e95b5b92b63f85a25d42395
+          install_args: --locked node
+          cache: false
+          env: false
+          add_shims_to_path: false
+      - name: Put node on PATH
+        run: mise bin-paths node >> "$GITHUB_PATH"
+
+      - name: Download the verified build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verified-run
+          path: verified
+
+      - name: Check the tarballs
+        id: tarballs
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          set -euo pipefail
+          tarballs="$(node packages/slopvac-plugin-ts/scripts/publish.mjs check \
+            --version "$VERSION" --dir verified/ts-sdk-dist)"
+          printf '%s\n' "$tarballs"
+          {
+            echo "tarballs<<EOF_TARBALLS"
+            printf '%s\n' "$tarballs"
+            echo "EOF_TARBALLS"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.14.0"
+          enable-cache: false
+
+      # ci-workflows package-contents at CIWF_REF: reads each tarball as it is, and packs nothing.
+      - name: Check the tarballs ship no agent or tooling path
+        env:
+          CIWF_REF: e1598675507374df686fbfb61680cb5abe72acad # v3.14.0
+          CIWF_MODE: block
+          CIWF_PACKAGES: ${{ steps.tarballs.outputs.tarballs }}
+          PYTHONPATH: ""
+        run: >-
+          uvx --python 3.12 --exclude-newer 2026-12-21T00:00:00Z
+          --from "git+https://github.com/sjors-agentic/ci-workflows@${CIWF_REF}"
+          python -m ciwf.package_contents npm
+
+  npm:
+    name: Publish to npm
+    needs: [validate, check]
+    if: ${{ needs.validate.outputs.publish == 'true' }}
+    # One npm job at a time, across all SDK tags. npm checks the highest published version
+    # before a publish, but writes `latest` with no condition on its current value, so two
+    # overlapping publishes could leave `latest` on the older release. A queued job runs after
+    # the one before it ends and looks the registry up then (publish.mjs). `queue: max` keeps
+    # up to 100 waiting jobs; GitHub cancels one beyond that, and a rerun of its run publishes it.
+    concurrency:
+      group: publish-ts-sdk-npm
+      cancel-in-progress: false
+      queue: max
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/@slopvac/plugin/v/${{ needs.validate.outputs.version }}
+    permissions:
+      # npm trusted publishing and the provenance statement both take the job's OIDC token.
+      id-token: write
+    steps:
+      # The script comes from the commit the build used, not from the tag name.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Install node
+        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        with:
+          version: 2026.11.9
+          sha256: f13f3e5ec88807e0161669b3aa07a91d84478cdf1e95b5b92b63f85a25d42395
+          install_args: --locked node
+          cache: false
+          env: false
+          add_shims_to_path: false
+      - name: Put node on PATH
+        run: mise bin-paths node >> "$GITHUB_PATH"
+
+      - name: Download the verified build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verified-run
+          path: verified
+
+      # The approval can take hours. A tag moved meanwhile must not publish under its name
+      # what the queue built from another commit.
+      - name: Require the tag to still point at the built commit
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: python3 scripts/release_provenance.py verify-tag "$TAG" "$SHA"
+
+      # Checks the tarballs again, then publishes each platform package and then
+      # @slopvac/plugin. A version the registry already holds with the same bytes is skipped,
+      # so a rerun finishes a partial publish, and a version below a package's `latest` or below
+      # a version it holds publishes under the `backfill` dist-tag. NPM_TOKEN is empty unless the owner stored the one-time
+      # bootstrap token for a package's first publish; the script strips it from every child
+      # process except the npm publish of a package the registry does not have yet.
+      - name: Publish
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: >-
+          node packages/slopvac-plugin-ts/scripts/publish.mjs publish
+          --version "$VERSION" --dir verified/ts-sdk-dist
+
+  # Release-please leaves the release for the tag as a draft. Publish it once npm has the
+  # packages. With immutable releases on, a published release takes no new assets, so the
+  # tarballs and their checksums go on the draft first. A release that is already published (a
+  # re-run) is left alone. An absent release stops the job: release-please makes it, and this
+  # job never creates one. The tag is checked against the built commit again right before each
+  # release write.
+  release:
+    name: Publish the GitHub release
+    needs: [validate, npm]
+    if: ${{ needs.validate.outputs.publish == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The App key lives in this environment, which admits only the tag patterns that a
+    # creation ruleset and the immutable ruleset cover (docs/release/maintainer-setup.md).
+    environment: release-app
+    permissions:
+      contents: read
+    steps:
+      # The script comes from the commit the build used, not from the tag name.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Download the verified build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verified-run
+          path: verified
+
+      - name: Mint the release token
+        id: release-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+
+      - name: Publish the draft release
+        env:
+          GH_TOKEN: ${{ steps.release-token.outputs.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # Prints the release's draft flag, or `absent` when a successful list of the
+          # releases has none for the tag. A failed call stops the job.
+          lookup() {
+            local out
+            if ! out="$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+                --jq '.[] | select(.tag_name == env.TAG) | .draft')"; then
+              echo "looking up the release for $TAG failed" >&2
+              return 1
+            fi
+            case "$out" in
+              "") echo absent ;;
+              true | false) echo "$out" ;;
+              *)
+                echo "more than one release for $TAG:" >&2
+                echo "$out" >&2
+                return 1
+                ;;
+            esac
+          }
+          draft=absent
+          for delay in 4 8 16 32 0; do
+            draft="$(lookup)"
+            if [[ "$draft" != absent || "$delay" == 0 ]]; then
+              break
+            fi
+            sleep "$delay"
+          done
+          case "$draft" in
+            true) ;;
+            false)
+              echo "the release for $TAG is already published; nothing to do"
+              exit 0
+              ;;
+            *)
+              echo "no release for $TAG: release-please makes it, so this job does not" >&2
+              exit 1
+              ;;
+          esac
+          dist=verified/ts-sdk-dist
+          (cd "$dist" && sha256sum -- *.tgz > ../SHA256SUMS)
+          mv verified/SHA256SUMS "$dist/SHA256SUMS"
+          python3 scripts/release_provenance.py verify-tag "$TAG" "$SHA"
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "$dist"/*
+          python3 scripts/release_provenance.py verify-tag "$TAG" "$SHA"
+          # A plugin SDK release must not become the repository's latest release.
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false

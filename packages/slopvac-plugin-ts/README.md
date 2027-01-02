@@ -6,7 +6,13 @@ the hood it is a Node-API addon over `slopvac-plugin`, the Rust driver that the 
 also uses. That driver reads requests, answers the lifecycle, checks each result against the
 contract and owns standard output.
 
-The [npm registry page](https://www.npmjs.com/package/@slopvac/plugin) shows whether the package is published, and at which versions. Each npm publish needs the owner's approval. While the registry has no `@slopvac/plugin` package, `npm install @slopvac/plugin` fails with a 404, so work from a checkout, as the last section of this file shows.
+## Install
+
+```sh
+npm install @slopvac/plugin
+```
+
+The package lists its four platform packages as optional dependencies, each pinned to its own version, and npm installs the one that fits your machine: `@slopvac/plugin-darwin-arm64`, `-linux-arm64-gnu`, `-linux-x64-gnu` or `-linux-x64-musl`. Each release on npm carries a provenance statement that links it to the GitHub Actions run that published it. `npm audit signatures` in your project checks it.
 
 ## A plugin
 
@@ -108,7 +114,7 @@ npm test           # node --test, against the addon built above
 npm run examples   # bun build --compile of each example -> target/slopvac-plugin-ts/examples
 npm run docs       # typedoc API reference -> docs/api
 npm run generate   # src/protocol.ts from schemas/v3/plugin-protocol.schema.json
-node scripts/pack.mjs --outdir DIR   # the tarballs npm would publish, not published
+node scripts/pack.mjs --outdir DIR   # the tarballs npm would publish, without publishing them
 ```
 
 The pinned `json-schema-to-typescript` generates `src/protocol.ts`. `task generated` regenerates

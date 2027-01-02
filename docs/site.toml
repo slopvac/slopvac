@@ -23,8 +23,9 @@ legacy_url = "https://slopvac.github.io/slopvac/"
 
 # The per-language publication gate for the SDK sections (`/v3/sdk/`). A language set to true
 # gets its generated section and its place in `llms.txt`; the build refuses a guide that names
-# an SDK before its language passes. Set a language to true in the commit that publishes it.
+# an SDK before its language passes. Set a language to true when the release that the docs
+# describe publishes its package.
 [sdk]
 rust = false
 python = true
-typescript = false
+typescript = true

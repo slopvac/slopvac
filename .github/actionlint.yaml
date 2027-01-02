@@ -29,3 +29,7 @@ paths:
   .github/workflows/docs-deploy.yml:
     ignore:
       - 'unexpected key "queue" for "concurrency" section'
+  # The same `concurrency.queue` key (rhysd/actionlint#657).
+  .github/workflows/publish-ts-sdk.yml:
+    ignore:
+      - 'unexpected key "queue" for "concurrency" section'
