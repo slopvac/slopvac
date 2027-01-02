@@ -291,7 +291,8 @@ detail of each topic. A `.slopvac/PRIME.md` file adds project notes after a topi
 one, calls the reviewer model through the provider plugin that `[review] provider` names. What the
 provider receives depends on `--type` (`auto` picks the least type that covers the change):
 
-- `mechanical` has an empty payload: lint and the claims diff are the whole review.
+- `mechanical` has an empty payload: the claims diff is all that `slopvac review` checks, and it
+  prints the plan. It does not run lint, so run `slopvac lint` on the revised file yourself.
 - `update` sends each changed passage with its original, each added sentence and each deleted
   sentence.
 - `rewrite` sends the original and the revised documents whole.

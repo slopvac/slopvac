@@ -337,7 +337,7 @@ The block is the mapping under the `slopvac:` key of a document's front matter. 
 
 ### 5.2 Mapping table
 
-Rule and category names change with the plugin model. `migrate` maps a 2.x name such as `prose-format.no-unicode-dash` to its 3.0 qualified id through the rename table in the binary. A name with no entry stops the migration. The exception is a `slopvac-allow` comment that ends on a later line, whatever id it names. 2.x read each directive on one line and rejected that comment. `migrate` leaves it as written, reports `migrate-directive-invalid` as a warning and continues. The table is part of the profile and rule mapping in [profiles.md](profiles.md). The rows below call this "rename".
+Rule and category names change with the plugin model. `migrate` maps a 2.x name such as `prose-format.no-unicode-dash` to its 3.0 qualified id through the rename table in the binary. A name with no entry stops the migration. One exception is a directive of an MDX document, which `migrate` does not rewrite: its name draws the `migrate-directive-mdx` warning and no blocker ([profiles.md](profiles.md), Migrate decisions). The other exception is a `slopvac-allow` comment that ends on a later line, whatever id it names. 2.x read each directive on one line and rejected that comment. `migrate` leaves it as written, reports `migrate-directive-invalid` as a warning and continues. The table is part of the profile and rule mapping in [profiles.md](profiles.md). The rows below call this "rename".
 
 | 2.x setting | Disposition | 3.0 | `slopvac migrate` |
 |---|---|---|---|

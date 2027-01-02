@@ -88,7 +88,7 @@ Whatever the kind, the files of a plugin must follow these rules:
 
 ## Try it in a project
 
-To see the plugin at work, add it to a project by its path, trust it and lint a file. Run these commands from the directory that holds `acme-style`, where the project starts with no `slopvac.toml`. `slopvac init --skip-agents` writes the config, and the `printf` line creates the `README.md` that the last command lints. Read the plugin's files before you trust it:
+To see the plugin at work, add it to a project by its path, trust it and lint a file. Run these commands from the directory that holds `acme-style`, where the project starts with no `slopvac.toml`. `slopvac init --skip-agents` writes the config, and the `printf` line creates the `acme-style-sample.md` that the last command lints. The `&&` chain stops at the first command that fails, and the `test` line stops it when `acme-style-sample.md` already exists, so the commands overwrite no document. Read the plugin's files before you trust it:
 
 <!-- embed: file/try-plugin -->
 

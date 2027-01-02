@@ -70,7 +70,7 @@ It copies each replaced file to a new backup directory, `.slopvac/migrate-backup
 - Moves `locale.default` to `locale`, `locale.allow` to `terms.allow`, and `vocabulary.path` to `terms.blocklists`. The STE vocabulary rules that read a blocklist ship off, so it also turns them on with `rules` entries at `warning`.
 - Rewrites each TOML blocklist it names: adds `schema_version = 3` and long-form `pos` values (`Noun` to `noun`).
 - Deletes a `[vale]` table that has `enabled = false`.
-- Qualifies the rule id in each `slopvac-allow` comment, except in code fences and code spans. A comment that ends on a later line stays as written, whatever id it names. A comment for a removed rule that opens its line becomes `<!-- -->`, so the blocks around it stay apart. Elsewhere in a line it is deleted.
+- Qualifies the rule id in each `slopvac-allow` comment, except in code fences and code spans. A comment that ends on a later line stays as written, whatever id it names. A comment for a removed rule that opens its line becomes `<!-- -->`, so the blocks around it stay apart. Elsewhere in a line it is deleted. An MDX document is not rewritten: for each comment there that needs a change, the command warns with the file and line (`migrate-directive-mdx`). MDX has no HTML comments, so a comment in the text of such a document also stops the run with `migrate-lint-failed`. Remove that comment by hand and run the command again.
 - Replaces each steering block with the 3.0 text, except markers that code shows: in a code fence or an indented code block, they stay as written.
 
 It stops if one directory holds more than one of `slopvac.toml`, `.slopvac.toml` and `[tool.slopvac]`. Remove the unused ones.
