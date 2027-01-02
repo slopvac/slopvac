@@ -195,7 +195,7 @@ Usage: slopvac migrate [OPTIONS] [path]
 | `<PATH>` | Project root. Default: `.`. |
 | `--write` | Apply the changes instead of previewing them. |
 | `--format <FORMAT>` | The report format: `text` for a person, `json` for a program. Values: `text`, `json`. Default: `text`. |
-| `--preserve-behavior` | Reproduce the 2.x profile gates with the core:legacy-&lt;profile&gt; style, but superficial-ing-analysis is a warning under strict and normal. |
+| `--preserve-behavior` | Reproduce the 2.x thresholds and rule levels, not the 2.x verdicts, with the core:legacy-&lt;profile&gt; style, but superficial-ing-analysis is a warning under strict and normal. |
 | `--restore` | Undo the last --write from the backup. |
 | `--force` | With --restore, also put back files that changed since the write. |
 | `--offline` | Slopvac opens no network connection. A plugin that declares network use does not start. A plugin that does start is not network-sandboxed. SLOPVAC_OFFLINE=1 and `[network] offline = true` do the same. Nothing turns it off. |

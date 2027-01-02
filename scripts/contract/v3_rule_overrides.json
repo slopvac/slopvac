@@ -3911,7 +3911,7 @@
       },
       "message": {
         "source_sha256": "51c292338054586c3666f26f9980010d3e4f96499dfa16161b60c33e114d6dc4",
-        "value": "step isn't in the imperative: {match} -- the reader can't tell whether to act now. Write it as a command"
+        "value": "step isn't in the imperative: {match} -- if this is a step the reader takes, write it as a command"
       }
     },
     "source_pattern_sha256": "93fffa60c4e9388796e6b43b93235f6610c3d62cd7716f1b30df53aa4eff6fd0",
@@ -8233,7 +8233,7 @@
       },
       "message": {
         "source_sha256": "0dc1746df9330241d70dd7573661bf5c7214f616d6c8fa625227a9e10801545a",
-        "value": "unclear antecedent: {match} -- the reader must guess what it points at. Add the noun after it."
+        "value": "unclear antecedent: {match} -- the reader may have to guess what it points at. If so, add the noun after it."
       },
       "examples": {
         "source_sha256": "b652d9fd9ef0a4dfcd3af72440dc58ad6e31f3a5dd2c5f600356fbbbb198e691",

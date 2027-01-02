@@ -70,9 +70,9 @@ pub use symlink::symlink_on_path;
 /// Switches for a migration run.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Options {
-    /// Reproduce the 2.x profile gates, but for the level that docs/contract/profiles.md,
-    /// section 1, changes on purpose: select the `core:legacy-<profile>` style and expand the
-    /// config (section 4).
+    /// Reproduce the 2.x thresholds and rule levels, not the 2.x verdicts, but for the level
+    /// that docs/contract/profiles.md, section 1, changes on purpose: select the
+    /// `core:legacy-<profile>` style and expand the config (section 4).
     pub preserve_behavior: bool,
 }
 

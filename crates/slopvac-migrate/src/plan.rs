@@ -635,8 +635,9 @@ impl Sink {
 
     /// Record what the 2.x config `label` meant, in 3.0 terms, for the before side of the
     /// lint at `path`: the `--preserve-behavior` rewrite from `migrate`, which reproduces
-    /// the 2.x gates but for the level docs/contract/profiles.md, section 1, changes. When that rewrite cannot run on the config, such as on an override glob
-    /// outside its grammar, the before side takes `written`, the rewrite the plan writes, and
+    /// the 2.x thresholds and rule levels but for the level docs/contract/profiles.md,
+    /// section 1, changes. When that rewrite cannot run on the config, such as on an override
+    /// glob outside its grammar, the before side takes `written`, the rewrite the plan writes, and
     /// the plan warns that the baseline of this config is approximate.
     fn record_before(
         &mut self,

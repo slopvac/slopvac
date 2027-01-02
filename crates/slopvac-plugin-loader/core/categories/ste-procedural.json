@@ -111,7 +111,7 @@
     {
       "id": "instruction-not-imperative",
       "name": "Write instructions in the imperative",
-      "message": "step isn't in the imperative: {match} -- the reader can't tell whether to act now. Write it as a command",
+      "message": "step isn't in the imperative: {match} -- if this is a step the reader takes, write it as a command",
       "what": "Flags a sentence that opens with a subject and an obligation (`The worker must`, `Each host has to`), with `you`, `the user`, `the operator` or `the reader` before `must`, `should`, `shall`, `will`, `can` or `may`, or with an opener such as `It is necessary to`. It cannot tell a step from a requirement, a description or a forecast, so it also flags `The pump must stop at 90 degrees.` and `You will see the prompt.`",
       "why": "A step written as a statement reads like a description, and the reader can't tell whether it's theirs to do now.",
       "severity": "warning",

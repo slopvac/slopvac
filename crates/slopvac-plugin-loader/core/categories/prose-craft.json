@@ -1067,7 +1067,7 @@
     {
       "id": "unclear-antecedent",
       "name": "Name the noun the demonstrative points at",
-      "message": "unclear antecedent: {match} -- the reader must guess what it points at. Add the noun after it.",
+      "message": "unclear antecedent: {match} -- the reader may have to guess what it points at. If so, add the noun after it.",
       "what": "Flags `This`, `That`, `These` or `Those` at the start of a line, after `.`, `!` or `?`, or after a semicolon, when a verb follows it instead of a noun: a listed verb such as `is`, `means` or `makes`, or a word the tagger reads as a finite verb that agrees with it. It does not read the sentences before, so it also flags a demonstrative whose referent they make plain.",
       "why": "`This is why` makes the reader guess what `this` points at.",
       "severity": "warning",

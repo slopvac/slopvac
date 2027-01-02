@@ -365,7 +365,7 @@ expression: document
       "end_line": 22,
       "line": 22,
       "matched_text": "This can",
-      "message": "unclear antecedent: This can -- the reader must guess what it points at. Add the noun after it.",
+      "message": "unclear antecedent: This can -- the reader may have to guess what it points at. If so, add the noun after it.",
       "rule_id": "core:prose-craft.unclear-antecedent",
       "severity": "warning",
       "span": {
@@ -413,7 +413,7 @@ expression: document
       "end_line": 33,
       "line": 33,
       "matched_text": "This tells",
-      "message": "unclear antecedent: This tells -- the reader must guess what it points at. Add the noun after it.",
+      "message": "unclear antecedent: This tells -- the reader may have to guess what it points at. If so, add the noun after it.",
       "rule_id": "core:prose-craft.unclear-antecedent",
       "severity": "warning",
       "span": {

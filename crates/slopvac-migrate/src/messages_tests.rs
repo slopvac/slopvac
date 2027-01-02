@@ -650,7 +650,7 @@ fn every_phrase_keeps_its_published_text_and_is_registered() {
         (P::HelpWrite, "Apply the changes instead of previewing them"),
         (
             P::HelpPreserveBehavior,
-            "Reproduce the 2.x profile gates with the core:legacy-<profile> style, but superficial-ing-analysis is a warning under strict and normal",
+            "Reproduce the 2.x thresholds and rule levels, not the 2.x verdicts, with the core:legacy-<profile> style, but superficial-ing-analysis is a warning under strict and normal",
         ),
         (P::HelpRestore, "Undo the last --write from the backup"),
         (

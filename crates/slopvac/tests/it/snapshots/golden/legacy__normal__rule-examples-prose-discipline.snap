@@ -845,7 +845,7 @@ expression: document
       "end_line": 49,
       "line": 49,
       "matched_text": "This could",
-      "message": "unclear antecedent: This could -- the reader must guess what it points at. Add the noun after it.",
+      "message": "unclear antecedent: This could -- the reader may have to guess what it points at. If so, add the noun after it.",
       "rule_id": "core:prose-craft.unclear-antecedent",
       "severity": "suggestion",
       "span": {
@@ -909,7 +909,7 @@ expression: document
       "end_line": 51,
       "line": 51,
       "matched_text": "This removes",
-      "message": "unclear antecedent: This removes -- the reader must guess what it points at. Add the noun after it.",
+      "message": "unclear antecedent: This removes -- the reader may have to guess what it points at. If so, add the noun after it.",
       "rule_id": "core:prose-craft.unclear-antecedent",
       "severity": "suggestion",
       "span": {
