@@ -157,11 +157,11 @@ The 2.x engine measures these names: `sentence_words`, `clause_boundaries`, `par
 - `enumerating_paragraph_words` counts a sentence as a series with the `coordinated_items` count, so it changes with it.
 
 A plugin cannot register a metric of its own. A rule that names another metric loads and passes `plugins validate`, but it never runs.
-Such a rule applies to a prose document that the run lints when the rule is active and its genres include the document's genre.
+Such a rule applies to a prose document that the run lints when the rule is active and has either no genre restriction or a genre list that includes the document's genre.
 For such a document the run reports the warning notice `rule-kind-not-implemented`, which lists the rule in `data.rules`, and the run is incomplete (exit 2).
 For a document outside the rule's genres the run reports nothing about the rule.
 Code-comments mode reports its own notices instead ([policies.md](policies.md), section 3.5).
-A rule the user enabled by name gets a warning there, and a rule on by default gets the info notice `comment-rules-not-run`, which leaves the run complete.
+A rule the user enabled by name gets a warning there. Any other active rule, on by default or turned on with its category, gets the info notice `comment-rules-not-run`, which leaves the run complete.
 To count a phrase or construct of your own, use `pattern_per_1000_words`.
 3.0 adds `pattern_per_1000_words`. It counts the matches of the rule's `match.pattern` in the document's markup, with code blocks, front matter, inline code and HTML comments masked, per 1,000 prose words, as `dash_per_1000_words` does.
 Only this metric takes a `pattern`, and it needs one: a rule file that breaks either half does not load.
