@@ -484,7 +484,7 @@
       "citation": {
         "source": "AI tells catalog — structure.md (\"Fragment-question pivot\")",
         "url": "https://tropes.fyi/",
-        "note": "Fully mechanizable as a shape, so no judgement partner. Warning rather than error because a short question followed by a short answer is also a legitimate FAQ form -- calibrate before enforcing outside strict."
+        "note": "Fully mechanizable as a shape, so no judgement partner. Warning rather than error because a short question followed by a short answer is also a legitimate FAQ form -- calibrate before enforcing outside strict. A level or default that this note gives for a tier or a profile is from 2.x."
       }
     },
     {
@@ -947,7 +947,7 @@
       "citation": {
         "source": "AI tells catalog — structure.md (\"Cataphoric numbered lead-in\")",
         "url": "https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing",
-        "note": "Mechanizable core. Judgement remainder in ai-tells-structure.cataphoric-lead-in-remainder covers the paraphrased forecast. Upstream ai-tells.CataphoricForecasting covers this and stays enabled. NOTE the conflict: a numbered forecast is CORRECT in a spec or a procedure where the reader needs to know how many steps remain, which is why relaxed excludes it."
+        "note": "Mechanizable core. Judgement remainder in ai-tells-structure.cataphoric-lead-in-remainder covers the paraphrased forecast. Upstream ai-tells.CataphoricForecasting covers this and stays enabled. NOTE the conflict: a numbered forecast is CORRECT in a spec or a procedure where the reader needs to know how many steps remain, which is why relaxed excludes it. A level or default that this note gives for a tier or a profile is from 2.x."
       }
     },
     {
@@ -1262,7 +1262,7 @@
       "ai_signal_source": "measured",
       "citation": {
         "source": "AI tells catalog - structure.md (\"Absolute assertion\")",
-        "note": "The tell: the matched clause states an action the component never takes. A \"never\" clause names a prohibited action, and reads as generated prose unless the text makes clear what enforces it. The rewrite varies with the sentence: a precise account of what the component does, the limit folded into a condition, or the mechanism that enforces it. Matches descriptive \"X never acts\", listed side-effect verbs with \"no\", and \"does/do not ever\". Subjects have at most seven words and start at a sentence or clause boundary, or a capitalised pronoun or determiner. Paragraph scope includes list items, quotes, and table cells. Modal guarantees and passive constructions belong to prose-discipline.negative-guarantee-remainder. That question preserves explained guarantees and language, protocol, or data invariants. The core skips normative modals, imperatives, selected state verbs, and selected past-tense forms. It skips \"never to\", which reports an instruction, and \"never\" before a modal, which is a modal guarantee. Its active forms can still match a backed invariant. The rule is silent in a sentence that the requirement or enforced-invariant tagger tags; where the passage names its enforcement elsewhere, cite the enforced-invariant exception in an annotation. On the committed eval corpus the rule fired 3 times on human text and never on LLM text, all false positives; these skips remove 2. The third explains the guarantee in the sentence before, which a sentence tag does not reach. The rule reports a warning at normal and strict, and a suggestion at relaxed."
+        "note": "The tell: the matched clause states an action the component never takes. A \"never\" clause names a prohibited action, and reads as generated prose unless the text makes clear what enforces it. The rewrite varies with the sentence: a precise account of what the component does, the limit folded into a condition, or the mechanism that enforces it. Matches descriptive \"X never acts\", listed side-effect verbs with \"no\", and \"does/do not ever\". Subjects have at most seven words and start at a sentence or clause boundary, or a capitalised pronoun or determiner. Paragraph scope includes list items, quotes, and table cells. Modal guarantees and passive constructions belong to prose-discipline.negative-guarantee-remainder. That question preserves explained guarantees and language, protocol, or data invariants. The core skips normative modals, imperatives, selected state verbs, and selected past-tense forms. It skips \"never to\", which reports an instruction, and \"never\" before a modal, which is a modal guarantee. Its active forms can still match a backed invariant. The rule is silent in a sentence that the requirement or enforced-invariant tagger tags; where the passage names its enforcement elsewhere, cite the enforced-invariant exception in an annotation. On the committed eval corpus the rule fired 3 times on human text and never on LLM text, all false positives; these skips remove 2. The third explains the guarantee in the sentence before, which a sentence tag does not reach. The rule reports a warning at normal and strict, and a suggestion at relaxed. A level or default that this note gives for a tier or a profile is from 2.x."
       }
     },
     {
@@ -1412,7 +1412,7 @@
       "citation": {
         "source": "AI tells catalog — structure.md (\"Vague attribution\")",
         "url": "https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing",
-        "note": "Mechanizable core, enforced at every tier: an unsourced appeal to authority is a factual defect in any register, and the retired 2.x .vale.ini already keeps upstream ai-tells.VagueAttributions at error even for source comments. Judgement remainder in ai-tells-structure.vague-attribution-remainder. This is the one structure rule the source config already trusted enough to gate code comments on."
+        "note": "Mechanizable core, enforced at every tier: an unsourced appeal to authority is a factual defect in any register, and the retired 2.x .vale.ini already keeps upstream ai-tells.VagueAttributions at error even for source comments. Judgement remainder in ai-tells-structure.vague-attribution-remainder. This is the one structure rule the source config already trusted enough to gate code comments on. A level or default that this note gives for a tier or a profile is from 2.x."
       }
     },
     {

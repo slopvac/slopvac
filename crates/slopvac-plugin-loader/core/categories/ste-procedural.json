@@ -56,7 +56,7 @@
       "citation": {
         "source": "ASD-STE100",
         "ste_ref": "9:5.1",
-        "note": "The twenty-word cap depends entirely on the word-counting contract in metrics.md. A whitespace tokenizer over-counts and fires on compliant sentences, which is why sentence_words is defined before this rule is implemented. Enforced at every tier, including relaxed: a long instruction is the failure mode that costs a reader most."
+        "note": "The twenty-word cap depends entirely on the word-counting contract in metrics.md. A whitespace tokenizer over-counts and fires on compliant sentences, which is why sentence_words is defined before this rule is implemented. Enforced at every tier, including relaxed: a long instruction is the failure mode that costs a reader most. A level or default that this note gives for a tier or a profile is from 2.x."
       }
     },
     {
@@ -112,7 +112,7 @@
       "id": "instruction-not-imperative",
       "name": "Write instructions in the imperative",
       "message": "step isn't in the imperative: {match} -- the reader can't tell whether to act now. Write it as a command",
-      "what": "Flags a sentence that opens with a subject and an obligation or permission word (`The worker must`, `You should`, `The operator can`), or with an opener such as `It is necessary to`. It cannot tell a step from a requirement or a description, so it also flags a sentence that states what a system must do, such as `The pump must stop at 90 degrees.`",
+      "what": "Flags a sentence that opens with a subject and an obligation (`The worker must`, `Each host has to`), with `you`, `the user`, `the operator` or `the reader` before `must`, `should`, `shall`, `will`, `can` or `may`, or with an opener such as `It is necessary to`. It cannot tell a step from a requirement, a description or a forecast, so it also flags `The pump must stop at 90 degrees.` and `You will see the prompt.`",
       "why": "A step written as a statement reads like a description, and the reader can't tell whether it's theirs to do now.",
       "severity": "warning",
       "scope": "sentence",
@@ -323,7 +323,7 @@
       "citation": {
         "source": "ASD-STE100",
         "ste_ref": "9:5.5",
-        "note": "A note that carries an instruction is a real defect and not a style point: readers skip notes, so the instruction is lost. Enforced at every tier for that reason. The pattern anchors on a note marker followed by an imperative or obligation opener, and tolerates Markdown emphasis and blockquote markers. Tested: both bad examples match, both good examples do not (the imperative sits before the marker), and \"NOTE: The import reads the cache at startup\" does not match."
+        "note": "A note that carries an instruction is a real defect and not a style point: readers skip notes, so the instruction is lost. Enforced at every tier for that reason. The pattern anchors on a note marker followed by an imperative or obligation opener, and tolerates Markdown emphasis and blockquote markers. Tested: both bad examples match, both good examples do not (the imperative sits before the marker), and \"NOTE: The import reads the cache at startup\" does not match. A level or default that this note gives for a tier or a profile is from 2.x."
       }
     }
   ]

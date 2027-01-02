@@ -3903,7 +3903,7 @@
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Flags a sentence that opens with a subject and an obligation or permission word (`The worker must`, `You should`, `The operator can`), or with an opener such as `It is necessary to`. It cannot tell a step from a requirement or a description, so it also flags a sentence that states what a system must do, such as `The pump must stop at 90 degrees.`"
+        "value": "Flags a sentence that opens with a subject and an obligation (`The worker must`, `Each host has to`), with `you`, `the user`, `the operator` or `the reader` before `must`, `should`, `shall`, `will`, `can` or `may`, or with an opener such as `It is necessary to`. It cannot tell a step from a requirement, a description or a forecast, so it also flags `The pump must stop at 90 degrees.` and `You will see the prompt.`"
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -8225,7 +8225,7 @@
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Flags `This`, `That`, `These` or `Those` at the start of a line or after the end of a sentence, when a verb follows it instead of a noun: a listed verb such as `is`, `means` or `makes`, or a word the tagger reads as a finite verb that agrees with it. It does not read the sentences before, so it also flags a demonstrative whose referent they make plain."
+        "value": "Flags `This`, `That`, `These` or `Those` at the start of a line, after `.`, `!` or `?`, or after a semicolon, when a verb follows it instead of a noun: a listed verb such as `is`, `means` or `makes`, or a word the tagger reads as a finite verb that agrees with it. It does not read the sentences before, so it also flags a demonstrative whose referent they make plain."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",

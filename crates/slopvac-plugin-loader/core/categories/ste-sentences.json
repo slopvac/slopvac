@@ -101,7 +101,7 @@
       "citation": {
         "source": "ASD-STE100",
         "ste_ref": "9:4.1",
-        "note": "This rule carries no number of its own; the word counts live in the procedural and descriptive chapters and are mechanized there as sentence-too-long-procedural and sentence-too-long-descriptive. What is left here is the one-topic test, which is judgement. Enforced at normal tier as a reviewer question, not as a finding."
+        "note": "This rule carries no number of its own; the word counts live in the procedural and descriptive chapters and are mechanized there as sentence-too-long-procedural and sentence-too-long-descriptive. What is left here is the one-topic test, which is judgement. Enforced at normal tier as a reviewer question, not as a finding. A level or default that this note gives for a tier or a profile is from 2.x."
       }
     },
     {
@@ -240,7 +240,7 @@
       "citation": {
         "source": "ASD-STE100",
         "ste_ref": "9:4.5",
-        "note": "This rule moved chapters between issues (it was a noun-chapter rule in Issue 7), so any ruleset citing the old number is stale. Our pattern is narrow on purpose: it anchors on a sentence-initial verb plus a closed list of software nouns, because a general bare-noun detector fires on the legitimate article-free cases the specification itself permits — general statements, abstract qualities, and a noun followed by an alphanumeric identifier. The negative lookahead keeps it off subject-position uses. Advisory at normal tier because the closed list is the only thing holding the false-positive rate down. Tested: both bad examples match, both good examples do not, and \"Worker config is invalid\" does not match (lookahead) nor does the heading \"Cache invalidation\" (not in the noun list, and headings are excepted)."
+        "note": "This rule moved chapters between issues (it was a noun-chapter rule in Issue 7), so any ruleset citing the old number is stale. Our pattern is narrow on purpose: it anchors on a sentence-initial verb plus a closed list of software nouns, because a general bare-noun detector fires on the legitimate article-free cases the specification itself permits — general statements, abstract qualities, and a noun followed by an alphanumeric identifier. The negative lookahead keeps it off subject-position uses. Advisory at normal tier because the closed list is the only thing holding the false-positive rate down. Tested: both bad examples match, both good examples do not, and \"Worker config is invalid\" does not match (lookahead) nor does the heading \"Cache invalidation\" (not in the noun list, and headings are excepted). A level or default that this note gives for a tier or a profile is from 2.x."
       }
     }
   ]

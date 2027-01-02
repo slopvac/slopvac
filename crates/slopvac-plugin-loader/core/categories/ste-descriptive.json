@@ -167,7 +167,7 @@
       "citation": {
         "source": "ASD-STE100",
         "ste_ref": "9:6.4",
-        "note": "Advisory at both upper tiers because the failure it names (a paragraph with no topic sentence) is a drafting problem a reviewer catches faster than a checker, and no threshold makes it decidable."
+        "note": "Advisory at both upper tiers because the failure it names (a paragraph with no topic sentence) is a drafting problem a reviewer catches faster than a checker, and no threshold makes it decidable. A level or default that this note gives for a tier or a profile is from 2.x."
       }
     },
     {
@@ -205,7 +205,7 @@
       "citation": {
         "source": "ASD-STE100",
         "ste_ref": "9:6.5",
-        "note": "The split test above is our decidable restatement of \"one topic\", and it is a reviewer question rather than a finding because measuring topical cohesion needs a model, not a rule. Kept enforced at strict and normal so the reviewer is prompted."
+        "note": "The split test above is our decidable restatement of \"one topic\", and it is a reviewer question rather than a finding because measuring topical cohesion needs a model, not a rule. Kept enforced at strict and normal so the reviewer is prompted. A level or default that this note gives for a tier or a profile is from 2.x."
       }
     },
     {

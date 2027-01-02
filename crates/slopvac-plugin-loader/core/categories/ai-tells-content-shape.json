@@ -87,7 +87,7 @@
       "citation": {
         "source": "AI tells catalog — content-shape.md (\"Fabricated or damaged citations\")",
         "url": "https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing",
-        "note": "Judgement remainder of ai-tells-content-shape.fabricated-citations-core, and enforced at every tier: a fabricated citation is a factual defect in any register. Decidable, not taste -- the reviewer either fetched it or did not. Related to ai-tells-structure.vague-attribution-remainder, which asks whether a source is NAMED; this asks whether a named source is REAL."
+        "note": "Judgement remainder of ai-tells-content-shape.fabricated-citations-core, and enforced at every tier: a fabricated citation is a factual defect in any register. Decidable, not taste -- the reviewer either fetched it or did not. Related to ai-tells-structure.vague-attribution-remainder, which asks whether a source is NAMED; this asks whether a named source is REAL. A level or default that this note gives for a tier or a profile is from 2.x."
       }
     },
     {
@@ -160,7 +160,7 @@
       "ai_signal_source": "catalog",
       "citation": {
         "source": "AI tells catalog — content-shape.md (\"Vaporware description\")",
-        "note": "JUDGEMENT-ONLY BY DESIGN, and enforced at every tier. The catalog is explicit that the mechanical rule is a TRAP: docs-discipline.status-language bans the hedge (\"coming soon\", \"not yet implemented\", \"planned\"), and a writer who deletes only the hedge to pass the gate ships a document that lies. The tell is not the honesty -- it is the MIXTURE, a page that reads as shipped and hedges in the margins. So this rule deliberately does NOT carry a pattern: it exists to make the status-language finding decidable, and any engine that fires them independently reproduces the trap. The `fix` field carries the catalog's ordered procedure verbatim in substance."
+        "note": "JUDGEMENT-ONLY BY DESIGN, and enforced at every tier. The catalog is explicit that the mechanical rule is a TRAP: docs-discipline.status-language bans the hedge (\"coming soon\", \"not yet implemented\", \"planned\"), and a writer who deletes only the hedge to pass the gate ships a document that lies. The tell is not the honesty -- it is the MIXTURE, a page that reads as shipped and hedges in the margins. So this rule deliberately does NOT carry a pattern: it exists to make the status-language finding decidable, and any engine that fires them independently reproduces the trap. The `fix` field carries the catalog's ordered procedure verbatim in substance. A level or default that this note gives for a tier or a profile is from 2.x."
       }
     },
     {
@@ -575,7 +575,7 @@
       "ai_signal_source": "catalog",
       "citation": {
         "source": "AI tells catalog — content-shape.md (\"Over-writing\")",
-        "note": "Judgement remainder of the prose-scope category. The catalog names three shapes: a rejected alternative defended in place (prose-scope.rejected-alternative), an implementation cost the reader cannot act on (prose-scope.implementation-leak), and a paragraph of loosely related reasoning appended to a finished section -- the third has NO pattern and is what this rule carries. Excluded at relaxed for the same genre reason the prose-scope rules are: an ADR or a spec exists to hold this content."
+        "note": "Judgement remainder of the prose-scope category. The catalog names three shapes: a rejected alternative defended in place (prose-scope.rejected-alternative), an implementation cost the reader cannot act on (prose-scope.implementation-leak), and a paragraph of loosely related reasoning appended to a finished section -- the third has NO pattern and is what this rule carries. Excluded at relaxed for the same genre reason the prose-scope rules are: an ADR or a spec exists to hold this content. A level or default that this note gives for a tier or a profile is from 2.x."
       }
     },
     {
@@ -613,7 +613,7 @@
       "ai_signal_source": "catalog",
       "citation": {
         "source": "AI tells catalog — content-shape.md (\"Unasked-for rationale\")",
-        "note": "JUDGEMENT-ONLY, and the catalog says so explicitly: \"Judge it, do not pattern-match it.\" Distinct from prose-scope.rejected-alternative, which needs a NAMED alternative to anchor on; this one names no alternative, so no pattern reaches it. The three legitimacy tests are carried inside judgement_question because all three are context the reader has and a regex does not. Excluded at relaxed on the same genre grounds as prose-scope."
+        "note": "JUDGEMENT-ONLY, and the catalog says so explicitly: \"Judge it, do not pattern-match it.\" Distinct from prose-scope.rejected-alternative, which needs a NAMED alternative to anchor on; this one names no alternative, so no pattern reaches it. The three legitimacy tests are carried inside judgement_question because all three are context the reader has and a regex does not. Excluded at relaxed on the same genre grounds as prose-scope. A level or default that this note gives for a tier or a profile is from 2.x."
       }
     },
     {

@@ -1524,7 +1524,7 @@ Name the noun the demonstrative points at
 - **Part of speech.** The `verb` group is tagged `MD`, `VBD`, `VBP` or `VBZ`; the token after the `sg` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `MD`, `VBD` or `VBZ`; the token after the `pl` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `MD`, `VBD` or `VBP`; the token after the `verb` group, past tokens tagged `RB`, `RBR` or `RBS`, is not tagged `MD`, `VBD`, `VBP` or `VBZ`. An entry whose group takes no part in the match passes.
 - **Ships as.** warning
 - **Scope.** prose
-- **What.** Flags `This`, `That`, `These` or `Those` at the start of a line or after the end of a sentence, when a verb follows it instead of a noun: a listed verb such as `is`, `means` or `makes`, or a word the tagger reads as a finite verb that agrees with it. It does not read the sentences before, so it also flags a demonstrative whose referent they make plain.
+- **What.** Flags `This`, `That`, `These` or `Those` at the start of a line, after `.`, `!` or `?`, or after a semicolon, when a verb follows it instead of a noun: a listed verb such as `is`, `means` or `makes`, or a word the tagger reads as a finite verb that agrees with it. It does not read the sentences before, so it also flags a demonstrative whose referent they make plain.
 - **Why.** `This is why` makes the reader guess what `this` points at.
 - **Fix.** When the sentences before leave more than one thing that the demonstrative can point at, add the noun after it.
 - **Examples.** <https://slopvac.dev/v3/rules/prose-craft/unclear-antecedent/>
@@ -2266,7 +2266,7 @@ Write instructions in the imperative
 - **Part of speech.** The `w1` group is tagged `JJ`, `JJR`, `JJS`, `NN`, `NNS`, `NNP` or `NNPS`; the `w2` group is tagged `JJ`, `JJR`, `JJS`, `NN`, `NNS`, `NNP` or `NNPS`; the `w3` group is tagged `JJ`, `JJR`, `JJS`, `NN`, `NNS`, `NNP` or `NNPS`; the `w4` group is tagged `JJ`, `JJR`, `JJS`, `NN`, `NNS`, `NNP` or `NNPS`; the `w5` group is tagged `JJ`, `JJR`, `JJS`, `NN`, `NNS`, `NNP` or `NNPS`; the `w6` group is tagged `JJ`, `JJR`, `JJS`, `NN`, `NNS`, `NNP` or `NNPS`. An entry whose group takes no part in the match passes.
 - **Ships as.** off (warning when enabled)
 - **Scope.** sentence
-- **What.** Flags a sentence that opens with a subject and an obligation or permission word (`The worker must`, `You should`, `The operator can`), or with an opener such as `It is necessary to`. It cannot tell a step from a requirement or a description, so it also flags a sentence that states what a system must do, such as `The pump must stop at 90 degrees.`
+- **What.** Flags a sentence that opens with a subject and an obligation (`The worker must`, `Each host has to`), with `you`, `the user`, `the operator` or `the reader` before `must`, `should`, `shall`, `will`, `can` or `may`, or with an opener such as `It is necessary to`. It cannot tell a step from a requirement, a description or a forecast, so it also flags `The pump must stop at 90 degrees.` and `You will see the prompt.`
 - **Why.** A step written as a statement reads like a description, and the reader can't tell whether it's theirs to do now.
 - **Fix.** If the sentence tells the reader to act, rewrite it as a direct command, such as `Stop the pump at 90 degrees.` Keep a sentence that states a requirement on a system, or describes it, as it is.
 - **Suppressible with.** `quotation`, `code-span`, `note-block`. Any other reason is reported, not honoured.

@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "docs"))
 
 import build_site
+from convert_rules_v2_to_v3 import TWO_X_LEVEL_NOTES
 
 
 def _built_catalogue() -> dict:
@@ -273,23 +274,40 @@ def test_a_term_casing_rule_page_has_no_blocklist() -> None:
 
 
 @pytest.mark.parametrize(
-    "note",
+    ("shipped", "level", "action"),
     [
-        "Advisory at relaxed: an essay hedges by genre.",
-        "The rule therefore reports a warning, and only at the strict tier.",
-        "Enforced at every tier: a deleted actor is a defect in any register.",
+        ({}, "off", "To lower the rule, or to turn it off"),
+        ({"effective_severity": "off"}, "warning", "To turn the rule on"),
     ],
 )
-def test_a_note_that_gives_a_2x_tier_level_shows_how_to_set_the_level(note: str) -> None:
-    page = build_site._rule_page({"title": "C"}, _page_rule(citation={"source": "S.", "note": note}))
-    assert _toml_blocks(page) == [{"rules": {"demo.rule": "off"}}]
+def test_a_note_marked_as_a_2x_level_dates_it_and_shows_how_to_set_the_level(
+    shipped: dict[str, str], level: str, action: str
+) -> None:
+    note = f"Advisory at relaxed. {build_site.TWO_X_LEVEL_MARKER}"
+    rule = _page_rule(citation={"source": "S.", "note": note}, **shipped)
+    page = build_site._rule_page({"title": "C"}, rule)
+    assert "A level or default that this note gives for a tier or a profile is from 2.x." in page
+    assert f"A 3.0 profile sets no rule level, so the rule ships as the table at the top says. {action}" in page
+    assert _toml_blocks(page) == [{"rules": {"demo.rule": level}}]
     assert page.index("Note:") < page.index("```toml")
 
 
-def test_a_note_without_a_tier_level_shows_no_level_setting() -> None:
-    note = "Harvested from proselint, minus entries already present."
+def test_a_note_without_the_2x_marker_shows_no_level_setting() -> None:
+    note = "3.0 ships it as an error under every profile."
     page = build_site._rule_page({"title": "C"}, _page_rule(citation={"source": "S.", "note": note}))
     assert _toml_blocks(page) == []
+
+
+def test_every_listed_2x_level_note_of_the_core_catalogue_is_marked() -> None:
+    marked = set()
+    for path in (ROOT / "crates/slopvac-plugin-loader/core/categories").glob("*.json"):
+        category = json.loads(path.read_text(encoding="utf-8"))
+        for rule in category["rules"]:
+            note = (rule.get("citation") or {}).get("note", "")
+            if note.endswith(build_site.TWO_X_LEVEL_MARKER):
+                marked.add(f"{category['id']}.{rule['id']}")
+    assert marked == TWO_X_LEVEL_NOTES
+    assert "ste-practices.latin-abbreviation" in marked
 
 
 def test_a_rule_without_what_or_why_keeps_the_fix_before_the_examples() -> None:

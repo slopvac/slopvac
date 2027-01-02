@@ -31,3 +31,4 @@ expression: out
 6245	core:prose-craft.unclear-antecedent	5240..5252	"That message"
 6246	core:prose-craft.unclear-antecedent	68..82	"Those commands"
 6247	core:prose-craft.unclear-antecedent	6174..6184	"This check"
+6258	core:prose-craft.relative-date	26..38	"next release"

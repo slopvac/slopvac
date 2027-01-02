@@ -48,7 +48,7 @@
       "citation": {
         "source": "Retired Vale style — prose-craft/AcronymPeriods.yml",
         "url": "https://github.com/srobroek/slopvac/blob/75f3bf9182c3df40197e3c4ead2432d9da01ca7b/vale-styles/prose-craft/AcronymPeriods.yml",
-        "note": "Vale carries the regex under `tokens:` with `nonword: true`, so it is a single regex rather than a literal-phrase list; mapped to kind=pattern, not kind=tokens. The dotted form also breaks sentence splitting in every downstream tool, including this linter, so it is enforced at every tier."
+        "note": "Vale carries the regex under `tokens:` with `nonword: true`, so it is a single regex rather than a literal-phrase list; mapped to kind=pattern, not kind=tokens. The dotted form also breaks sentence splitting in every downstream tool, including this linter, so it is enforced at every tier. A level or default that this note gives for a tier or a profile is from 2.x."
       }
     },
     {
@@ -241,7 +241,7 @@
       "citation": {
         "source": "Retired Vale style — prose-craft/ConflictMarkers.yml",
         "url": "https://github.com/srobroek/slopvac/blob/75f3bf9182c3df40197e3c4ead2432d9da01ca7b/vale-styles/prose-craft/ConflictMarkers.yml",
-        "note": "Always a defect, never a style question, so enforced at every tier. It survives review more often than it should because a rendered markdown view hides it inside the diff noise. `scope: raw` so it reaches inside code fences, where a botched merge usually lands."
+        "note": "Always a defect, never a style question, so enforced at every tier. It survives review more often than it should because a rendered markdown view hides it inside the diff noise. `scope: raw` so it reaches inside code fences, where a botched merge usually lands. A level or default that this note gives for a tier or a profile is from 2.x."
       }
     },
     {
@@ -345,7 +345,7 @@
       "citation": {
         "source": "Retired Vale style — prose-craft/DirectionalRef.yml",
         "url": "https://www.w3.org/WAI/WCAG22/Understanding/sensory-characteristics",
-        "note": "WCAG 2.2 SC 1.3.3: position breaks for every reader who zooms, reflows, uses a screen reader, or reads the source out of order, and for the reader of a single section extracted into search results or an AI summary. Modelled on Elastic's DirectionalLanguage rather than neighbor's: neighbor matches a bare `bar` via `(side)?bar`, which fired on the word \"bar\" in ordinary prose, so every entry here needs a directional word. A sentence in a table cell that says `above` or `below` is excepted (table-pointer): a cell points at the text before or after its table, which often has no heading to name. Spatial words in a cell still fire, and a sentence that also names a side is not excepted, so both its findings stay. Enforced at every tier because it is an accessibility defect, not a register preference. Overlaps the formatting catalog's \"Cross-reference signposting\" tell; that tell's remaining forms (\"as we'll see\", \"recall that\") are ai-tells-formatting.cross-reference-signposting."
+        "note": "WCAG 2.2 SC 1.3.3: position breaks for every reader who zooms, reflows, uses a screen reader, or reads the source out of order, and for the reader of a single section extracted into search results or an AI summary. Modelled on Elastic's DirectionalLanguage rather than neighbor's: neighbor matches a bare `bar` via `(side)?bar`, which fired on the word \"bar\" in ordinary prose, so every entry here needs a directional word. A sentence in a table cell that says `above` or `below` is excepted (table-pointer): a cell points at the text before or after its table, which often has no heading to name. Spatial words in a cell still fire, and a sentence that also names a side is not excepted, so both its findings stay. Enforced at every tier because it is an accessibility defect, not a register preference. Overlaps the formatting catalog's \"Cross-reference signposting\" tell; that tell's remaining forms (\"as we'll see\", \"recall that\") are ai-tells-formatting.cross-reference-signposting. A level or default that this note gives for a tier or a profile is from 2.x."
       }
     },
     {
@@ -391,7 +391,7 @@
       "citation": {
         "source": "Retired Vale style — prose-craft/FirstPersonPlural.yml",
         "url": "https://github.com/srobroek/slopvac/blob/75f3bf9182c3df40197e3c4ead2432d9da01ca7b/vale-styles/prose-craft/FirstPersonPlural.yml",
-        "note": "GENRE-SCOPED, and the exclusions matter more than the rule, so relaxed is excluded. A commit message legitimately says \"we dropped X\"; an ADR says \"we chose Postgres\"; a CONTRIBUTING says \"we review within a week\". Off for change comms and internal docs, and the packaged Vale config turns it off for those paths. `us` is deliberately absent (\"let us know\", \"tells us\" are too common in correct use), and `I`/`me`/`my` are absent because a personal blog voice is not this defect."
+        "note": "GENRE-SCOPED, and the exclusions matter more than the rule, so relaxed is excluded. A commit message legitimately says \"we dropped X\"; an ADR says \"we chose Postgres\"; a CONTRIBUTING says \"we review within a week\". Off for change comms and internal docs, and the packaged Vale config turns it off for those paths. `us` is deliberately absent (\"let us know\", \"tells us\" are too common in correct use), and `I`/`me`/`my` are absent because a personal blog voice is not this defect. A level or default that this note gives for a tier or a profile is from 2.x."
       }
     },
     {
@@ -431,7 +431,7 @@
       "citation": {
         "source": "Retired Vale style — prose-craft/FutureTense.yml",
         "url": "https://github.com/srobroek/slopvac/blob/75f3bf9182c3df40197e3c4ead2432d9da01ca7b/vale-styles/prose-craft/FutureTense.yml",
-        "note": "A doc describes what the artifact does now, so the present tense is both shorter and true at read time. \"Will\" also hides the roadmap case: \"the flag will support globs\" reads as documentation and is a promise. docs-discipline.status-language owns the explicit roadmap forms (\"will eventually\", \"in a future release\"); this rule owns the bare future tense, which is a tense choice rather than a status claim. From Openly's FutureTense, minus its `[\\w][ll]` token, which matches any word containing \"ll\" including \"will\" itself, \"all\", and \"install\". Excluded at relaxed: a spec or an RFC states future obligations by genre. Human labelling, 2026-10: `will be` directly after relative `that`, or in a which/where/when/what clause, no longer fires; both labelled false positives described a later runtime step (\"lists where each buffer will be freed\", \"the files that will be visible to the installer\"), and rewriting them in the present tense blurs when the step happens. PCRE2 port, 2026-11: the lookbehinds are bounded because PCRE2 rejects unbounded ones. The exception now covers `that` plus 1-3 whitespace characters, and which/where/when/what plus at most two words of up to 40 characters each, with 1-3 whitespace characters between them. A longer gap or a longer word no longer suppresses the finding. This narrowing is intended; prose that wide is rare, and a finding there is acceptable."
+        "note": "A doc describes what the artifact does now, so the present tense is both shorter and true at read time. \"Will\" also hides the roadmap case: \"the flag will support globs\" reads as documentation and is a promise. docs-discipline.status-language owns the explicit roadmap forms (\"will eventually\", \"in a future release\"); this rule owns the bare future tense, which is a tense choice rather than a status claim. From Openly's FutureTense, minus its `[\\w][ll]` token, which matches any word containing \"ll\" including \"will\" itself, \"all\", and \"install\". Excluded at relaxed: a spec or an RFC states future obligations by genre. Human labelling, 2026-10: `will be` directly after relative `that`, or in a which/where/when/what clause, no longer fires; both labelled false positives described a later runtime step (\"lists where each buffer will be freed\", \"the files that will be visible to the installer\"), and rewriting them in the present tense blurs when the step happens. PCRE2 port, 2026-11: the lookbehinds are bounded because PCRE2 rejects unbounded ones. The exception now covers `that` plus 1-3 whitespace characters, and which/where/when/what plus at most two words of up to 40 characters each, with 1-3 whitespace characters between them. A longer gap or a longer word no longer suppresses the finding. This narrowing is intended; prose that wide is rare, and a finding there is acceptable. A level or default that this note gives for a tier or a profile is from 2.x."
       }
     },
     {
@@ -503,7 +503,7 @@
       "citation": {
         "source": "Retired Vale style — prose-craft/GerundHeading.yml",
         "url": "https://github.com/srobroek/slopvac/blob/75f3bf9182c3df40197e3c4ead2432d9da01ca7b/vale-styles/prose-craft/GerundHeading.yml",
-        "note": "Vale carries the regex under `tokens:`, so it is a single regex and maps to kind=pattern, not kind=tokens. A gerund WITH a direct object is a task heading; a bare gerund is a topic heading (\"Logging\", \"Troubleshooting\") and stays clean, which is why the pattern needs the object rather than `^\\w+ing\\b`. Vale's `exceptions:` list maps to `allowlist`, which compares the whole match. The match always holds the gerund, its determiner and its object, so the list alone never applied: `Testing the Rust workspace` fired although `Testing` was listed. The pattern therefore repeats the words that only end in -ing (`Bring`, `String`, `During`, ...) as a negative lookahead on the first word. The topic gerunds (`Testing`, `Logging`, `Debugging`, ...) are skipped through the `topic-heading` tag, which covers a heading that is no task step: a page title, or a heading with no procedure section above it and no imperative sibling. Excluded at relaxed: heading mood is a house-style choice."
+        "note": "Vale carries the regex under `tokens:`, so it is a single regex and maps to kind=pattern, not kind=tokens. A gerund WITH a direct object is a task heading; a bare gerund is a topic heading (\"Logging\", \"Troubleshooting\") and stays clean, which is why the pattern needs the object rather than `^\\w+ing\\b`. Vale's `exceptions:` list maps to `allowlist`, which compares the whole match. The match always holds the gerund, its determiner and its object, so the list alone never applied: `Testing the Rust workspace` fired although `Testing` was listed. The pattern therefore repeats the words that only end in -ing (`Bring`, `String`, `During`, ...) as a negative lookahead on the first word. The topic gerunds (`Testing`, `Logging`, `Debugging`, ...) are skipped through the `topic-heading` tag, which covers a heading that is no task step: a page title, or a heading with no procedure section above it and no imperative sibling. Excluded at relaxed: heading mood is a house-style choice. A level or default that this note gives for a tier or a profile is from 2.x."
       },
       "contexts": {
         "skip": [
@@ -559,7 +559,7 @@
       "citation": {
         "source": "Retired Vale style — prose-craft/Hyphens.yml",
         "url": "https://github.com/srobroek/slopvac/blob/75f3bf9182c3df40197e3c4ead2432d9da01ca7b/vale-styles/prose-craft/Hyphens.yml",
-        "note": "Vale carries the regex under `tokens:` with `nonword: true`; mapped to kind=pattern. One correct answer, no house-style position, so enforced at every tier: an -ly adverb can only modify the adjective after it, so the hyphen adds no information."
+        "note": "Vale carries the regex under `tokens:` with `nonword: true`; mapped to kind=pattern. One correct answer, no house-style position, so enforced at every tier: an -ly adverb can only modify the adjective after it, so the hyphen adds no information. A level or default that this note gives for a tier or a profile is from 2.x."
       }
     },
     {
@@ -616,7 +616,7 @@
       "citation": {
         "source": "Retired Vale style — prose-craft/Latinisms.yml",
         "url": "https://github.com/srobroek/slopvac/blob/75f3bf9182c3df40197e3c4ead2432d9da01ca7b/vale-styles/prose-craft/Latinisms.yml",
-        "note": "\"e.g.\" and \"i.e.\" are routinely swapped for each other, and a screen reader says \"ee gee\". Google, Microsoft, IBM, and Elastic all replace them, which is as close to settled as documentation style gets. `etc.` is included on purpose: it means the writer had a list and stopped. Advisory at relaxed: `via` and `ad hoc` are ordinary register in an essay. Off by profile default (opt in with a `[rules]` entry): human labelling in 2026-10 judged \"e.g.\" ordinary usage."
+        "note": "\"e.g.\" and \"i.e.\" are routinely swapped for each other, and a screen reader says \"ee gee\". Google, Microsoft, IBM, and Elastic all replace them, which is as close to settled as documentation style gets. `etc.` is included on purpose: it means the writer had a list and stopped. Advisory at relaxed: `via` and `ad hoc` are ordinary register in an essay. Off by profile default (opt in with a `[rules]` entry): human labelling in 2026-10 judged \"e.g.\" ordinary usage. A level or default that this note gives for a tier or a profile is from 2.x."
       }
     },
     {
@@ -656,7 +656,7 @@
       "citation": {
         "source": "Retired Vale style — prose-craft/LinkText.yml",
         "url": "https://www.w3.org/WAI/WCAG22/Understanding/link-purpose-in-context",
-        "note": "A screen reader can list a page's links out of context, so \"here\" becomes an entry with no destination; every reader loses, because link text is what a scanning eye lands on. `scope: raw` because the pattern is markdown syntax, not prose, and the parsed text node would give only the label without the brackets. The label set is the union of Datadog's links, Canonical's 027-non-descriptive-link-text, and Krystal's MeaningfulLinkWords. Canonical also matches reStructuredText and MyST roles; those are absent because Vale has no parser for either without an external converter -- our engine may add them. Enforced at every tier as an accessibility defect."
+        "note": "A screen reader can list a page's links out of context, so \"here\" becomes an entry with no destination; every reader loses, because link text is what a scanning eye lands on. `scope: raw` because the pattern is markdown syntax, not prose, and the parsed text node would give only the label without the brackets. The label set is the union of Datadog's links, Canonical's 027-non-descriptive-link-text, and Krystal's MeaningfulLinkWords. Canonical also matches reStructuredText and MyST roles; those are absent because Vale has no parser for either without an external converter -- our engine may add them. Enforced at every tier as an accessibility defect. A level or default that this note gives for a tier or a profile is from 2.x."
       }
     },
     {
@@ -736,7 +736,7 @@
       "citation": {
         "source": "Retired Vale style — prose-craft/NegativeRequirement.yml",
         "url": "https://github.com/srobroek/slopvac/blob/75f3bf9182c3df40197e3c4ead2432d9da01ca7b/vale-styles/prose-craft/NegativeRequirement.yml",
-        "note": "Double negatives cost every reader a pass, and non-native readers more than one. Excluded at relaxed and off for internal docs by default: a spec states constraints negatively on purpose (\"the loader MUST NOT retry without a backoff\") and that is the genre's job."
+        "note": "Double negatives cost every reader a pass, and non-native readers more than one. Excluded at relaxed and off for internal docs by default: a spec states constraints negatively on purpose (\"the loader MUST NOT retry without a backoff\") and that is the genre's job. A level or default that this note gives for a tier or a profile is from 2.x."
       }
     },
     {
@@ -816,7 +816,7 @@
       "citation": {
         "source": "Retired Vale style — prose-craft/Ordinals.yml",
         "url": "https://github.com/srobroek/slopvac/blob/75f3bf9182c3df40197e3c4ead2432d9da01ca7b/vale-styles/prose-craft/Ordinals.yml",
-        "note": "Two shapes: \"firstly\" adds -ly to a word that is already the ordinal, and the numeric form reads as a date fragment in running prose. The lookbehind excludes a bare year-like number. Advisory at relaxed: \"1st\" is correct in a table cell or a date. GO->PYTHON REGEX NOTE: `(?<!\\w)` is a lookbehind, unsupported by Go RE2."
+        "note": "Two shapes: \"firstly\" adds -ly to a word that is already the ordinal, and the numeric form reads as a date fragment in running prose. The lookbehind excludes a bare year-like number. Advisory at relaxed: \"1st\" is correct in a table cell or a date. GO->PYTHON REGEX NOTE: `(?<!\\w)` is a lookbehind, unsupported by Go RE2. A level or default that this note gives for a tier or a profile is from 2.x."
       }
     },
     {
@@ -856,7 +856,7 @@
       "citation": {
         "source": "Retired Vale style — prose-craft/Politeness.yml",
         "url": "https://github.com/srobroek/slopvac/blob/75f3bf9182c3df40197e3c4ead2432d9da01ca7b/vale-styles/prose-craft/Politeness.yml",
-        "note": "Red Hat, OpenStack, Splunk, and Krystal all ban it, and each gives the same reason: politeness in a procedure reads as uncertainty about whether the step is required. `sorry` and `unfortunately` are here too -- both narrate the author's feelings about a limitation rather than stating the limitation, and both are a common shape in generated apologia. Excluded at relaxed: a blog or a support reply is polite by genre."
+        "note": "Red Hat, OpenStack, Splunk, and Krystal all ban it, and each gives the same reason: politeness in a procedure reads as uncertainty about whether the step is required. `sorry` and `unfortunately` are here too -- both narrate the author's feelings about a limitation rather than stating the limitation, and both are a common shape in generated apologia. Excluded at relaxed: a blog or a support reply is polite by genre. A level or default that this note gives for a tier or a profile is from 2.x."
       }
     },
     {
@@ -1068,7 +1068,7 @@
       "id": "unclear-antecedent",
       "name": "Name the noun the demonstrative points at",
       "message": "unclear antecedent: {match} -- the reader must guess what it points at. Add the noun after it.",
-      "what": "Flags `This`, `That`, `These` or `Those` at the start of a line or after the end of a sentence, when a verb follows it instead of a noun: a listed verb such as `is`, `means` or `makes`, or a word the tagger reads as a finite verb that agrees with it. It does not read the sentences before, so it also flags a demonstrative whose referent they make plain.",
+      "what": "Flags `This`, `That`, `These` or `Those` at the start of a line, after `.`, `!` or `?`, or after a semicolon, when a verb follows it instead of a noun: a listed verb such as `is`, `means` or `makes`, or a word the tagger reads as a finite verb that agrees with it. It does not read the sentences before, so it also flags a demonstrative whose referent they make plain.",
       "why": "`This is why` makes the reader guess what `this` points at.",
       "severity": "warning",
       "scope": "prose",
@@ -1155,7 +1155,7 @@
       "citation": {
         "source": "Retired Vale style — prose-craft/UnclearAntecedent.yml",
         "url": "https://github.com/srobroek/slopvac/blob/75f3bf9182c3df40197e3c4ead2432d9da01ca7b/vale-styles/prose-craft/UnclearAntecedent.yml",
-        "note": "From Openly's UnclearAntecedent, tightened. Openly matches only `This is|are`; `That`, `These`, and `Those` have the same failure, and requiring a copula or a light verb keeps \"This flag controls retries\" -- a demonstrative WITH its noun -- clean. Advisory at relaxed: an essay carries a referent forward across sentences by design. GO->PYTHON REGEX NOTE: three lookbehinds, unsupported by Go RE2. A second branch reads part-of-speech tags: the demonstrative, up to two listed adverbs, then a word the tagger reads as a finite verb (`VBZ`, `VBP`, `VBD` or `MD`) that agrees with it (`This` and `That` take `VBZ`, `These` and `Those` take `VBP`), with no finite verb after that word and any adverbs that follow it. It finds the bare demonstratives before verbs that the list does not name (`This increases`, `That keeps`). The agreement and the test of the next word keep out nouns that the tagger reads as verbs (`That run builds the tag`, `That step runs`, `That read usually takes a second`). The tagger reads some plural verbs as base forms, so `These rarely change` is missed. On the committed eval corpus the findings go from 0.60 to 1.14 per 1,000 words in 483 human documents and from 0.49 to 1.34 in 72 stated-LLM documents. Every match of the list is still reported, and 40 of 40 sampled added matches in those documents were bare demonstratives."
+        "note": "From Openly's UnclearAntecedent, tightened. Openly matches only `This is|are`; `That`, `These`, and `Those` have the same failure, and requiring a copula or a light verb keeps \"This flag controls retries\" -- a demonstrative WITH its noun -- clean. Advisory at relaxed: an essay carries a referent forward across sentences by design. GO->PYTHON REGEX NOTE: three lookbehinds, unsupported by Go RE2. A second branch reads part-of-speech tags: the demonstrative, up to two listed adverbs, then a word the tagger reads as a finite verb (`VBZ`, `VBP`, `VBD` or `MD`) that agrees with it (`This` and `That` take `VBZ`, `These` and `Those` take `VBP`), with no finite verb after that word and any adverbs that follow it. It finds the bare demonstratives before verbs that the list does not name (`This increases`, `That keeps`). The agreement and the test of the next word keep out nouns that the tagger reads as verbs (`That run builds the tag`, `That step runs`, `That read usually takes a second`). The tagger reads some plural verbs as base forms, so `These rarely change` is missed. On the committed eval corpus the findings go from 0.60 to 1.14 per 1,000 words in 483 human documents and from 0.49 to 1.34 in 72 stated-LLM documents. Every match of the list is still reported, and 40 of 40 sampled added matches in those documents were bare demonstratives. A level or default that this note gives for a tier or a profile is from 2.x."
       }
     },
     {
@@ -1204,7 +1204,7 @@
       "citation": {
         "source": "Retired Vale style — prose-craft/Versions.yml",
         "url": "https://github.com/srobroek/slopvac/blob/75f3bf9182c3df40197e3c4ead2432d9da01ca7b/vale-styles/prose-craft/Versions.yml",
-        "note": "\"3.2 and higher\" is ambiguous once versions stop sorting numerically: is 3.10 higher than 3.9? Enforced at every tier because it is a correctness defect, not a register preference."
+        "note": "\"3.2 and higher\" is ambiguous once versions stop sorting numerically: is 3.10 higher than 3.9? Enforced at every tier because it is a correctness defect, not a register preference. A level or default that this note gives for a tier or a profile is from 2.x."
       }
     },
     {

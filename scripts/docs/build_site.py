@@ -69,6 +69,9 @@ from mdtext import text as _text
 from release_tag import release_version
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.append(str(ROOT / "scripts" / "contract"))
+from convert_rules_v2_to_v3 import TWO_X_LEVEL_MARKER  # noqa: E402 -- the path line above
+
 SCHEMAS_DIR = ROOT / "schemas" / "v3"
 REMOVED_RULES_FILE = ROOT / "docs" / "contract" / "compat" / "removed-rules.toml"
 DEFAULT_OUT = ROOT / "build" / "site-src"
@@ -366,33 +369,23 @@ def _vocabulary_setup(rule: dict[str, Any]) -> list[str]:
     ]
 
 
-# A level by 2.x tier or profile in a citation note: `Advisory at relaxed`, `only at the
-# strict tier`, `enforced at every tier`, `the relaxed tier excludes it`.
-_TIER_CLAIM = re.compile(
-    r"\btiers?\b|\b(?:advisory|enforced|excluded) (?:at|in|everywhere)\b"
-    r"|\b(?:at|outside) (?:relaxed|normal|strict)\b|\b(?:normal|relaxed) (?:is|excludes)\b",
-    re.IGNORECASE,
-)
-
-
-def _tier_level(rule: dict[str, Any], note: str) -> list[str]:
-    """After a note that gives a 2.x tier level: the 3.0 level, and how to set it.
-
-    2.x set rule levels by profile tier. A 3.0 profile sets none (profiles.md, section 1),
-    so such a level in a design note is history.
-    """
-    if not _TIER_CLAIM.search(note):
+def _two_x_level(rule: dict[str, Any], note: str) -> list[str]:
+    """Under a note that the converter marks as giving a 2.x level: how to set the 3.0 level."""
+    if not note.endswith(TWO_X_LEVEL_MARKER):
         return []
     local = rule["id"].split(":", 1)[-1]
+    if rule.get("effective_severity") == "off":
+        level, action = rule["severity"], "To turn the rule on"
+    else:
+        level, action = "off", "To lower the rule, or to turn it off"
     return [
         "",
-        "A level that the note gives for a tier or a profile is the 2.x level. A 3.0 profile "
-        "sets no rule level, so the rule ships as the table at the top says. To lower the "
-        "rule, or to turn it off, set its level under `[rules]` in `slopvac.toml`:",
+        "A 3.0 profile sets no rule level, so the rule ships as the table at the top says. "
+        f"{action}, set its level under `[rules]` in `slopvac.toml`:",
         "",
         "```toml",
         "[rules]",
-        f'"{local}" = "off"',
+        f'"{local}" = "{level}"',
         "```",
     ]
 
@@ -497,7 +490,7 @@ def _rule_page_lines(category: dict, rule: dict) -> list[str]:
         # Unicode dashes become ASCII, as `text` does for other prose, because the page
         # gate counts them even inside a fence.
         note = _one_line(citation["note"]).replace("\u2014", "--").replace("\u2013", "--")
-        lines += ["", "Note:", "", *_fenced(note), *_tier_level(rule, note)]
+        lines += ["", "Note:", "", *_fenced(note), *_two_x_level(rule, note)]
     if citation.get("url"):
         lines += ["", f"<{citation['url']}>"]
     for key, label in (("ste_ref", "STE reference"), ("orwell_ref", "Orwell reference")):

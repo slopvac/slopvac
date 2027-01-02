@@ -446,39 +446,55 @@ fn heavy_fallback_owners_report_a_blocklist_message_without_open_placeholders() 
     }
 }
 
-/// The rule pages and `slopvac rules` show a rule's `message`, so each shipped vocabulary
+/// The rule pages and `slopvac rules` show a rule's `message`, so each shipped blocklist
 /// rule, as the only one on, reports the message its rule states: `{match}` is the word,
-/// `{article}` and `{pos}` the part of speech the blocklist refuses it as.
+/// `{article}` and `{pos}` the part of speech the blocklist refuses it as. The roster is
+/// read from the shipped matcher declarations, so a new blocklist rule is checked too.
 #[test]
 fn each_shipped_vocabulary_rule_reports_the_message_it_states() {
     let core = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../slopvac-plugin-loader/core/categories");
-    for qualified in SHIPPED {
-        let (cat, id) = qualified.split_once('.').unwrap();
-        let file = std::fs::read_to_string(core.join(format!("{cat}.json"))).unwrap();
-        let shipped: Value = serde_json::from_str(&file).unwrap();
-        let rule = shipped["rules"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|r| r["id"] == id)
-            .unwrap_or_else(|| panic!("no rule {qualified}"))
-            .clone();
-        let template = rule["message"].as_str().unwrap().to_owned();
-        let engine = Engine::new(vec![ruleset(vec![category(cat, &[rule])])], settings())
-            .unwrap()
-            .with_blocklist(&list(&[("deploy", "noun")]))
-            .unwrap();
-        let doc = engine
-            .lint(&Input::markdown("a.md", "The deploy failed.\n"))
-            .unwrap();
-        let reported: Vec<&str> = doc.findings.iter().map(|f| f.message().as_str()).collect();
-        let want = template
-            .replace("{match}", "deploy")
-            .replace("{article}", "a")
-            .replace("{pos}", "noun");
-        assert_eq!(reported, [want.as_str()], "{qualified}");
+    let blocklist = list(&[("deploy", "noun")]);
+    let mut checked = 0;
+    for file in std::fs::read_dir(core).unwrap() {
+        let text = std::fs::read_to_string(file.unwrap().path()).unwrap();
+        let shipped: Value = serde_json::from_str(&text).unwrap();
+        let cat = shipped["id"].as_str().unwrap();
+        for rule in shipped["rules"].as_array().unwrap() {
+            // A term-casing rule reads the declared terms, not the blocklist.
+            let matcher = &rule["match"];
+            if matcher["kind"] != "vocabulary" || matcher["check"] == "term-casing" {
+                continue;
+            }
+            let qualified = format!("core:{cat}.{}", rule["id"].as_str().unwrap());
+            let rules = [category(cat, std::slice::from_ref(rule))];
+            let engine = Engine::new(vec![ruleset(rules.into())], settings())
+                .unwrap()
+                .with_blocklist(&blocklist)
+                .unwrap();
+            let doc = engine
+                .lint(&Input::markdown("a.md", "The deploy failed.\n"))
+                .unwrap();
+            let reported: Vec<(&str, &str)> = doc
+                .findings
+                .iter()
+                .map(|f| (f.rule_id().as_str(), f.message().as_str()))
+                .collect();
+            let want = rule["message"]
+                .as_str()
+                .unwrap()
+                .replace("{match}", "deploy")
+                .replace("{article}", "a")
+                .replace("{pos}", "noun");
+            assert_eq!(
+                reported,
+                [(qualified.as_str(), want.as_str())],
+                "{qualified}"
+            );
+            checked += 1;
+        }
     }
+    assert!(checked > 0, "no shipped blocklist rule");
 }
 #[test]
 fn a_multi_line_pre_in_a_block_quote_hides_its_lines() {

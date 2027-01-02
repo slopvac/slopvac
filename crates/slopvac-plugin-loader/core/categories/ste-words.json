@@ -136,7 +136,7 @@
       "citation": {
         "source": "ASD-STE100",
         "ste_ref": "9:1.1",
-        "note": "The pair set is ours. It seeds from the specification's own recurring-error table (a factual list of 39 word pairs) and adds software-documentation entries. The substitutions map of this rule holds the pair set. Advisory at relaxed tier because a longer synonym is understood, only inconsistent."
+        "note": "The pair set is ours. It seeds from the specification's own recurring-error table (a factual list of 39 word pairs) and adds software-documentation entries. The substitutions map of this rule holds the pair set. Advisory at relaxed tier because a longer synonym is understood, only inconsistent. A level or default that this note gives for a tier or a profile is from 2.x."
       }
     },
     {
@@ -190,7 +190,7 @@
       "citation": {
         "source": "ASD-STE100",
         "ste_ref": "9:1.1",
-        "note": "Advisory at normal tier: outside a specification the distinction between obligation words is a consistency question rather than a defect, and a document that uses `should` throughout is understood."
+        "note": "Advisory at normal tier: outside a specification the distinction between obligation words is a consistency question rather than a defect, and a document that uses `should` throughout is understood. A level or default that this note gives for a tier or a profile is from 2.x."
       }
     },
     {
