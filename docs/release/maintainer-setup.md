@@ -99,16 +99,16 @@ npm trusted publishing cannot make a package's first publish ([npm/cli#8544](htt
    ```
 
    The first command must list one run, `<queue-run-id>`: the one that the notice names, with `attempt` 1. The second command prints the id of the artifact, which must be the one that the notice names, and the SHA-256 digest that GitHub recorded when the merge-queue run uploaded it.
-3. Make an empty directory with `mktemp -d` and work in it, so no other file can stand in for a tarball. Download the artifact, check its digest before you extract it, then check the tarballs:
+3. Make an empty directory with `mktemp -d` and work in it, so no other file can stand in for a tarball. Download the artifact, check its digest before you extract it, then check the tarballs. Paste the four commands as one block:
 
    ```sh
-   gh api repos/slopvac/slopvac/actions/artifacts/<artifact-id>/zip > ts-sdk-dist.zip
-   echo '<digest>  ts-sdk-dist.zip' | shasum -a 256 -c -
-   unzip -q ts-sdk-dist.zip -d ts-sdk-dist
+   gh api repos/slopvac/slopvac/actions/artifacts/<artifact-id>/zip > ts-sdk-dist.zip &&
+   echo '<digest>  ts-sdk-dist.zip' | shasum -a 256 -c - &&
+   unzip -q ts-sdk-dist.zip -d ts-sdk-dist &&
    node <checkout>/packages/slopvac-plugin-ts/scripts/publish.mjs check --version X.Y.Z --dir ts-sdk-dist
    ```
 
-   `<digest>` is the digest without its `sha256:` prefix. Stop unless `shasum` prints `ts-sdk-dist.zip: OK`. `check` prints the five tarball paths in publish order.
+   `<digest>` is the digest without its `sha256:` prefix. The `&&` chain ends at the first command that fails, so a failed download, digest check, extraction or package check prints no tarball path. On success, `shasum` prints `ts-sdk-dist.zip: OK` and `check` prints the five tarball paths in publish order. Stop unless you see both, and start again in a new directory.
 4. In that directory, check the registry that npm sends `@slopvac` packages to. npm sends a scoped package to the registry that an npmrc names for its scope, even when `--registry` names another:
 
    ```sh

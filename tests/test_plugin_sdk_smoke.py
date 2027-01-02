@@ -85,7 +85,7 @@ def _require_uv():
     if shutil.which("uv") is None:
         pytest.fail(
             "uv is required for the SDK smoke script tests; install the pinned tool "
-            "with `mise install` (uv 0.14.0, from mise.toml) and rerun"
+            "with `mise install` (the uv pin in mise.toml) and rerun"
         )
 
 

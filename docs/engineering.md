@@ -1153,7 +1153,7 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - GitHub App tokens do not apply to npm.
   - Alternatives considered: a token in the `npm` environment for an unattended first publish (rejected: it needs Bypass 2FA, which npm is restricting, and the first CI publish failed with `EOTP`), and a standing token (rejected: it outlives the need).
   - Conditions: the owner publishes the tarballs that the run fetched from the merge queue's build to `https://registry.npmjs.org/`, with the account's two-factor authentication. The artifact must first match the digest that GitHub recorded at upload, and `scripts/publish.mjs check` must pass on the tarballs. No workflow holds an npm token.
-  - After that every publish authenticates through trusted publishing. `scripts/publish.mjs` stops before any publish when the registry lacks a package. It strips `NPM_TOKEN`, `NODE_AUTH_TOKEN` and every variable whose name holds `_authToken` from the environment of each `tar` and `npm` child.
+  - After a package's first publish, CI publishes it through trusted publishing, and each version that CI uploads carries a provenance statement. `scripts/publish.mjs` stops before any publish when the registry lacks a package. It strips `NPM_TOKEN`, `NODE_AUTH_TOKEN` and every variable whose name holds `_authToken` from the environment of each `tar` and `npm` child.
   - Residual risk: a hand-published version carries no provenance statement and passes no environment approval. The rerun of the `npm` job compares its bytes with the verified tarball.
   - Scope: the first publish of each new package of `publish-ts-sdk.yml`.
   - Revisit when npm accepts a trusted publisher before the package exists.
