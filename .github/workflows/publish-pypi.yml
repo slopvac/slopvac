@@ -146,7 +146,7 @@ jobs:
     permissions:
       actions: read
     # yamllint disable-line rule:line-length
-    uses: sjors-agentic/ci-workflows/.github/workflows/release-verified-run.yml@e1598675507374df686fbfb61680cb5abe72acad # v3.14.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/release-verified-run.yml@3a824314def9799e7e9aced630590e0cea259900 # v3.16.0
     with:
       workflow: test.yml
       name: release-dist
@@ -379,7 +379,7 @@ jobs:
       # publish-pypi action runs, on the built dist before the upload. It reads the archives only.
       - name: Check the distributions ship no agent or tooling path
         env:
-          CIWF_REF: e1598675507374df686fbfb61680cb5abe72acad # v3.14.0
+          CIWF_REF: 3a824314def9799e7e9aced630590e0cea259900 # v3.16.0
           CIWF_MODE: block
           CIWF_DIST_DIR: ${{ github.workspace }}/dist
           PYTHONPATH: ""

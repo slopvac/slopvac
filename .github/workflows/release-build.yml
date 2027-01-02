@@ -323,7 +323,7 @@ jobs:
       # publish-pypi action runs, on the built wheels. It reads the archives only.
       - name: Check the distributions ship no agent or tooling path
         env:
-          CIWF_REF: e1598675507374df686fbfb61680cb5abe72acad # v3.14.0
+          CIWF_REF: 3a824314def9799e7e9aced630590e0cea259900 # v3.16.0
           CIWF_MODE: block
           CIWF_DIST_DIR: ${{ github.workspace }}/release-dist/wheels
           PYTHONPATH: ""
