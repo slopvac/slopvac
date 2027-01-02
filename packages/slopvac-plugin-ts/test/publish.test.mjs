@@ -2,6 +2,7 @@
 // in order: each platform package, then @slopvac/plugin.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -15,30 +16,31 @@ const V = "0.3.0";
 const DIRS = Object.values(PLATFORMS);
 const PLATFORM_NAMES = DIRS.map((dir) => `@slopvac/plugin-${dir}`);
 const ORDER = [...PLATFORM_NAMES, "@slopvac/plugin"];
-const PINS = Object.fromEntries(PLATFORM_NAMES.map((name) => [name, V]));
-const file = (name) => `${name.replace("@slopvac/", "slopvac-")}-${V}.tgz`;
+const file = (name, version = V) => `${name.replace("@slopvac/", "slopvac-")}-${version}.tgz`;
 const root = mkdtempSync(join(tmpdir(), "slopvac-plugin-publish-test-"));
 after(() => rmSync(root, { recursive: true, force: true }));
 
-const manifest = (name) => ({
+const manifest = (name, version = V) => ({
   name,
-  version: V,
+  version,
   repository: { type: "git", url: REPOSITORY },
-  ...(name === "@slopvac/plugin" ? { optionalDependencies: { ...PINS } } : {}),
+  ...(name === "@slopvac/plugin"
+    ? { optionalDependencies: Object.fromEntries(PLATFORM_NAMES.map((n) => [n, version])) }
+    : {}),
 });
 
 // A directory of the tarballs pack.mjs writes; `change` edits a manifest, or drops the addon.
-function release(label, change = () => {}) {
+function release(label, change = () => {}, version = V) {
   const dir = join(root, label);
   mkdirSync(dir);
   for (const name of ORDER) {
     const stage = join(root, `${label}-stage`, "package");
     mkdirSync(stage, { recursive: true });
-    const m = manifest(name);
+    const m = manifest(name, version);
     const addon = change(m) !== "no addon" && name !== "@slopvac/plugin";
     writeFileSync(join(stage, "package.json"), JSON.stringify(m));
-    writeFileSync(join(stage, addon ? "slopvac-plugin.node" : "index.js"), name);
-    execFileSync("tar", ["-czf", join(dir, file(name)), "-C", join(stage, ".."), "package"]);
+    writeFileSync(join(stage, addon ? "slopvac-plugin.node" : "index.js"), `${name}@${version}`);
+    execFileSync("tar", ["-czf", join(dir, file(name, version)), "-C", join(stage, ".."), "package"]);
     rmSync(join(stage, ".."), { recursive: true });
   }
   return dir;
@@ -55,25 +57,50 @@ const bad = release("bad", (m) => {
   if (m.name === "@slopvac/plugin-darwin-arm64") return "no addon";
 });
 
-// A fake npm over `registry`: name -> {version: integrity}. It records each call.
 const reply = (status, value, stderr = "") => ({ status, stdout: value === undefined ? "" : JSON.stringify(value), stderr });
 const E404 = reply(1, { error: { code: "E404" } });
+const byVersion = (a, b) => a.localeCompare(b, "en", { numeric: true });
+const highest = (versions) => versions.toSorted(byVersion).at(-1);
 
-const highest = (versions) =>
-  versions.toSorted((a, b) => a.localeCompare(b, "en", { numeric: true })).at(-1);
+// A recording registry: name -> {versions: {version: integrity}, tags: {dist-tag: version}}.
+const entry = (versions, latest = highest(Object.keys(versions))) => ({ versions, tags: { latest } });
+// Every package exists on the registry at an older version.
+const existing = (version = "0.2.0") =>
+  Object.fromEntries(ORDER.map((name) => [name, entry({ [version]: "sha512-old" })]));
 
 function fakeView(registry, [spec, field]) {
   if (registry === "broken") return reply(1, undefined, "ETIMEDOUT");
   const at = spec.lastIndexOf("@");
   const [name, wanted] = at > 0 ? [spec.slice(0, at), spec.slice(at + 1)] : [spec, undefined];
-  const versions = registry[name];
-  if (versions === undefined) return E404;
-  if (field === "versions") return reply(0, Object.keys(versions));
-  if (field === "dist-tags.latest") return reply(0, highest(Object.keys(versions)));
-  return wanted in versions ? reply(0, versions[wanted]) : E404;
+  const pkg = registry[name];
+  if (pkg === undefined) return E404;
+  if (field === "versions") return reply(0, Object.keys(pkg.versions));
+  if (field === "dist-tags.latest") return reply(0, pkg.tags.latest);
+  return wanted in pkg.versions ? reply(0, pkg.versions[wanted]) : E404;
 }
 
-function fakeNpm(registry, { version = "11.21.3", failPublish } = {}) {
+// npm 11's publish: without --tag it refuses a version below the highest published X.Y.Z
+// version, and otherwise it writes the dist-tag with no condition on its current value.
+// `beforeWrite(name, version)` runs between that check and the write.
+function fakePublish(registry, [path, ...flags], beforeWrite) {
+  const [, slug, version] = /^(slopvac-plugin(?:-[a-z0-9-]+?)?)-(\d+\.\d+\.\d+)\.tgz$/.exec(path.split("/").at(-1));
+  const name = slug.replace("slopvac-", "@slopvac/");
+  const at = flags.indexOf("--tag");
+  const tag = at === -1 ? undefined : flags[at + 1];
+  const published = Object.keys(registry[name]?.versions ?? {});
+  if (published.includes(version)) return reply(1, undefined, "E403 cannot publish over a published version");
+  const top = highest(published.filter((v) => /^\d+\.\d+\.\d+$/.test(v)));
+  if (tag === undefined && top !== undefined && byVersion(version, top) < 0) {
+    return reply(1, undefined, `Cannot implicitly apply the "latest" tag because previously published version ${top} is higher`);
+  }
+  beforeWrite?.(name, version);
+  const pkg = (registry[name] ??= { versions: {}, tags: {} });
+  pkg.versions[version] = `sha512-${createHash("sha512").update(readFileSync(path)).digest("base64")}`;
+  pkg.tags[tag ?? "latest"] = version;
+  return reply(0);
+}
+
+function fakeNpm(registry, { version = "11.21.3", failPublish, beforeWrite } = {}) {
   const calls = [];
   const npm = (args, env = {}) => {
     calls.push({ args, env });
@@ -81,15 +108,18 @@ function fakeNpm(registry, { version = "11.21.3", failPublish } = {}) {
     if (command === "--version") return { status: 0, stdout: `${version}\n`, stderr: "" };
     if (command === "view") return fakeView(registry, rest);
     assert.equal(command, "publish");
-    const failed = failPublish !== undefined && rest[0].endsWith(file(failPublish));
-    return failed ? reply(1, undefined, "E403") : reply(0);
+    if (failPublish !== undefined && rest[0].endsWith(file(failPublish))) return reply(1, undefined, "E403");
+    return fakePublish(registry, rest, beforeWrite);
   };
   const publishes = () => calls.filter((c) => c.args[0] === "publish");
   const published = () => publishes().map((c) => ORDER.find((name) => c.args[1].endsWith(file(name))));
   return { npm, publishes, published };
 }
-// Every package exists on the registry at an older version.
-const existing = () => Object.fromEntries(ORDER.map((name) => [name, { "0.2.0": "sha512-old" }]));
+const distTags = (calls) =>
+  calls.map((c) => {
+    const at = c.args.indexOf("--tag");
+    return at === -1 ? undefined : c.args[at + 1];
+  });
 
 test("the release targets are the four supported platforms", () => {
   assert.deepEqual(PLATFORMS, {
@@ -200,7 +230,7 @@ test("a first publish without a token publishes nothing", () => {
 
 test("a rerun skips the versions the registry holds with the same bytes", () => {
   const registry = existing();
-  for (const pkg of checked.slice(0, 2)) registry[pkg.name][V] = pkg.integrity;
+  for (const pkg of checked.slice(0, 2)) registry[pkg.name].versions[V] = pkg.integrity;
   const { npm, published } = fakeNpm(registry);
   publish(checked, V, { npm });
   assert.deepEqual(published(), ORDER.slice(2));
@@ -208,7 +238,7 @@ test("a rerun skips the versions the registry holds with the same bytes", () => 
 
 test("a version the registry holds with other bytes publishes nothing", () => {
   const registry = existing();
-  registry["@slopvac/plugin"][V] = "sha512-other";
+  registry["@slopvac/plugin"].versions[V] = "sha512-other";
   const { npm, published } = fakeNpm(registry);
   assert.throws(() => publish(checked, V, { npm }), /differs/);
   assert.deepEqual(published(), []);
@@ -222,8 +252,11 @@ test("a registry failure, an old npm or a failed publish stops the run", () => {
   const failing = fakeNpm(existing(), { failPublish: "@slopvac/plugin-linux-arm64-gnu" });
   assert.throws(() => publish(checked, V, { npm: failing.npm }), /npm publish/);
   assert.deepEqual(failing.published(), ORDER.slice(0, 2));
+});
+
+test("a latest that is not a version publishes nothing", () => {
   const registry = existing();
-  registry["@slopvac/plugin"]["next"] = "sha512-other";
+  registry["@slopvac/plugin"].tags.latest = "next";
   const odd = fakeNpm(registry);
   assert.throws(() => publish(checked, V, { npm: odd.npm }), /latest of @slopvac\/plugin is not a version/);
   assert.deepEqual(odd.published(), []);
@@ -231,16 +264,56 @@ test("a registry failure, an old npm or a failed publish stops the run", () => {
 
 test("a version below latest publishes under the backfill dist-tag, so latest stays on the highest", () => {
   const registry = existing();
-  registry["@slopvac/plugin"]["0.4.0"] = "sha512-newer";
-  registry["@slopvac/plugin-linux-x64-gnu"]["0.10.0"] = "sha512-newer";
+  registry["@slopvac/plugin"] = entry({ "0.2.0": "sha512-old", "0.4.0": "sha512-newer" });
+  registry["@slopvac/plugin-linux-x64-gnu"] = entry({ "0.2.0": "sha512-old", "0.10.0": "sha512-newer" });
   delete registry["@slopvac/plugin-linux-x64-musl"];
   const { npm, publishes } = fakeNpm(registry);
   publish(checked, V, { npm, token: "secret" });
-  const tags = publishes().map((c) => {
-    const at = c.args.indexOf("--tag");
-    return at === -1 ? undefined : c.args[at + 1];
-  });
-  assert.deepEqual(tags, [undefined, undefined, "backfill", undefined, "backfill"]);
+  assert.deepEqual(distTags(publishes()), [undefined, undefined, "backfill", undefined, "backfill"]);
+  assert.equal(registry["@slopvac/plugin"].tags.latest, "0.4.0");
+  assert.equal(registry["@slopvac/plugin-linux-x64-gnu"].tags.latest, "0.10.0");
+});
+
+// A maintainer moved `latest` back to 0.2.0 while 0.4.0 stays published. npm still refuses an
+// implicit `latest` for 0.3.0, so the publisher backfills it, and `latest` stays on 0.2.0.
+test("a version below a published version backfills even when latest was moved back below it", () => {
+  const registry = Object.fromEntries(
+    ORDER.map((name) => [name, entry({ "0.2.0": "sha512-old", "0.4.0": "sha512-newer" }, "0.2.0")]),
+  );
+  const { npm, publishes } = fakeNpm(registry);
+  publish(checked, V, { npm });
+  assert.deepEqual(distTags(publishes()), Array(5).fill("backfill"));
+  for (const name of ORDER) {
+    assert.ok(V in registry[name].versions, name);
+    assert.equal(registry[name].tags.latest, "0.2.0", name);
+  }
+});
+
+// publish-ts-sdk.yml runs the npm job of one tag at a time (one fixed concurrency group, with
+// every waiting job kept), so a 0.3.0 run that starts while 0.2.0 is between npm's version
+// check and its write waits until the 0.2.0 run ends. `group` models that: a run that arrives
+// while another holds it runs after the holder.
+test("a release that arrives during another's publish waits for it, so latest ends on the highest", () => {
+  const older = check("0.2.0", release("older", () => {}, "0.2.0"));
+  const registry = existing("0.1.0");
+  const waiting = [];
+  let holder = null;
+  const group = (run) => {
+    if (holder !== null) return void waiting.push(run);
+    for (holder = run; holder !== null; holder = waiting.shift() ?? null) holder();
+  };
+  let arrived = false;
+  const beforeWrite = () => {
+    if (arrived) return;
+    arrived = true;
+    group(() => publish(checked, V, { npm: fakeNpm(registry).npm }));
+  };
+  group(() => publish(older, "0.2.0", { npm: fakeNpm(registry, { beforeWrite }).npm }));
+  assert.ok(arrived);
+  for (const name of ORDER) {
+    assert.deepEqual(Object.keys(registry[name].versions).toSorted(byVersion), ["0.1.0", "0.2.0", V], name);
+    assert.equal(registry[name].tags.latest, V, name);
+  }
 });
 
 // The real child processes: a `tar` on PATH and the npm that NPM names record the environment
@@ -255,7 +328,7 @@ test("only the bootstrap npm publish gets NPM_TOKEN; tar and every other npm cal
     tar,
     `#!/bin/sh\nprintf 'tar %s %s\\n' "\${NPM_TOKEN-none}" "\${NODE_AUTH_TOKEN-none}" >> "$FAKE_LOG"\nexec ${realTar} "$@"\n`,
   );
-  const registry = existing();
+  const registry = Object.fromEntries(Object.entries(existing()).map(([name, pkg]) => [name, pkg.versions]));
   delete registry["@slopvac/plugin-linux-x64-musl"];
   writeFileSync(join(dir, "registry.json"), JSON.stringify(registry));
   const npm = join(dir, "npm");

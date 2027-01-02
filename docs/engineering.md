@@ -1153,7 +1153,7 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - GitHub App tokens do not apply to npm.
   - Alternatives considered: a manual `npm publish` from a laptop (rejected: it skips the verified build, the tag check and the approval), and a standing token (rejected: it outlives the need).
   - Conditions: the token has the shortest expiry npm offers and Bypass 2FA set, because the publish runs unattended and cannot enter a one-time password. It lives only in the protected environment, and the owner revokes it and deletes the secret after the first publish. Two-factor authentication stays on for the account.
-  - After that every publish authenticates through trusted publishing. `scripts/publish.mjs` strips every token from the environment of each `tar` and `npm` child, and adds `NPM_TOKEN` back only to the `npm publish` of a package the registry does not have yet.
+  - After that every publish authenticates through trusted publishing. `scripts/publish.mjs` strips `NPM_TOKEN`, `NODE_AUTH_TOKEN` and every variable whose name holds `_authToken` from the environment of each `tar` and `npm` child. It adds `NPM_TOKEN` back only to the `npm publish` of a package the registry does not have yet.
   - Residual risk: until revoked, an approved run on a release tag can make a first publish with the token, and whoever holds the token can publish to the `@slopvac` scope without a one-time password.
   - Scope: the `npm` job of `publish-ts-sdk.yml`.
   - Revisit when npm accepts a trusted publisher before the package exists.

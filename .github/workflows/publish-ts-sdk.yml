@@ -45,12 +45,13 @@ on:
 # Every job declares its own permissions; the default grants none.
 permissions: {}
 
-# One run per tag. Runs of two tags can overlap: a package's `latest` decides the dist-tag of each
-# publish (publish.mjs), and if a later version lands between that lookup and the publish, npm
-# refuses the publish and a rerun uses the `backfill` dist-tag.
+# One run per tag, and a running one is never cancelled. `queue: max` keeps every waiting run of
+# the tag: GitHub's default keeps one and cancels it when another arrives. The npm job has a
+# group of its own across all tags.
 concurrency:
   group: publish-ts-sdk-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
+  queue: max
 
 jobs:
   validate:
@@ -216,6 +217,15 @@ jobs:
     name: Publish to npm
     needs: [validate, check]
     if: ${{ needs.validate.outputs.publish == 'true' }}
+    # One npm job at a time, across all SDK tags. npm checks the highest published version
+    # before a publish, but writes `latest` with no condition on its current value, so two
+    # overlapping publishes could leave `latest` on the older release. A queued job runs after
+    # the one before it ends and looks the registry up then (publish.mjs). `queue: max` keeps
+    # up to 100 waiting jobs; GitHub cancels one beyond that, and a rerun of its run publishes it.
+    concurrency:
+      group: publish-ts-sdk-npm
+      cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:
@@ -259,8 +269,8 @@ jobs:
 
       # Checks the tarballs again, then publishes each platform package and then
       # @slopvac/plugin. A version the registry already holds with the same bytes is skipped,
-      # so a rerun finishes a partial publish, and a version below a package's `latest` publishes
-      # under the `backfill` dist-tag. NPM_TOKEN is empty unless the owner stored the one-time
+      # so a rerun finishes a partial publish, and a version below a package's `latest` or below
+      # a version it holds publishes under the `backfill` dist-tag. NPM_TOKEN is empty unless the owner stored the one-time
       # bootstrap token for a package's first publish; the script strips it from every child
       # process except the npm publish of a package the registry does not have yet.
       - name: Publish

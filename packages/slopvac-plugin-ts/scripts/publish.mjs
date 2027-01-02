@@ -16,8 +16,10 @@
 // a version the registry holds with the same bytes is skipped (a rerun), and one it holds with
 // other bytes stops the run. Then it publishes the rest with `npm publish --provenance --access
 // public`, each platform package before the main package that depends on them. A version below
-// the package's `latest` (an earlier release rerun after a later one) publishes under the
-// `backfill` dist-tag, so `latest` stays on the highest. A package the registry does not have yet
+// the package's `latest` or below any X.Y.Z version the registry holds (an earlier release rerun
+// after a later one) publishes under the `backfill` dist-tag, so `latest` stays where it is. This
+// lookup is not atomic with the publish, so publish-ts-sdk.yml runs one publish at a time across
+// all tags. A package the registry does not have yet
 // is a first publish, which npm's trusted publishing cannot do (npm/cli#8544): only that npm
 // publish child gets the NPM_TOKEN secret, and without it nothing is published. No tar child and
 // no other npm child gets it; every other publish authenticates through trusted publishing
@@ -151,8 +153,9 @@ function registryState(npm, name, version) {
   // The package, not the version: npm answers E404 for a missing version of a package as well.
   const versions = view(npm, [name, "versions"]);
   if (versions === E404) return { state: "new" };
-  if (!(Array.isArray(versions) ? versions : [versions]).includes(version)) {
-    return { state: "absent", latest: view(npm, [name, "dist-tags.latest"]) };
+  const published = Array.isArray(versions) ? versions : [versions];
+  if (!published.includes(version)) {
+    return { state: "absent", published, latest: view(npm, [name, "dist-tags.latest"]) };
   }
   const integrity = view(npm, [`${name}@${version}`, "dist.integrity"]);
   if (typeof integrity !== "string") {
@@ -161,15 +164,22 @@ function registryState(npm, name, version) {
   return { state: "published", registryIntegrity: integrity };
 }
 
-// True when `version` is below the registry's `latest`. A `latest` that is not
-// X.Y.Z, with an optional pre-release or build suffix, stops the run.
-function belowLatest(name, latest, version) {
+// True when the X.Y.Z parts `theirs` are above `ours`.
+function above(theirs, ours) {
+  const differs = theirs.findIndex((part, i) => part !== ours[i]);
+  return differs !== -1 && theirs[differs] > ours[differs];
+}
+
+// True when `version` is below the registry's `latest` or below a published X.Y.Z version.
+// npm refuses an implicit `latest` below its highest published stable version even after
+// `latest` was moved back below it, so both count. A `latest` that is not X.Y.Z, with an
+// optional pre-release or build suffix, stops the run.
+function backfills(name, { latest, published }, version) {
   const core = typeof latest === "string" ? /^(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/.exec(latest) : null;
   if (core === null) throw new ReleaseError(`the registry's latest of ${name} is not a version: ${JSON.stringify(latest)}`);
   const ours = version.split(".").map(Number);
-  const theirs = core.slice(1).map(Number);
-  const differs = theirs.findIndex((part, i) => part !== ours[i]);
-  return differs !== -1 && theirs[differs] > ours[differs];
+  const stable = published.filter((v) => SEMVER.test(v)).map((v) => v.split(".").map(Number));
+  return [core.slice(1).map(Number), ...stable].some((theirs) => above(theirs, ours));
 }
 
 function requireNpm(npm) {
@@ -184,15 +194,15 @@ function requireNpm(npm) {
 
 /**
  * Look every package up on the registry before any write: each gets its registry state and
- * whether `version` is below its `latest`. A version the registry holds with other bytes, or a
+ * whether `version` publishes under BACKFILL_TAG. A version the registry holds with other bytes, or a
  * first publish without `token`, stops the run here.
  */
 function publishPlan(packages, version, { npm, token }) {
   const plan = packages.map((pkg) => {
     const found = registryState(npm, pkg.name, version);
-    // npm refuses to move `latest` back to an earlier version, so a rerun of an earlier release
-    // after a later one publishes under BACKFILL_TAG and leaves `latest` on the highest.
-    return { ...pkg, ...found, belowLatest: found.state === "absent" && belowLatest(pkg.name, found.latest, version) };
+    // npm refuses an implicit `latest` below a published version, so a rerun of an earlier
+    // release after a later one publishes under BACKFILL_TAG and leaves `latest` where it is.
+    return { ...pkg, ...found, backfill: found.state === "absent" && backfills(pkg.name, found, version) };
   });
   const problems = [];
   for (const pkg of plan) {
@@ -227,7 +237,7 @@ export function publish(packages, version, { npm, token }) {
       const first = pkg.state === "new";
       const env = first ? { NPM_CONFIG_USERCONFIG: bootstrap, NPM_TOKEN: token } : { NPM_CONFIG_USERCONFIG: oidc };
       const args = ["publish", pkg.path, "--provenance", "--access", "public", "--registry", REGISTRY];
-      const done = npm(pkg.belowLatest ? [...args, "--tag", BACKFILL_TAG] : args, env);
+      const done = npm(pkg.backfill ? [...args, "--tag", BACKFILL_TAG] : args, env);
       if (done.status !== 0) {
         throw new ReleaseError(`npm publish ${pkg.file} failed (exit ${done.status}): ${done.stderr.trim()}`);
       }
@@ -238,8 +248,9 @@ export function publish(packages, version, { npm, token }) {
   return plan;
 }
 
-// The job's environment minus every npm credential: the environment of each tar and npm child.
-// `extra` adds the one credential a publish may use.
+// The job's environment minus NPM_TOKEN, NODE_AUTH_TOKEN and every variable whose name holds
+// `_authToken`: the environment of each tar and npm child. `extra` adds the one credential a
+// publish may use.
 function childEnv(extra = {}) {
   const base = Object.fromEntries(
     Object.entries(process.env).filter(
