@@ -1,0 +1,10 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+6281	core:prose-format.emoji-heading	0..4	"😀"
+6281	core:prose-format.emoji-heading	55..59	"👍"
+6281	core:prose-format.emoji-heading	59..63	"🏽"
+6295	core:prose-format.emoji-heading	0..4	"😀"
+6295	core:prose-format.emoji-heading	64..68	"👍"
+6295	core:prose-format.emoji-heading	68..72	"🏽"

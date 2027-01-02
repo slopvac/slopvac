@@ -58,3 +58,4 @@ expression: out
 6255	core:ste-punctuation.semicolon-used	431..432	";"
 6257	core:ste-punctuation.semicolon-used	792..793	";"
 6257	core:ste-punctuation.hyphen-group-too-long	280..302	"ai-tells-content-shape"
+6297	core:ste-punctuation.semicolon-used	479..480	";"

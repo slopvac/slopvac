@@ -232,6 +232,34 @@ pub fn core_set() -> RuleSet {
     .unwrap_or_else(|e| panic!("{e}"))
 }
 
+/// The shipped core category `category` with only the rule `id` left in it, compiled as the
+/// embedded core load compiles it.
+pub fn shipped_rule(category: &str, id: &str) -> RuleSet {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../slopvac-plugin-loader/core/categories")
+        .join(format!("{category}.json"));
+    let mut data: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    data["rules"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|r| r["id"] == id);
+    assert_eq!(
+        data["rules"].as_array().unwrap().len(),
+        1,
+        "{category}.{id}"
+    );
+    RuleSet::from_sources(
+        &PluginId::new("core").unwrap(),
+        vec![(PathBuf::from(format!("{category}.json")), data.to_string())],
+        &CompileOptions {
+            trusted_patterns: true,
+            jit: true,
+            ..CompileOptions::default()
+        },
+    )
+    .unwrap_or_else(|e| panic!("{e}"))
+}
+
 /// The settings of `core:legacy-<profile>` and the profile thresholds.
 pub fn legacy_settings(profile: &str) -> Settings {
     let mut settings = Settings::new(

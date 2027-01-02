@@ -2,7 +2,6 @@
 source: crates/slopvac-rules/tests/it/core_rules.rs
 expression: out
 ---
-4583	core:ai-tells-content-shape.superficial-ing-analysis	8..16	", naming"
 4623	core:ai-tells-content-shape.durable-vocabulary-habits	10..26	"plays a key role"
 4625	core:ai-tells-content-shape.durable-vocabulary-habits	5..34	"underscores the importance of"
 4627	core:ai-tells-content-shape.fabricated-citations-core	25..36	"utm_medium="
@@ -11,7 +10,7 @@ expression: out
 4634	core:ai-tells-content-shape.fake-specificity	9..26	"500+ integrations"
 4636	core:ai-tells-content-shape.fake-specificity	0..9	"a host of"
 4639	core:ai-tells-content-shape.superficial-ing-analysis	24..38	", highlighting"
-4641	core:ai-tells-content-shape.superficial-ing-analysis	32..42	", allowing"
+4641	core:ai-tells-content-shape.superficial-ing-analysis	32..46	", allowing for"
 4643	core:ai-tells-content-shape.superficial-ing-analysis	24..39	", demonstrating"
 4988	core:ai-tells-content-shape.fabricated-citations-core	25..36	"UTM_MEDIUM="
 4989	core:ai-tells-content-shape.fabricated-citations-core	25..36	"Utm_Medium="
@@ -19,6 +18,9 @@ expression: out
 4993	core:ai-tells-content-shape.fabricated-citations-core	25..36	"utm_medium="
 4994	core:ai-tells-content-shape.fabricated-citations-core	30..41	"utm_medium="
 4995	core:ai-tells-content-shape.fabricated-citations-core	35..46	"utm_medium="
+4996	core:ai-tells-content-shape.superficial-ing-analysis	24..38	", HIGHLIGHTING"
+4997	core:ai-tells-content-shape.superficial-ing-analysis	24..38	", Highlighting"
+4998	core:ai-tells-content-shape.superficial-ing-analysis	24..38	", HIGHLIGHTING"
 4999	core:ai-tells-content-shape.superficial-ing-analysis	27..42	",\u{a0}highlighting"
 5000	core:ai-tells-content-shape.superficial-ing-analysis	30..46	",\u{3000}highlighting"
 5004	core:ai-tells-content-shape.superficial-ing-analysis	32..46	", highlighting"
@@ -26,7 +28,3 @@ expression: out
 5006	core:ai-tells-content-shape.superficial-ing-analysis	25..39	", highlighting"
 5007	core:ai-tells-content-shape.superficial-ing-analysis	29..43	", highlighting"
 5008	core:ai-tells-content-shape.superficial-ing-analysis	34..48	", highlighting"
-5675	core:ai-tells-content-shape.superficial-ing-analysis	5514..5524	", ignoring"
-5675	core:ai-tells-content-shape.superficial-ing-analysis	8597..8606	", keeping"
-5685	core:ai-tells-content-shape.superficial-ing-analysis	17..28	", replacing"
-5692	core:ai-tells-content-shape.superficial-ing-analysis	4805..4814	", writing"

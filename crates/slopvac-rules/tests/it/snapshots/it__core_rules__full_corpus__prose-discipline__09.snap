@@ -1,0 +1,23 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+6235	core:prose-discipline.trailing-participle-clause	3121..3132	", following"
+6263	core:prose-discipline.trailing-participle-clause	24..33	", keeping"
+6265	core:prose-discipline.trailing-participle-clause	34..43	", freeing"
+6267	core:prose-discipline.trailing-participle-clause	29..47	", greatly reducing"
+6272	core:prose-discipline.trailing-participle-clause	28..38	",\u{a0}keeping"
+6273	core:prose-discipline.trailing-participle-clause	32..43	",\u{3000}keeping"
+6277	core:prose-discipline.trailing-participle-clause	34..43	", keeping"
+6278	core:prose-discipline.trailing-participle-clause	25..34	", keeping"
+6280	core:prose-discipline.trailing-participle-clause	25..34	", keeping"
+6281	core:prose-discipline.trailing-participle-clause	29..38	", keeping"
+6282	core:prose-discipline.trailing-participle-clause	34..43	", keeping"
+6286	core:prose-discipline.trailing-participle-clause	41..51	",\u{a0}freeing"
+6287	core:prose-discipline.trailing-participle-clause	48..59	",\u{3000}freeing"
+6291	core:prose-discipline.trailing-participle-clause	50..59	", freeing"
+6292	core:prose-discipline.trailing-participle-clause	34..43	", freeing"
+6293	core:prose-discipline.trailing-participle-clause	36..45	", freeing"
+6294	core:prose-discipline.trailing-participle-clause	35..44	", freeing"
+6295	core:prose-discipline.trailing-participle-clause	39..48	", freeing"
+6296	core:prose-discipline.trailing-participle-clause	44..53	", freeing"

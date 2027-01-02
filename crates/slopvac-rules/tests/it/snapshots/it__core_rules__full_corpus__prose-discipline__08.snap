@@ -3,3 +3,8 @@ source: crates/slopvac-rules/tests/it/core_rules.rs
 expression: out
 ---
 6173	core:prose-discipline.bidirectional-hedge	1219..1273	"may skip the field, but a failed gate or an exit 2 can"
+6216	core:prose-discipline.trailing-participle-clause	6583..6593	", changing"
+6216	core:prose-discipline.trailing-participle-clause	6600..6612	", tightening"
+6221	core:prose-discipline.trailing-participle-clause	30..40	", allowing"
+6223	core:prose-discipline.trailing-participle-clause	6583..6593	", changing"
+6223	core:prose-discipline.trailing-participle-clause	6600..6612	", tightening"

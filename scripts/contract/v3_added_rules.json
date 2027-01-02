@@ -288,5 +288,139 @@
         }
       ]
     }
+  },
+  "prose-discipline.trailing-participle-clause": {
+    "why": "3.x only: the 2.x YAML is frozen. The owner split the part-of-speech reading of superficial-ing-analysis into this rule at suggestion for rc.19 (slopvac-8l4.24.252).",
+    "rule": {
+      "id": "trailing-participle-clause",
+      "name": "Consider a separate sentence for a trailing -ing clause",
+      "kind": "pattern",
+      "severity": "suggestion",
+      "message": "trailing participle clause: {match} -- consider a separate sentence if the clause adds a claim.",
+      "what": "Flags a trailing `-ing` clause after a comma, such as `, keeping the cache warm`, when a verb comes before the comma in the same sentence.",
+      "why": "A trailing `-ing` clause adds a second action or claim to the sentence and leaves the reader to work out its actor and how it relates to the main clause. A clause that adds a claim reads better as a sentence of its own.",
+      "scope": "prose",
+      "pattern": "(?<!example)(?<!instance)(?<!e\\.g\\.)(?<!i\\.e\\.)(?<comma>,)\\s+(?:(?:[a-z]{1,30}ly|thus|thereby)\\s+){0,3}(?!(?:including|regarding|according|depending|assuming|excluding|trailing|leading(?!\\s{1,8}to(?![\\w'-]))|string|thing|nothing|something|anything|everything|during|morning|evening|ceiling|spring|ring|king|wing)s?(?![\\w'-]))(?<ing>(?-i:[a-z])[a-z]{0,39}ing)(?![\\w'-])(?!\\s{0,8},|\\s{1,8}(?:or|and|nor)(?![\\w'-]))(?=(?:(?:\\s{1,8}[\\w'`./\\x00-]{1,40}){0,5}?(?:\\s{0,8},\\s{1,8}(?:(?:or|and)\\s{1,8})?|\\s{1,8}(?:or|and)\\s{1,8})(?<list>[a-z]{1,40}ing)(?![\\w'-]))?)",
+      "ignore_case": true,
+      "examples": [
+        {
+          "bad": "The job runs every night, keeping the cache warm.",
+          "good": "The job runs every night. Each run keeps the cache warm."
+        },
+        {
+          "bad": "The team moved the job to a worker, freeing the main host.",
+          "good": "The team moved the job to a worker. The main host has spare capacity for builds."
+        },
+        {
+          "bad": "The cache cuts the build time, greatly reducing the cost.",
+          "good": "The cache cuts the build time and the cost."
+        }
+      ],
+      "fix": "When the clause adds a claim, give it a sentence of its own with a finite verb: `The job runs every night. Each run keeps the cache warm.` When it repeats the main clause, delete it. When it reads clearly where it is, keep it.",
+      "ai_signal": "none",
+      "ai_signal_source": "unmeasured",
+      "provenance": {
+        "source": "Owner release decision, 2027-01-02 (slopvac-8l4.24.252)",
+        "note": "The part-of-speech condition that superficial-ing-analysis used in 3.0.0-rc.18 (slopvac-2jwf.2), shipped as its own rule at suggestion; superficial-ing-analysis keeps its list of significance-claiming -ing verbs. The nearest token before the comma that is a verb or a sentence end is a finite or base verb (MD, VB, VBD, VBP, VBZ), then optional adverbs, then a token tagged VBG. It is silent when the -ing word heads a list of -ing words or nouns, follows `for example`, is a preposition such as `including`, is capitalised, or is the subject of the next verb. On the eval corpus in rc.18 the condition reported 153 human findings (0.65 per 1,000 words) and 77 stated-LLM findings (3.5 per 1,000 words). One labeller read 20 findings per side that the list did not report and found a trailing participle clause in 18 of 20 on each side. Known false positives: a gerund subject after a fronted clause when the tagger misses the next verb (`When the path is absolute, parsing causes a loss`), and adjectival participles before a noun in a list (`rejects duplicate names, overlapping entries and ...`). The message names the construction only: a trailing clause can state a checkable fact. The legacy styles turn it off, because 2.x had no such rule."
+      },
+      "pos": [
+        {
+          "group": "comma",
+          "token": "previous",
+          "skip": [
+            "$",
+            "''",
+            ",",
+            "-",
+            "-LRB-",
+            "-NONE-",
+            "-RRB-",
+            "ADD",
+            "AFX",
+            "CC",
+            "CD",
+            "DT",
+            "EX",
+            "FW",
+            "GW",
+            "HYPH",
+            "IN",
+            "JJ",
+            "JJR",
+            "JJS",
+            "LS",
+            "NFP",
+            "NN",
+            "NNP",
+            "NNPS",
+            "NNS",
+            "PDT",
+            "POS",
+            "PRP",
+            "PRP$",
+            "RB",
+            "RBR",
+            "RBS",
+            "RP",
+            "SYM",
+            "TO",
+            "UH",
+            "VBG",
+            "VBN",
+            "WDT",
+            "WP",
+            "WP$",
+            "WRB",
+            "``"
+          ],
+          "tags": [
+            "MD",
+            "VB",
+            "VBD",
+            "VBP",
+            "VBZ"
+          ]
+        },
+        {
+          "group": "ing",
+          "tags": [
+            "VBG"
+          ]
+        },
+        {
+          "group": "ing",
+          "token": "next",
+          "skip": [
+            "RB",
+            "RBR",
+            "RBS"
+          ],
+          "not_tags": [
+            "MD",
+            "VBD",
+            "VBP",
+            "VBZ"
+          ]
+        },
+        {
+          "group": "ing",
+          "token": "previous",
+          "skip": [
+            "RB",
+            "RBR",
+            "RBS"
+          ],
+          "tags": [
+            ","
+          ]
+        },
+        {
+          "group": "list",
+          "not_tags": [
+            "VBG"
+          ]
+        }
+      ]
+    }
   }
 }

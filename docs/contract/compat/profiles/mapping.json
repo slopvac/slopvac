@@ -42,7 +42,7 @@
         "ste-practices.latin-abbreviation": "off",
         "ste-practices.unclear-pronoun": "off"
       },
-      "rule_entries": 164,
+      "rule_entries": 165,
       "severity_shift": 0,
       "style": "core:legacy-relaxed",
       "thresholds": {

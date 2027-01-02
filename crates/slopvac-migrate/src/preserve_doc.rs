@@ -124,47 +124,6 @@ fn has_blocklist(t: &dyn TableLike) -> bool {
         .is_some_and(|v| v.contains_key("path"))
 }
 
-/// Whether `original`, a 2.x config, gives some files the `strict` or `normal` default level of
-/// `superficial-ing-analysis`: `error` in 2.x, `warning` in 3.x (docs/contract/profiles.md,
-/// section 1). A level that the config sets, for the rule or its category, is kept in 3.x.
-/// With `preserve_behavior`, a category entry with no `severity` keeps `error` too (E5). It
-/// reads the config alone, so it holds where the expansion cannot run.
-pub(crate) fn lowers_superficial_ing(original: &str, preserve_behavior: bool) -> bool {
-    let Ok(doc) = original.parse::<DocumentMut>() else {
-        return false;
-    };
-    let entry = |t: &dyn TableLike, table: &str, name: &str| {
-        t.get(table)
-            .and_then(Item::as_table_like)
-            .and_then(|t| t.get(name))
-            .cloned()
-    };
-    let sets_level = |t: &dyn TableLike| {
-        entry(
-            t,
-            "rules",
-            "ai-tells-content-shape.superficial-ing-analysis",
-        )
-        .is_some()
-            || entry(t, "categories", "ai-tells-content-shape").is_some_and(|category| {
-                preserve_behavior
-                    || category
-                        .as_table_like()
-                        .is_some_and(|dials| dials.contains_key("severity"))
-            })
-    };
-    let lowered = |t: &dyn TableLike, profile: &str| profile != "relaxed" && !sets_level(t);
-    let profile = |t: &dyn TableLike| t.get("profile").and_then(Item::as_str).map(str::to_owned);
-    let top = doc.as_table();
-    if sets_level(top) {
-        return false;
-    }
-    lowered(top, profile(top).as_deref().unwrap_or(DEFAULT_PROFILE))
-        || overrides::tables(top)
-            .into_iter()
-            .any(|block| profile(block).is_some_and(|p| lowered(block, &p)))
-}
-
 /// Refuse the layouts where the companion style cannot keep the 2.x vocabulary levels. Each of
 /// the five layouts has its own reason:
 ///

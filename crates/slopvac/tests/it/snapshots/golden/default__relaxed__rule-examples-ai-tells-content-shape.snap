@@ -11,10 +11,10 @@ expression: document
       "warnings": 0
     },
     "weak": {
-      "errors": 4,
+      "errors": 5,
       "findings": 12,
       "per_100_words": 8.333,
-      "warnings": 8
+      "warnings": 7
     }
   },
   "categories": [
@@ -45,14 +45,14 @@ expression: document
     {
       "budget": null,
       "category": "ai-tells-content-shape",
-      "errors": 4,
+      "errors": 5,
       "findings": 12,
-      "gating_per_100_words": 5.556,
+      "gating_per_100_words": 5.903,
       "over_budget": false,
       "per_100_words": 8.333,
-      "score": 44.4,
+      "score": 41.0,
       "suggestions": 0,
-      "warnings": 8
+      "warnings": 7
     },
     {
       "budget": null,
@@ -166,12 +166,12 @@ expression: document
       "budget": 2.0,
       "category": "prose-discipline",
       "errors": 0,
-      "findings": 0,
+      "findings": 1,
       "gating_per_100_words": -0.0,
       "over_budget": false,
-      "per_100_words": 0.0,
-      "score": 100.0,
-      "suggestions": 0,
+      "per_100_words": 0.694,
+      "score": 98.3,
+      "suggestions": 1,
       "warnings": 0
     },
     {
@@ -355,7 +355,7 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 4,
+  "errors": 5,
   "findings": [
     {
       "ai_signal": "weak",
@@ -431,7 +431,23 @@ expression: document
       "matched_text": ", ensuring",
       "message": "superficial -ing analysis: , ensuring -- it claims significance with no fact. State the fact, or delete the clause.",
       "rule_id": "core:ai-tells-content-shape.superficial-ing-analysis",
-      "severity": "warning",
+      "severity": "error",
+      "span": {
+        "end": 274,
+        "start": 264
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-discipline",
+      "column": 31,
+      "end_column": 41,
+      "end_line": 17,
+      "line": 17,
+      "matched_text": ", ensuring",
+      "message": "trailing participle clause: , ensuring -- consider a separate sentence if the clause adds a claim.",
+      "rule_id": "core:prose-discipline.trailing-participle-clause",
+      "severity": "suggestion",
       "span": {
         "end": 274,
         "start": 264
@@ -588,19 +604,19 @@ expression: document
   },
   "paragraphs": 24,
   "path": "rule-examples-ai-tells-content-shape.md",
-  "per_100_words": 9.722,
+  "per_100_words": 10.417,
   "profile": "relaxed",
   "prose": {
     "errors": 0,
-    "findings": 2,
-    "per_100_words": 1.389,
+    "findings": 3,
+    "per_100_words": 2.083,
     "warnings": 2
   },
-  "score": 76.6,
+  "score": 73.5,
   "sentences": 25,
-  "suggestions": 0,
-  "total_findings": 14,
+  "suggestions": 1,
+  "total_findings": 15,
   "unchecked": [],
-  "warnings": 10,
+  "warnings": 9,
   "words": 144
 }

@@ -487,7 +487,6 @@ fn plan_dir(
     let loaded = check_loads(&main_cfg, &target.display().to_string(), &rewrite.text)?;
     plan.scopes.insert(dir.clone(), Some(loaded));
     plan.record_before(target, &label, options, &rewrite.text, migrate);
-    plan.note_lowered_superficial_ing(&label, &old, options);
     for n in rewrite.notes {
         plan.notes.push(format!("{label}: {n}"));
     }
@@ -624,20 +623,11 @@ impl Sink {
         capped_by_home(doc, &self.root, self.ceiling.as_deref())
     }
 
-    /// Note the level that 3.x lowers under the 2.x config `label`, whose text is `old`.
-    fn note_lowered_superficial_ing(&mut self, label: &str, old: &str, options: Options) {
-        if crate::preserve_doc::lowers_superficial_ing(old, options.preserve_behavior) {
-            let file = label.to_owned();
-            self.notes
-                .push(MigrateText::NoteSuperficialIngLowered { file }.to_string());
-        }
-    }
-
     /// Record what the 2.x config `label` meant, in 3.0 terms, for the before side of the
     /// lint at `path`: the `--preserve-behavior` rewrite from `migrate`, which reproduces
-    /// the 2.x thresholds and rule levels but for the level docs/contract/profiles.md,
-    /// section 1, changes. When that rewrite cannot run on the config, such as on an override
-    /// glob outside its grammar, the before side takes `written`, the rewrite the plan writes, and
+    /// the 2.x thresholds and rule levels. When that rewrite cannot run on the config, such as
+    /// on an override glob outside its grammar, the before side takes `written`, the rewrite
+    /// the plan writes, and
     /// the plan warns that the baseline of this config is approximate.
     fn record_before(
         &mut self,

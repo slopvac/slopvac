@@ -68,23 +68,6 @@ mod migration_e2e {
         level_3x: Option<&'static str>,
     }
 
-    /// Rules whose legacy-style level 3.x changed on purpose, as `(3.x id, 2.x level, 3.x
-    /// level)` (docs/contract/profiles.md, section 1). Not a gap: no bead closes it.
-    const LEVEL_CHANGED_IN_3: [(&str, &str, &str); 1] = [(
-        "core:ai-tells-content-shape.superficial-ing-analysis",
-        "error",
-        "warning",
-    )];
-
-    /// The measured 2.x level of `rule`, or the level 3.x set in its place.
-    fn expected_3x(rule: &str, level_2x: &str) -> String {
-        LEVEL_CHANGED_IN_3
-            .iter()
-            .find(|(id, was, _)| *id == rule && *was == level_2x)
-            .map_or(level_2x, |(_, _, now)| *now)
-            .to_owned()
-    }
-
     /// The known gaps, one entry per fixture, document and rule. None is known.
     const KNOWN_GAPS: &[KnownGap] = &[];
 
@@ -496,12 +479,7 @@ mod migration_e2e {
                 .as_object()
                 .ok_or("no measured levels")?
                 .iter()
-                .map(|(id, level)| {
-                    Ok((
-                        id.clone(),
-                        expected_3x(id, level.as_str().ok_or("a level")?),
-                    ))
-                })
+                .map(|(id, level)| Ok((id.clone(), level.as_str().ok_or("a level")?.to_owned())))
                 .collect::<TestResult<_>>()?;
             let have = got
                 .get(file)

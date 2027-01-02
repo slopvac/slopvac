@@ -261,13 +261,6 @@ pub(crate) enum MigrateText {
         line: String,
         reason: String,
     },
-    /// 3.x lowers a default level on purpose, which the finding counts cannot show.
-    #[code("migrate-note-superficial-ing-lowered")]
-    #[text(
-        "{file}: `ai-tells-content-shape.superficial-ing-analysis` was `error` in 2.x and is \
-         `warning` in 3.x. The finding counts do not show levels."
-    )]
-    NoteSuperficialIngLowered { file: String },
     /// A config file was renamed.
     #[code("migrate-note-renamed-dotfile")]
     #[text("{label}: renamed to slopvac.toml")]
@@ -373,11 +366,9 @@ pub(crate) enum MigrateText {
     #[code("migrate-note-dropped-ignored")]
     #[text("dropped {path}: 2.x ignored it for every file it applies to")]
     NoteDroppedIgnored { path: String },
-    /// The legacy style was added for the levels of the profile.
+    /// The legacy style was added to reproduce the profile.
     #[code("migrate-note-added-style")]
-    #[text(
-        "added styles = [\"{style}\"] for the levels of the 2.x {profile} profile, but superficial-ing-analysis is a warning rather than an error under strict and normal"
-    )]
+    #[text("added styles = [\"{style}\"] to reproduce the 2.x {profile} profile")]
     NoteAddedStyle { style: String, profile: String },
     /// A profile switch was folded into the override block that selects the profile.
     #[code("migrate-note-merged-switch")]
@@ -634,7 +625,7 @@ pub(crate) enum MigratePhrase {
     /// Help for `--preserve-behavior`.
     #[code("migrate-help-preserve-behavior")]
     #[text(
-        "Reproduce the 2.x thresholds and rule levels, not the 2.x verdicts, with the core:legacy-<profile> style, but superficial-ing-analysis is a warning under strict and normal"
+        "Reproduce the 2.x thresholds and rule levels, not the 2.x verdicts, with the core:legacy-<profile> style"
     )]
     HelpPreserveBehavior,
     /// Help for `--restore`.

@@ -1,0 +1,6 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+6270	core:ai-tells-formatting.title-case-heading	0..49	"The Job Runs Every Night, Keeping The Cache Warm."
+6284	core:ai-tells-formatting.title-case-heading	0..58	"The Team Moved The Job To A Worker, Freeing The Main Host."

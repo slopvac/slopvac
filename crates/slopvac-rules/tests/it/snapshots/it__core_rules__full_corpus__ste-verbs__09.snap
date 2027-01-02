@@ -343,3 +343,5 @@ expression: out
 6262	core:ste-verbs.complex-tense	1056..1062	"has no"
 6262	core:ste-verbs.passive-voice	894..904	"is deleted"
 6262	core:ste-verbs.passive-voice	922..938	"is not rewritten"
+6266	core:ste-verbs.complex-tense	50..59	"has spare"
+6297	core:ste-verbs.passive-voice	515..520	"is an"
