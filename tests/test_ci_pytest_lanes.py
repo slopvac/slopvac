@@ -54,6 +54,7 @@ SKIPPED_PYTEST_HOOKS = (
     "ci-tier-contracts",
     "codspeed-routing",
     "homebrew-smoke",
+    "stable-publish-gate",
 )
 # A trigger path of each skipped hook that no other class sends to the tools lane.
 HOOK_TRIGGER_PATHS = {

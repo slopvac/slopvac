@@ -3,11 +3,13 @@
 
 A candidate is an ``rc/vX.Y.Z-rc.N`` tag cut on demand. A stable ``vX.Y.Z`` tag
 may publish only when a passed candidate for the same version tested the tree
-being promoted: the same tree, or one that differs only in the changelog and in
+being promoted: the same tree, or one that differs only in the changelog, in the
+edits of the promotion pull request (``_go_stable``, ``_PROMOTION_EDITS``) and in
 the files release-please versions, where each changed line swaps the
 candidate's version for ``X.Y.Z``. A candidate has passed when its tag's push run of
 publish-pypi.yml succeeded at the tag's commit, which published it, and a run of
-release-candidate-smoke.yml on main, titled with the tag, succeeded (SMOKE_WORKFLOW).
+release-candidate-smoke.yml on main for that tag passed its evidence job at that
+commit (SMOKE_WORKFLOW).
 
 Subcommands:
   parse-tag TAG
@@ -638,16 +640,17 @@ def _run_proves(run: dict, candidate: str, sha: str) -> bool:
 
 # The workflow that installs a published candidate's signed archives and wheels on every
 # distribution target. It is dispatched on main with the tag as input, so its run-name puts
-# the tag in the run's title: that title is how a run names the candidate it tested. A run
-# fails unless the tag is a candidate tag with a published prerelease. Candidate tags are
-# immutable (the pinned `tags: release tags immutable` ruleset, which the stable release also
-# checks), so the tag still names the commit that run installed.
+# the tag in the run's title. Its evidence job runs only after every target passed, and its
+# name holds the commit that the tag peeled to when the run began: that job of the attempt
+# that passed is how a run names the commit it tested. A run fails unless the tag is a
+# candidate tag with a published prerelease.
 SMOKE_WORKFLOW = "release-candidate-smoke.yml"
 SMOKE_TITLE = "Release candidate smoke test {tag}"
+SMOKE_EVIDENCE_JOB = "Record the signed-artifact evidence for {commit}"
 
 
 def _smoke_proves(run: dict, candidate: str) -> bool:
-    """A smoke run proves a candidate only when it is a passed dispatch on main of that tag."""
+    """Whether ``run`` is a passed dispatch on main of the smoke workflow for that tag."""
     return (
         run.get("conclusion") == "success"
         and run.get("status") == "completed"
@@ -658,12 +661,36 @@ def _smoke_proves(run: dict, candidate: str) -> bool:
     )
 
 
+def _smoke_tested(run: dict, sha: str, repo: str, runner: Runner) -> bool:
+    """Whether the attempt of ``run`` that the run list reported passed its evidence job at ``sha``.
+
+    Raises ``ValueError`` when the run's attempt or its job list cannot be read in full.
+    """
+    run_id, attempt = run.get("id"), run.get("run_attempt")
+    if type(run_id) is not int or type(attempt) is not int:
+        raise ValueError(f"cannot read smoke run {run_id!r}: its run_attempt is {attempt!r}")
+    jobs = _read_pages(
+        runner,
+        f"repos/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs",
+        "jobs",
+        f"the jobs of smoke run {run_id} attempt {attempt}",
+    )
+    name = SMOKE_EVIDENCE_JOB.format(commit=sha)
+    return any(
+        job.get("name") == name
+        and job.get("status") == "completed"
+        and job.get("conclusion") == "success"
+        for job in jobs
+    )
+
+
 def _candidate_run_problems(candidate: str, sha: str, repo: str, runner: Runner) -> list[str]:
     """Why ``candidate`` at ``sha`` has not passed; empty when it has.
 
     It passed when its tag's push run of the candidate workflow succeeded at ``sha``
-    (``_run_proves``) and a run of SMOKE_WORKFLOW tested it (``_smoke_proves``). Raises
-    ``ValueError`` when the smoke runs cannot be read in full.
+    (``_run_proves``) and a run of SMOKE_WORKFLOW for that tag (``_smoke_proves``) passed its
+    evidence job at ``sha`` (``_smoke_tested``). Raises ``ValueError`` when the smoke runs or
+    their jobs cannot be read in full.
     """
     if not any(_run_proves(run, candidate, sha) for run in _candidate_runs(repo, sha, runner)):
         return [f"{candidate}: no successful {CANDIDATE_WORKFLOW} run of that tag at {sha}"]
@@ -674,8 +701,10 @@ def _candidate_run_problems(candidate: str, sha: str, repo: str, runner: Runner)
         "workflow_runs",
         f"the runs of {SMOKE_WORKFLOW}",
     )
-    if not any(_smoke_proves(run, candidate) for run in smoke):
-        return [f"{candidate}: no successful {SMOKE_WORKFLOW} run on main for that tag"]
+    if not any(
+        _smoke_proves(run, candidate) and _smoke_tested(run, sha, repo, runner) for run in smoke
+    ):
+        return [f"{candidate}: no successful {SMOKE_WORKFLOW} run on main for that tag at {sha}"]
     return []
 
 
@@ -802,7 +831,7 @@ def _text_blob(blob: str, runner: Runner) -> str | None:
 
 
 README = "README.md"
-# The root package keys the going-stable pull request removes or changes.
+# The root package keys the promotion pull request removes.
 _CANDIDATE_KEYS = ("component", "tag-separator", "include-component-in-tag")
 
 
@@ -848,15 +877,17 @@ def _json_differences(old: object, new: object, where: str = "") -> list[str]:
     return [where or "the whole file"]
 
 
-def _gains_only_readme(old: list, new: list) -> bool:
-    """Whether ``new`` is ``old`` in order with only README.md entries added."""
-    kept = 0
-    for entry in new:
-        if kept < len(old) and not _json_differences(old[kept], entry):
-            kept += 1
-        elif (entry.get("path") if isinstance(entry, dict) else entry) != README:
-            return False
-    return kept == len(old)
+def _go_stable(root: dict) -> None:
+    """Change the candidate's root package ``root`` as step 4 of the promotion does.
+
+    Step 4 of "Promote to stable" in docs/release/candidates.md sets ``prerelease`` to
+    false and ``skip-github-release`` to true, and removes ``_CANDIDATE_KEYS``. Step 7
+    checks the same change with jq.
+    """
+    root["prerelease"] = False
+    root["skip-github-release"] = True
+    for key in _CANDIDATE_KEYS:
+        root.pop(key, None)
 
 
 # The promotion pull request's edits besides the release config, by path: the
@@ -884,42 +915,6 @@ _PROMOTION_EDITS = {
 }
 
 
-def _drop_going_stable(old: dict, new: dict) -> None:
-    """Remove from root packages ``old`` and ``new`` what going stable changes.
-
-    That is ``prerelease`` from true to false or removed, ``skip-github-release``
-    added as true, the candidate tag keys removed or changed, and README.md
-    entries added to ``extra-files``.
-    The ``extra-files`` key may appear only with README.md entries in it, and
-    never goes away.
-    """
-    if old.get("prerelease") is True and new.get("prerelease", False) is False:
-        del old["prerelease"]
-        new.pop("prerelease", None)
-    if "skip-github-release" not in old and new.get("skip-github-release") is True:
-        del new["skip-github-release"]
-    for key in _CANDIDATE_KEYS:
-        if key in old:
-            del old[key]
-            new.pop(key, None)
-    if "extra-files" not in new:
-        return
-    new_files = new["extra-files"]
-    if "extra-files" in old:
-        old_files = old["extra-files"]
-    elif new_files:
-        old_files = []
-    else:
-        return
-    if (
-        isinstance(old_files, list)
-        and isinstance(new_files, list)
-        and _gains_only_readme(old_files, new_files)
-    ):
-        old.pop("extra-files", None)
-        del new["extra-files"]
-
-
 def _line_swap(
     path: str,
     versioned: frozenset[str],
@@ -935,7 +930,7 @@ def _line_swap(
 
 
 def _config_problem(old_text: str, new_text: str) -> str | None:
-    """Why the stable release config is not the candidate's gone stable, or None."""
+    """Why the stable release config is not the candidate's after ``_go_stable``, or None."""
     try:
         old = _strict_json(old_text)
         new = _strict_json(new_text)
@@ -945,7 +940,7 @@ def _config_problem(old_text: str, new_text: str) -> str | None:
             raise TypeError("the root package is not an object")
     except (ValueError, KeyError, TypeError) as err:
         return f"cannot read: {err}"
-    _drop_going_stable(old_root, new_root)
+    _go_stable(old_root)
     differences = _json_differences(old, new)
     if differences:
         return f"changes {', '.join(differences)} beyond going stable"

@@ -121,6 +121,9 @@ def test_a_stable_upload_needs_the_tag_ruleset_check(result):
     ids=["stable", "candidate", "dry-run"],
 )
 def test_the_tag_ruleset_check_runs_only_for_a_stable_publishing_run(tag, publish, runs):
+    # The provenance job runs the passed-candidate check only when the caller requires it.
+    assert JOBS["provenance"]["uses"] == "./.github/workflows/release-provenance.yml"
+    assert JOBS["provenance"]["with"] == {"require-candidate": "true"}
     outputs = validate_outputs(tag, publish)
     context = {f"needs.validate.outputs.{k}": v for k, v in outputs.items()}
     assert evaluate(JOBS["provenance"]["if"], context, status="success") is runs
@@ -210,6 +213,7 @@ def smoke_run_the_workflow_would_record() -> dict:
     title = yaml.safe_load(SMOKE_WORKFLOW.read_text(encoding="utf-8"))["run-name"]
     return {
         "id": 8,
+        "run_attempt": 1,
         "event": "workflow_dispatch",
         "status": "completed",
         "conclusion": "success",
@@ -219,7 +223,14 @@ def smoke_run_the_workflow_would_record() -> dict:
     }
 
 
-def gate_runner(runs: list[dict]):
+def smoke_jobs_the_workflow_would_record(commit: str) -> list[dict]:
+    """The passed evidence job of that smoke run, when the tag peeled to ``commit``."""
+    jobs = yaml.safe_load(SMOKE_WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+    name = render(jobs["evidence"]["name"], {"needs.verify.outputs.commit": commit})
+    return [{"id": 9, "name": name, "status": "completed", "conclusion": "success"}]
+
+
+def gate_runner(runs: list[dict], smoke_commit: str = SHA):
     def runner(argv):
         if argv[:2] == ["git", "tag"]:
             return CANDIDATE_TAG
@@ -229,6 +240,9 @@ def gate_runner(runs: list[dict]):
         if "/workflows/release-candidate-smoke.yml/runs?" in argv[2]:
             smoke = [smoke_run_the_workflow_would_record()]
             return json.dumps({"total_count": len(smoke), "workflow_runs": smoke})
+        if "/actions/runs/8/attempts/1/jobs?" in argv[2]:
+            jobs = smoke_jobs_the_workflow_would_record(smoke_commit)
+            return json.dumps({"total_count": len(jobs), "jobs": jobs})
         return json.dumps({"workflow_runs": runs})
 
     return runner
@@ -237,6 +251,12 @@ def gate_runner(runs: list[dict]):
 def test_the_gate_accepts_a_passed_push_run_of_this_workflow_file():
     runner = gate_runner([run_the_workflow_would_record()])
     assert provenance.check_stable("v3.0.0", "o/r", SHA, runner) == CANDIDATE_TAG
+
+
+def test_the_gate_does_not_count_a_smoke_run_of_another_commit_of_the_tag():
+    runner = gate_runner([run_the_workflow_would_record()], smoke_commit="b" * 40)
+    with pytest.raises(ValueError, match="no successful release-candidate-smoke.yml"):
+        provenance.check_stable("v3.0.0", "o/r", SHA, runner)
 
 
 def test_the_gate_does_not_count_a_dispatch_run():

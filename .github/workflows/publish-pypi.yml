@@ -281,8 +281,9 @@ jobs:
 
   # A stable tag reaches the PyPI upload only through release-provenance.yml. Its
   # passed-candidate check (check-stable) requires a candidate of this version,
-  # rc/vX.Y.Z-rc.N, on this tree up to the version swap, whose push run of this workflow
-  # published it and whose release-candidate-smoke.yml run on main passed. Its tag ruleset
+  # rc/vX.Y.Z-rc.N, on this tree up to the version swap and the promotion edits, whose push
+  # run of this workflow published it and whose release-candidate-smoke.yml run on main
+  # passed at its commit. Its tag ruleset
   # check keeps version tags immutable, so the tag cannot move to other code. With
   # `require-candidate: true` the gate fails closed: no tag, no candidate, no passed smoke
   # run or an API error stops the upload.

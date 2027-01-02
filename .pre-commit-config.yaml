@@ -152,6 +152,25 @@ repos:
         language: system
         pass_filenames: false
         files: ^(\.github/workflows/release(-smoke(-homebrew)?|-candidate-smoke)?\.yml|docs/release/[^/]+\.md|scripts/release_smoke\.py|scripts/release/candidate_smoke\.py|tests/(test_release_smoke|test_release_candidate_smoke_workflow|workflow_expr)\.py)$
+      # The stable publish gate: publish-pypi.yml calls release-provenance.yml with
+      # require-candidate, and check-stable accepts the runbook's promotion and a smoke run's
+      # evidence job. The tests read parsed YAML and the runbook, and drive the script with
+      # fake git and API answers, so no network or build runs. CI stays the authority.
+      - id: stable-publish-gate
+        name: stable publish gate
+        entry: >-
+          uvx --from pytest==9.2.0 --with pyyaml==6.0.3 pytest -p no:cacheprovider -q
+          tests/test_publish_pypi_workflow.py tests/test_release_provenance.py
+        language: system
+        pass_filenames: false
+        files: |
+          (?x)^(
+            \.github/workflows/(publish-pypi|release-provenance|release-candidate-smoke)\.yml|
+            docs/release/candidates\.md|
+            scripts/release_provenance\.py|scripts/ci/check_release_guards\.py|
+            tests/(test_publish_pypi_workflow|test_release_provenance|
+              test_release_please_config|workflow_expr)\.py
+          )$
       - id: cargo-fmt
         name: cargo fmt
         entry: cargo fmt --all --check

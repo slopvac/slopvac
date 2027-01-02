@@ -5,7 +5,7 @@ name: Release provenance
 # `vX.Y.Z` tag with `require-candidate: true`. The candidate check passes only when a
 # candidate rc/vX.Y.Z-rc.N has the same tree up to the version swap, its push run of
 # publish-pypi.yml published it, and a run of release-candidate-smoke.yml on main passed for
-# it (scripts/release_provenance.py check-stable).
+# it at its commit (scripts/release_provenance.py check-stable).
 
 # A maintainer can also dispatch it with a tag to run only the tag ruleset check,
 # token mint included. That path skips the candidate checks and publishes nothing.
