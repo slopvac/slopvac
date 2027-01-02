@@ -1,5 +1,43 @@
 # Changelog
 
+## [3.0.0-rc.18](https://github.com/slopvac/slopvac/compare/rc/v3.0.0-rc.17...rc/v3.0.0-rc.18) (2027-01-02)
+
+
+### Features
+
+* **rules:** a part-of-speech condition for pattern rules ([#1942](https://github.com/slopvac/slopvac/issues/1942)) ([ba38388](https://github.com/slopvac/slopvac/commit/ba383882e6dc9652e572f28cbf47e38eef0e8d64))
+* **rules:** five pattern rules read part-of-speech tags ([#1948](https://github.com/slopvac/slopvac/issues/1948)) ([5b7e7e1](https://github.com/slopvac/slopvac/commit/5b7e7e158115e308bd2337aad0d9244344706674))
+* **rules:** move four pattern rules and meta-narration onto part-of-speech tags ([#1945](https://github.com/slopvac/slopvac/issues/1945)) ([8d02df9](https://github.com/slopvac/slopvac/commit/8d02df9905f760f202da379903fe59caf186417e))
+* **rules:** move noun-stack, list and adjective metrics onto part-of-speech tags ([#1944](https://github.com/slopvac/slopvac/issues/1944)) ([dcb941d](https://github.com/slopvac/slopvac/commit/dcb941d9320a1eba33295bb28eed88953724fd8e))
+* **scripts:** record and compare rule baselines between releases ([#1947](https://github.com/slopvac/slopvac/issues/1947)) ([ec16c4e](https://github.com/slopvac/slopvac/commit/ec16c4e07ef4f1ab962b3fae5dcb338c8ab7672f))
+
+
+### Bug Fixes
+
+* **cli:** a nested config's reporter refusal names that config ([#1932](https://github.com/slopvac/slopvac/issues/1932)) ([09d510a](https://github.com/slopvac/slopvac/commit/09d510a672115fd2d6ac7180c418b04cf2f13fc3))
+* **cli:** print paths inside the project relative to its root ([#1929](https://github.com/slopvac/slopvac/issues/1929)) ([43036ab](https://github.com/slopvac/slopvac/commit/43036ab9d9fcac610a8085ab84777a8a4a482029))
+* **docs-site:** pass axe on the built site, repair the API links, and check one page per layout in CI ([#1933](https://github.com/slopvac/slopvac/issues/1933)) ([29c545b](https://github.com/slopvac/slopvac/commit/29c545b1d6d3529b23d6e4c4f68710de688cbf02))
+* name the nested config that holds a refusal in a plugin reporter run ([09d510a](https://github.com/slopvac/slopvac/commit/09d510a672115fd2d6ac7180c418b04cf2f13fc3))
+* **pcre2:** make case-insensitive matching linear in the interpreter ([#1943](https://github.com/slopvac/slopvac/issues/1943)) ([1304544](https://github.com/slopvac/slopvac/commit/1304544cdd36de9d98bd3a4b07febe77a8670dc6))
+* **plugins:** apply allowed words and genre styles for plugin packs, and send the document path to granted hooks ([#1938](https://github.com/slopvac/slopvac/issues/1938)) ([45d8582](https://github.com/slopvac/slopvac/commit/45d858281afc1ca448e02b898a9adf8c1f3e0460))
+* rc.18 message and contract findings ([#1936](https://github.com/slopvac/slopvac/issues/1936)) ([960d92d](https://github.com/slopvac/slopvac/commit/960d92de72ab83d4bc364aba69e50f3eedcc1d80))
+* **release:** ship generated third-party notices and the model licence in the wheel and archives ([#1935](https://github.com/slopvac/slopvac/issues/1935)) ([38b3f14](https://github.com/slopvac/slopvac/commit/38b3f14c0f7d39ef035be2b912bc10bf82d864b9))
+* report an edited managed-Python plugin as untrusted, and name the nested config that holds a refusal ([#1927](https://github.com/slopvac/slopvac/issues/1927)) ([c7c4b72](https://github.com/slopvac/slopvac/commit/c7c4b72f693664b2f9d489bfcd73c0025f2369d0))
+* **rst:** refuse a converter whose link chain passes through a project ([#1928](https://github.com/slopvac/slopvac/issues/1928)) ([d04a002](https://github.com/slopvac/slopvac/commit/d04a0023c07d011daf3c528f7f4f76f08a0e67b3))
+* **rules:** say why an over-long allowed-words placeholder pattern fails ([#1940](https://github.com/slopvac/slopvac/issues/1940)) ([2b1aaa0](https://github.com/slopvac/slopvac/commit/2b1aaa0f45bd29d616d98f643e3e2e40c711c1f4))
+* **sdk:** ship the patched crates in the SDK sdist, and build a wheel from it before merge ([#1937](https://github.com/slopvac/slopvac/issues/1937)) ([036bd77](https://github.com/slopvac/slopvac/commit/036bd772421f5fa5f23f12389678bb6e1a3f6ce1))
+* **sdk:** ship third-party notices in the plugin SDK wheel and sdist ([#1939](https://github.com/slopvac/slopvac/issues/1939)) ([01a6700](https://github.com/slopvac/slopvac/commit/01a670057584f7475e5ac8b8a47c6cdef44b0cf3))
+
+
+### Documentation
+
+* **contract:** cite the test that proves the plugin-tampered boundary ([#1926](https://github.com/slopvac/slopvac/issues/1926)) ([63f8dc7](https://github.com/slopvac/slopvac/commit/63f8dc7d7fd0d89ff0ef4adc49a0d4b71b904be0))
+* **contract:** cite the test that proves the plugin-tampered boundary (slopvac-8l4.23.253) ([63f8dc7](https://github.com/slopvac/slopvac/commit/63f8dc7d7fd0d89ff0ef4adc49a0d4b71b904be0))
+* fix the rc.17 docs council findings in guides, CI docs, examples and action.yml (bundle B) ([#1923](https://github.com/slopvac/slopvac/issues/1923)) ([bc2eae8](https://github.com/slopvac/slopvac/commit/bc2eae8e08fd8f17fe698d8b7c4a0f2a0fe3f33c))
+* fix the rc.17 docs council rows in the contract, migration guide, SECURITY.md and hooks ([#1925](https://github.com/slopvac/slopvac/issues/1925)) ([d8749c6](https://github.com/slopvac/slopvac/commit/d8749c698eef91fb0669323d85a54ee014a769b6))
+* fix the rc.17 docs council rows in the README, reference and site, and deploy only released docs ([#1930](https://github.com/slopvac/slopvac/issues/1930)) ([fad39f8](https://github.com/slopvac/slopvac/commit/fad39f830ff1c3d30bb01215b65e8734b2e59419))
+* **reference:** show the part of speech that tagged metrics read ([#1946](https://github.com/slopvac/slopvac/issues/1946)) ([e0342c9](https://github.com/slopvac/slopvac/commit/e0342c99b6b3657d3c97956ba8fdf7d05ae43706))
+
 ## [3.0.0-rc.17](https://github.com/slopvac/slopvac/compare/rc/v3.0.0-rc.16...rc/v3.0.0-rc.17) (2026-12-31)
 
 
