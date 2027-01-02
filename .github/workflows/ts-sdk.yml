@@ -1,22 +1,25 @@
 name: TypeScript SDK
 
 # The TypeScript plugin SDK (packages/slopvac-plugin-ts) and its Node-API addon
-# (crates/slopvac-plugin-node). It never publishes: each npm publish needs the owner's yes.
+# (crates/slopvac-plugin-node). It publishes nothing: publish-ts-sdk.yml publishes the tarballs
+# that this workflow's merge-queue run of the SDK's release PR packed, after the owner's approval.
 #
 # - `check` type-checks the package and the examples, runs its tests against a Linux addon,
 #   builds the typedoc API reference, and compiles every example with `bun build --compile`.
 #   It then installs the packed package outside the checkout and referees a plugin built on it.
-# - `referee`, on the schedule and a dispatch only, calls ts-sdk-referee.yml: every compiled
+# - `referee`, on a full run only, calls ts-sdk-referee.yml: every compiled
 #   example against the referee (`slopvac-plugin-node::conformance`, nextest profile
 #   `ts-referee`). The release gate calls the same workflow for every candidate and release.
 # - `addon` builds the release addon of each of the four release targets and uploads it as
 #   the `ts-addon-<target>` artifact for the platform packages under `npm/`. A pull request
 #   builds the x86_64 glibc target only; the queue and a push to main build the three Linux
-#   targets; the schedule and a dispatch (the run before a manual npm publish) add
-#   aarch64-apple-darwin, whose cache-miss build was the queue's longest job.
+#   targets. A full run adds aarch64-apple-darwin, whose cache-miss build was the queue's
+#   longest job: the schedule, a dispatch, and the queue entry of the SDK's release PR, which
+#   `changes` finds by the move of the SDK's version in .release-please-manifest.json.
 # - `contents` packs @slopvac/plugin and the platform package of each built addon, as npm would
 #   publish them, and blocks on an agent or tooling path in any tarball (ci-workflows
-#   package-contents).
+#   package-contents). A full run uploads the five tarballs as `ts-sdk-dist`, the artifact that
+#   publish-ts-sdk.yml fetches from the release entry's run and publishes unchanged.
 # - `changes` classifies the diff of a pull request or a queue entry, and `verdict` reports the
 #   one required check. A `paths:` filter on a pull request or the queue would leave the check
 #   unreported, and a required check that never reports blocks the merge. So the workflow has no
@@ -67,6 +70,10 @@ jobs:
       run: >-
         ${{ steps.filter.outputs.sdk == 'true'
         || (github.event_name != 'pull_request' && github.event_name != 'merge_group') }}
+      # A full run builds, packs and referees all four release targets.
+      full: >-
+        ${{ steps.release.outputs.release == 'true'
+        || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -105,6 +112,26 @@ jobs:
           BASE_SHA: ${{ steps.base.outputs.sha }}
           ENTRY_BASE_SHA: ${{ steps.base.outputs.entry_sha }}
         run: python3 scripts/ci/ts_sdk_paths.py
+
+      # A queue entry that moves the SDK's version in the release-please manifest is the SDK's
+      # release PR: release-please tags the commit the queue merges, and publish-ts-sdk.yml
+      # publishes the tarballs of this entry's run. The entry's base is the commit it sits on,
+      # main or the entry ahead.
+      - name: Find the SDK's release entry
+        id: release
+        if: github.event_name == 'merge_group'
+        env:
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: |
+          set -euo pipefail
+          key=packages/slopvac-plugin-ts
+          base="$(git show "$BASE_SHA:.release-please-manifest.json" | jq -r --arg key "$key" '.[$key] // ""')"
+          head="$(jq -r --arg key "$key" '.[$key] // ""' .release-please-manifest.json)"
+          release=false
+          if [[ -n "$head" && "$head" != "$base" ]]; then
+            release=true
+          fi
+          echo "release=$release" >> "$GITHUB_OUTPUT"
 
   # The one check to require: it reports on every pull request and queue entry, whether or not
   # `changes` found an SDK path. A skipped job counts as passed; a failed or cancelled one fails.
@@ -215,19 +242,19 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      # A pull request builds the glibc x86_64 addon only, which `check` also loads. The queue
-      # and a push to main build the three Linux targets. The schedule and a dispatch build all
-      # four release targets.
+      # A full run builds all four release targets. Otherwise a pull request builds the glibc
+      # x86_64 addon only, which `check` also loads, and the queue and a push to main build the
+      # three Linux targets.
       matrix:
         include: >-
-          ${{ fromJSON(github.event_name == 'pull_request'
-          && '[{"os": "ubuntu-24.04", "target": "x86_64-unknown-linux-gnu"}]'
-          || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+          ${{ fromJSON(needs.changes.outputs.full == 'true'
           && '[
           {"os": "macos-15", "target": "aarch64-apple-darwin"},
           {"os": "ubuntu-24.04", "target": "x86_64-unknown-linux-gnu"},
           {"os": "ubuntu-24.04-arm", "target": "aarch64-unknown-linux-gnu"},
           {"os": "ubuntu-24.04", "target": "x86_64-unknown-linux-musl"}]'
+          || github.event_name == 'pull_request'
+          && '[{"os": "ubuntu-24.04", "target": "x86_64-unknown-linux-gnu"}]'
           || '[
           {"os": "ubuntu-24.04", "target": "x86_64-unknown-linux-gnu"},
           {"os": "ubuntu-24.04-arm", "target": "aarch64-unknown-linux-gnu"},
@@ -295,8 +322,8 @@ jobs:
   # What npm would publish: the packed @slopvac/plugin and the platform package of each addon
   # that `addon` built, checked by ci-workflows package-contents before any manual publish
   # (docs/package-contents.md of ci-workflows). `block` fails on an agent or tooling path. A
-  # pull request packs the x86_64 glibc platform package only, the queue and a push to main the
-  # three Linux ones, and the schedule and a dispatch all four.
+  # full run packs all four platform packages; otherwise a pull request packs the x86_64 glibc
+  # one only, and the queue and a push to main the three Linux ones.
   contents:
     name: Package contents
     needs: [changes, addon]
@@ -356,9 +383,9 @@ jobs:
       - name: Assert the packed set
         env:
           PLATFORMS: >-
-            ${{ github.event_name == 'pull_request' && 'linux-x64-gnu'
-            || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+            ${{ needs.changes.outputs.full == 'true'
             && 'darwin-arm64,linux-arm64-gnu,linux-x64-gnu,linux-x64-musl'
+            || github.event_name == 'pull_request' && 'linux-x64-gnu'
             || 'linux-arm64-gnu,linux-x64-gnu,linux-x64-musl' }}
           TARBALLS: ${{ steps.pack.outputs.tarballs }}
         run: node scripts/assert-packs.mjs --platforms "$PLATFORMS" --tarballs "$TARBALLS"
@@ -382,11 +409,23 @@ jobs:
           --from "git+https://github.com/sjors-agentic/ci-workflows@${CIWF_REF}"
           python -m ciwf.package_contents npm
 
-  # The full referee of every compiled example, nightly and on a dispatch. A pull request
-  # runs only the packed-consumer tagger of `check`; the release gate calls the same workflow.
+      # The five checked tarballs of a full run. publish-ts-sdk.yml fetches this artifact from
+      # the release entry's run by name, so no other job may upload one under it.
+      - name: Upload the tarballs
+        if: needs.changes.outputs.full == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ts-sdk-dist
+          path: ${{ runner.temp }}/npm-pack/*.tgz
+          if-no-files-found: error
+
+  # The full referee of every compiled example, on a full run: nightly, on a dispatch and on
+  # the SDK's release entry. A pull request runs only the packed-consumer tagger of `check`;
+  # the release gate calls the same workflow.
   referee:
     name: Referee
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    needs: changes
+    if: ${{ needs.changes.outputs.full == 'true' }}
     permissions:
       contents: read
     uses: ./.github/workflows/ts-sdk-referee.yml

@@ -59,6 +59,31 @@ In Settings, Environments, `pypi`:
 6. Add the one-time bootstrap token: a crates.io token scoped to `publish-new` for the crate name `slopvac-plugin` that expires within one day, stored as the environment secret `CARGO_REGISTRY_TOKEN` in `crates-io`, never as a repository secret. Create it yourself; no agent creates it. The exception is recorded in [engineering standards](../engineering.md#approved-departures).
 7. Revoke the token at crates.io after the first publish, and delete the environment secret.
 
+## npm trusted publishing
+
+`publish-ts-sdk.yml` publishes the TypeScript plugin SDK to npm: `@slopvac/plugin`, `@slopvac/plugin-darwin-arm64`, `@slopvac/plugin-linux-arm64-gnu`, `@slopvac/plugin-linux-x64-gnu` and `@slopvac/plugin-linux-x64-musl` ([the TypeScript plugin SDK on npm](distribution.md#the-typescript-plugin-sdk-on-npm)). Its `npm` job runs in the `npm` environment and needs npm 11.5.1 or later, which the pinned node ships. The owner does these steps by hand, in this order, before the SDK's first release PR merges. GitHub creates a missing environment without protection rules the first time a job names it, so finish steps 2 to 4 before any run reaches the `npm` job.
+
+1. Create the npm organisation `slopvac` at <https://www.npmjs.com/org/create>, or confirm that your npm account can publish to the `@slopvac` scope. Turn on two-factor authentication for the account.
+2. Create the `npm` environment in Settings, Environments, and set required reviewers to the owner.
+3. Turn off "Allow administrators to bypass configured protection rules". Set prevent self-review as for [the `crates-io` environment](#the-crates-io-environment).
+4. Under deployment branches and tags, select the selected-refs option and allow only the `slopvac-plugin-ts-v*` tag pattern. Allow no branch.
+5. Add the one-time bootstrap token: an npm granular access token with read and write access to the `@slopvac` scope and the shortest expiry npm offers. Store it as the environment secret `NPM_TOKEN` in `npm`, never as a repository secret. Create it yourself; no agent creates it. npm trusted publishing cannot make a package's first publish ([npm/cli#8544](https://github.com/npm/cli/issues/8544)): npm configures a trusted publisher in the settings of a package that exists. The exception is recorded in [engineering standards](../engineering.md#approved-departures).
+6. Merge the SDK's release PR, then approve the `npm` deployment of the `publish-ts-sdk.yml` run that its tag starts. `scripts/publish.mjs` gives the token to the first publish of each package and to no other publish.
+7. On npmjs.com, open the settings of each of the five packages and add a trusted publisher for GitHub Actions:
+
+   | Field | Value |
+   | --- | --- |
+   | Organization or user | `slopvac` |
+   | Repository | `slopvac` |
+   | Workflow filename | `publish-ts-sdk.yml` |
+   | Environment name | `npm` |
+   | Allowed actions | `npm publish` |
+
+   npm expires a trusted publisher that makes no publish within 2 days of its creation. So add it when a later release PR of the SDK is ready to merge, or add it again after it expires.
+8. Revoke the token at npm after the first publish, and delete the environment secret. In each package's settings, select "Require two-factor authentication and disallow tokens", so only the trusted publisher can publish.
+
+Repositories created after 2026-07-15 send an immutable OIDC subject claim, and `slopvac/slopvac` does. npm rejected some such publishes with `package not found` in [npm/cli#9969](https://github.com/npm/cli/issues/9969), still open when this setup was written. If a publish through the trusted publisher fails that way, the run stops at that package, before the packages that follow it in the order; `scripts/publish.mjs` never gives the token to a package that exists. Check the trusted publisher fields against the table, then rerun the `npm` job, which skips the versions already published.
+
 To publish, run `publish-crates.yml` on the release tag (the tag of the exact crate version: `v3.0.0` or `rc/v3.0.0-rc.N`) with `dry-run` off, and approve the deployment. Who dispatches follows step 3: another eligible account when self-review is prevented, the owner otherwise. The first publish also sets `bootstrap-token` on. Every later publish leaves it off, and the job exchanges its OIDC token for a short-lived crates.io token with the pinned `rust-lang/crates-io-auth-action`. Pull requests that touch the crate run `cargo publish --dry-run` with no secret and no OIDC token.
 
 ## The `candidate-signing` environment
@@ -73,7 +98,7 @@ The environment is separate from `release` so that adding `rc/v*` never lets a c
 
 ## The `release-app` environment
 
-Every job that mints a token from the release GitHub App runs in the `release-app` environment, which holds the App's private key. The stable release jobs are `release-please` in `release-please.yml`, `stable-release` in `release-stable.yml`, `homebrew` and `tag` in `release-sign.yml`, and `tagged` and `branch` in `release-after.yml`. The other jobs are `pin-check` in `pin-check.yml`, `ruleset` in `plugin-release.yml`, `prerelease` in `publish-pypi.yml`, `release` in `publish-plugin-sdk.yml`, and `provenance` in `release-provenance.yml`. The `provenance` job joins the environment only on a tag or a manual run, the runs that mint a token. In Settings, Environments, `release-app`:
+Every job that mints a token from the release GitHub App runs in the `release-app` environment, which holds the App's private key. The stable release jobs are `release-please` in `release-please.yml`, `stable-release` in `release-stable.yml`, `homebrew` and `tag` in `release-sign.yml`, and `tagged` and `branch` in `release-after.yml`. The other jobs are `pin-check` in `pin-check.yml`, `ruleset` in `plugin-release.yml`, `prerelease` in `publish-pypi.yml`, `release` in `publish-plugin-sdk.yml`, `release` in `publish-ts-sdk.yml`, and `provenance` in `release-provenance.yml`. The `provenance` job joins the environment only on a tag or a manual run, the runs that mint a token. In Settings, Environments, `release-app`:
 
 - Under deployment branches and tags, select the selected-refs option and allow the branch `main` and the tags `v*` and `rc/v*`. A tag push runs the workflow file at that tag with the key, so the environment admits a tag pattern only while a creation ruleset covers it. Create these two before you allow the patterns, and make the shared `tags: release tags immutable` ruleset active first: it has the update, deletion and non-fast-forward rules, no bypass, and covers `v*`, `rc/v*` and `plugin-*`. A creation rule alone leaves an existing tag movable, and a moved tag would run another commit's workflow with the key:
   - `tags: v* created by the release app only`: the `creation` rule on `refs/tags/v*`, with the release App as its only bypass actor.
@@ -87,6 +112,11 @@ Every job that mints a token from the release GitHub App runs in the `release-ap
   Until then a plugin release fails at the `ruleset` job, and the plugin ruleset check fails closed without the pin anyway.
 
   The environment also admits `slopvac-plugin-v*` tags, which the `release` job of `publish-plugin-sdk.yml` needs. A creation ruleset limits who creates those tags. The immutable ruleset does not cover them yet, so add `refs/tags/slopvac-plugin-v*` to it.
+
+  The `release` job of `publish-ts-sdk.yml` needs the `slopvac-plugin-ts-v*` tags, which no pattern above matches. Add them in this order:
+  1. Create the ruleset `tags: slopvac-plugin-ts-v* created by the release app only`: the `creation` rule on `refs/tags/slopvac-plugin-ts-v*`, with the release App as its only bypass actor.
+  2. Add `refs/tags/slopvac-plugin-ts-v*` to the `tags: release tags immutable` ruleset, then pin the rulesets again (see [pin the tag rulesets](#pin-the-tag-rulesets)), because the edit changes that ruleset's `updated_at`.
+  3. Add `slopvac-plugin-ts-v*` to the environment.
 - Also allow the branches `release-verify/v*` in this environment and in the `release` environment, which holds the release signing key. A stable `release.yml` run starts on the branch `release-verify/vX.Y.Z`, which the `stable-release` job creates at the release PR's merge commit, so its sign, tap and tag jobs deploy from that branch. The branch runs its own workflow files with both keys, so the environments admit the pattern only while a ruleset covers it. Set it up in this order:
   1. Create the ruleset `branches: release-verify/v* written by the release app only`: the `creation`, `update`, `deletion` and `non_fast_forward` rules on `refs/heads/release-verify/v*`, with the release App as its only bypass actor. The App creates the branch in `release-stable.yml` and deletes it in `release-after.yml`.
   2. Check that no `release-verify/v*` branch exists: `gh api repos/slopvac/slopvac/git/matching-refs/heads/release-verify/ --jq length` prints `0`. Anyone with write access could create such a branch before the ruleset existed. The ruleset lets only the release App delete one, so your own `gh` login is refused. List them with `gh api repos/slopvac/slopvac/git/matching-refs/heads/release-verify/ --jq '.[].ref'`, and delete each one as the App. To do that, save the script below as `delete-release-branch.sh` and run `bash delete-release-branch.sh <private-key-file> <ref>`, with a ref that the list printed. The key file is a private key of the release App, from the Private keys section of the App's settings. If you generate a key for this, delete it in those settings and delete the file afterwards.

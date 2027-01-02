@@ -1366,6 +1366,27 @@ def test_verify_tag_rejects_other_sdk_like_tags(tag):
         prov.verify_tag(tag, "aaa", remote(""))
 
 
+# The TypeScript SDK publisher (publish-ts-sdk.yml) checks its tag before the npm publish and
+# again before the GitHub release.
+def test_verify_tag_accepts_an_unmoved_ts_sdk_tag():
+    tag = "slopvac-plugin-ts-v0.1.0"
+    prov.verify_tag(tag, "aaa", remote(f"aaa\trefs/tags/{tag}\n"))
+
+
+def test_verify_tag_rejects_a_moved_ts_sdk_tag():
+    tag = "slopvac-plugin-ts-v0.1.0"
+    with pytest.raises(ValueError, match="moved to bbb"):
+        prov.verify_tag(tag, "aaa", remote(f"bbb\trefs/tags/{tag}\n"))
+
+
+@pytest.mark.parametrize(
+    "tag", ["slopvac-plugin-ts-v0.1", "slopvac-plugin-ts-v01.0.0", "slopvac-plugin-ts-0.1.0"]
+)
+def test_verify_tag_rejects_malformed_ts_sdk_tags(tag):
+    with pytest.raises(ValueError, match="not a stable tag"):
+        prov.verify_tag(tag, "aaa", remote(""))
+
+
 # plugin-release.yml checks a first-party plugin tag before it signs and pushes.
 def test_verify_tag_accepts_an_unmoved_plugin_tag():
     tag = "plugin-vendor-terms-v1.2.0"
