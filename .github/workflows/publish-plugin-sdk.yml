@@ -56,17 +56,16 @@ jobs:
       publish: ${{ steps.mode.outputs.publish }}
       commit: ${{ steps.commit.outputs.sha }}
     steps:
-      # Check out the event commit, never a tag name: no ruleset pins
-      # slopvac-plugin-v* tags, so the name could move during the run. Only a dry
-      # run, which never publishes, checks out the named tag.
+      # Check out the event commit, never a tag name, so the build does not depend on
+      # the tag ruleset (the immutable ruleset covers slopvac-plugin-v* tags). Only a
+      # dry run, which never publishes, checks out the named tag.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ (github.event_name == 'push' || !inputs.dry-run) && github.sha || inputs.tag }}
           fetch-depth: 0
           persist-credentials: false
 
-      # The later jobs build and check this commit, so a tag moved during a dry run cannot
-      # give them another one.
+      # The later jobs build and check this commit, not the tag name.
       - name: Record the commit
         id: commit
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
