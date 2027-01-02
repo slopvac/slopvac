@@ -3,13 +3,15 @@
 # scripts/ci/plugin-sdk-smoke.sh. The wheel builds from the tarball alone, so a crate or a
 # [patch.crates-io] path that the sdist does not carry fails the build.
 #
-#   scripts/ci/plugin-sdk-sdist-smoke.sh DIR    # DIR holds exactly one slopvac_plugin sdist
+#   scripts/ci/plugin-sdk-sdist-smoke.sh DIR [SOURCE]    # DIR holds exactly one slopvac_plugin sdist
+#
+# SOURCE is the checkout the sdist was built from, as in plugin-sdk-smoke.sh.
 #
 # wheels.yml (`SDK sdist`, for releases) and test.yml (`sdk-sdist`, for pull requests) run it
 # after `maturin sdist`.
 set -euo pipefail
 
-dir="${1:?usage: plugin-sdk-sdist-smoke.sh DIR}"
+dir="${1:?usage: plugin-sdk-sdist-smoke.sh DIR [SOURCE]}"
 shopt -s nullglob
 sdists=("$dir"/slopvac_plugin-*.tar.gz)
 if [ "${#sdists[@]}" -ne 1 ]; then
@@ -18,7 +20,9 @@ if [ "${#sdists[@]}" -ne 1 ]; then
 fi
 
 # The sdist declares its licence and carries the committed licence files at its root.
-python3 - "${sdists[0]}" "$(dirname "$0")/.." <<'PY'
+tooling="$(cd "$(dirname "$0")/.." && pwd)"
+source="$(cd "${2:-$tooling/..}" && pwd)"
+python3 - "${sdists[0]}" "$tooling" "$source" <<'PY'
 import sys
 import tarfile
 from pathlib import Path
@@ -29,7 +33,7 @@ import release_provenance
 path = Path(sys.argv[1])
 with tarfile.open(path, "r:gz") as sdist:
     problems = release_provenance.sdk_sdist_problems(
-        sdist, path.name, path.name.removesuffix(".tar.gz"), release_provenance.THIS_CHECKOUT
+        sdist, path.name, path.name.removesuffix(".tar.gz"), Path(sys.argv[3])
     )
 if problems:
     sys.exit("\n".join(problems))
@@ -37,4 +41,4 @@ PY
 wheelhouse="$(mktemp -d)"
 trap 'rm -rf "$wheelhouse"' EXIT
 uv build --wheel --out-dir "$wheelhouse" "${sdists[0]}"
-bash "$(dirname "$0")/plugin-sdk-smoke.sh" "$wheelhouse"
+bash "$tooling/ci/plugin-sdk-smoke.sh" "$wheelhouse" "$source"
