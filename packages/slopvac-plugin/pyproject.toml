@@ -6,7 +6,7 @@ build-backend = "maturin"
 
 [project]
 name = "slopvac-plugin"
-version = "0.2.1"
+version = "0.2.2"
 description = "Python SDK and conformance suite for slopvac plugin protocol v1, on the slopvac-plugin Rust driver."
 readme = "README.md"
 # One SPDX expression for every SDK wheel and the sdist: the licences of all that any of them
