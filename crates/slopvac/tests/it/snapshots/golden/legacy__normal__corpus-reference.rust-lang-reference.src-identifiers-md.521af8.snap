@@ -397,7 +397,7 @@ expression: document
       "end_line": 32,
       "line": 32,
       "matched_text": "is intentionally unused",
-      "message": "passive voice \"is intentionally unused\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"is intentionally unused\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "suggestion",
       "span": {
@@ -461,7 +461,7 @@ expression: document
       "end_line": 36,
       "line": 36,
       "matched_text": "are not allowed",
-      "message": "passive voice \"are not allowed\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"are not allowed\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "suggestion",
       "span": {
@@ -477,7 +477,7 @@ expression: document
       "end_line": 38,
       "line": 38,
       "matched_text": "are restricted",
-      "message": "passive voice \"are restricted\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"are restricted\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "suggestion",
       "span": {
@@ -493,7 +493,7 @@ expression: document
       "end_line": 48,
       "line": 48,
       "matched_text": "are normalized",
-      "message": "passive voice \"are normalized\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"are normalized\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "suggestion",
       "span": {
@@ -509,7 +509,7 @@ expression: document
       "end_line": 55,
       "line": 55,
       "matched_text": "is not included",
-      "message": "passive voice \"is not included\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"is not included\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "suggestion",
       "span": {

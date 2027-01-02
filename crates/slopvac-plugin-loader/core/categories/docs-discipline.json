@@ -391,12 +391,12 @@
       ],
       "examples": [
         {
-          "bad": "Install version 3.0.0rc1 to try the flag.",
+          "bad": "Install version 3.0.0-beta.1 to try the flag.",
           "good": "Install the current release to try the flag."
         },
         {
-          "bad": "This guide covers the release candidate.",
-          "good": "This guide covers the current release."
+          "bad": "The flag works on 4.0-alpha.",
+          "good": "The flag works on the current release."
         },
         {
           "bad": "Pin the action to v2.1.0-beta.3 in your workflow.",

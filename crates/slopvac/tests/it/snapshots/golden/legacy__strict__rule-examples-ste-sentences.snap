@@ -381,7 +381,7 @@ expression: document
       "end_line": 3,
       "line": 3,
       "matched_text": "is configured",
-      "message": "passive voice \"is configured\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"is configured\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "error",
       "span": {
@@ -413,7 +413,7 @@ expression: document
       "end_line": 7,
       "line": 7,
       "matched_text": "is enabled",
-      "message": "passive voice \"is enabled\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"is enabled\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "error",
       "span": {

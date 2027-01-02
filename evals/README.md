@@ -428,10 +428,12 @@ task accuracy-baseline                                # record it again, from a 
 
 ## Rule baseline
 
-`scripts/evals/rule_baseline.py` records how often each rule of one installed `slopvac` fires. It lints the committed `human` and `stated-llm` documents, and the repo docs at one revision under that revision's `slopvac.toml`. It also turns on the Simplified Technical English rules in its `OPT_IN_RULES`, which are off by default. For each rule and side it writes the findings, the findings per 1,000 words, the documents hit and a fixed-seed sample of up to 20 findings to label. It also writes the rule list of the installed binary. Set `SLOPVAC_RST_CONVERTER` as in the Rust ratchet.
+`scripts/evals/rule_baseline.py` records how often each rule of one installed `slopvac` fires. It lints the committed `human` and `stated-llm` documents, and the repo docs at one revision under that revision's `slopvac.toml`. It also turns on the Simplified Technical English rules in its `OPT_IN_RULES`, which are off by default. For each rule and side it writes the findings, the findings per 1,000 words, the documents hit and a fixed-seed sample of findings to label: up to 20 by default, or the count that `--sample` gives, from 1 to 1,000. It also writes the rule list of the installed binary. Set `SLOPVAC_RST_CONVERTER` as in the Rust ratchet.
 
 ```sh
 uv run python scripts/evals/rule_baseline.py record --slopvac <venv>/bin/slopvac --docs-ref <commit> --out before
+# install the other version, then
+uv run python scripts/evals/rule_baseline.py record --slopvac <venv>/bin/slopvac --docs-ref <commit> --out after
 uv run python scripts/evals/rule_baseline.py compare before/baseline.json after/baseline.json --out delta
 ```
 
@@ -441,7 +443,7 @@ Give both `record` runs the same checkout and the same `--docs-ref`. `compare.md
 
 `record` exits 2 and writes nothing when a run is not complete. Each lint report and the rule list must match the schemas in `schemas/v3` of the checkout, and the repo lint must report each Markdown target that the config does not exclude. The one permitted gap is the comment rules that cannot run on the code-comments documents. An older release that leaves any other document partly unchecked gets no record.
 
-Two runs report the same finding when its file, source line text, column and match agree, so a line inserted above a finding does not make it new or lost. `compare` counts the new and lost findings and the severity changes over all findings, shows up to 20 examples of each, and lists the rules that the second version added or removed.
+Two runs report the same finding when its file, source line text, column and match agree, so a line inserted above a finding does not make it new or lost. A document-wide finding, on line 1 with no match, has no source line, so its file, column and empty match identify it. `compare` counts the new and lost findings and the severity changes over all findings, shows up to the `--sample` count of examples of each (20 by default), and lists the rules that the second version added or removed.
 
 ## Release-validation check
 

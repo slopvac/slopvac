@@ -77,12 +77,14 @@ holds its own per-user directories under a scratch root:
 set -x V /tmp/vp
 set -x SCRATCH (mktemp -d)
 mkdir $SCRATCH/home
-env -u SLOPVAC_CACHE_DIR -u SLOPVAC_TRUST HOME=$SCRATCH/home \
+env -u SLOPVAC_CACHE_DIR -u SLOPVAC_TRUST -u SLOPVAC_OFFLINE -u SLOPVAC_LOG \
+    -u CI -u GITHUB_ACTIONS -u FORCE_COLOR -u CLICOLOR_FORCE \
+    SLOPVAC_NO_UPDATE_CHECK=1 NO_COLOR=1 HOME=$SCRATCH/home \
     XDG_CONFIG_HOME=$SCRATCH/config XDG_DATA_HOME=$SCRATCH/data \
     XDG_STATE_HOME=$SCRATCH/state XDG_CACHE_HOME=$SCRATCH/cache fish
 ```
 
-`SLOPVAC_CACHE_DIR` and `SLOPVAC_TRUST` would otherwise carry over from your shell. Then, in that
+The `-u` flags and the two settings match the environment of the test runner: without them, your shell's `SLOPVAC_CACHE_DIR`, `SLOPVAC_TRUST`, `SLOPVAC_OFFLINE` or `SLOPVAC_LOG` would carry over. The runner also points `UV_PYTHON_INSTALL_DIR` at the interpreters that `uv python dir` prints, so set it too when a Python pack cannot download one. Then, in that
 shell, make a project and install the packs. A case names the packs to install and trust in `packs`.
 These commands install one pack. For a case with more packs, copy and add each of them in order, then
 trust each:

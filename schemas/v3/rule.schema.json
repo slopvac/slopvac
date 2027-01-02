@@ -434,7 +434,7 @@
           "type": "object"
         },
         "pos": {
-          "description": "Part-of-speech tests on the tokens of each match. A match is reported only when every entry passes. The engine tags the prose with the English Penn Treebank model at most once for each document, and only when a rule with this key has a match in it or a vocabulary rule runs on it.",
+          "description": "Part-of-speech tests on the tokens of each match. A match is reported only when every entry passes. The engine tags the prose with the English Penn Treebank model at most once for each document, and only when a rule with this key has a match in it, a vocabulary rule runs on it or a metric that reads tags runs.",
           "items": {
             "$ref": "#/$defs/PosCondition"
           },
@@ -450,7 +450,7 @@
       "type": "object"
     },
     "Pcre2Pattern": {
-      "description": "A PCRE2 pattern (10.43 or later). The pattern may not contain a \\uXXXX or \\UXXXXXXXX escape: write the literal character, or \\x{X...} in rule data written for v3. A lookbehind must have a finite maximum length of at most 255 characters, so + , * and {n,} are not allowed inside one. The schema rejects the \\u and \\U escapes; the loader compiles the rest.",
+      "description": "A PCRE2 pattern (10.43 or later). The pattern may not contain a \\uXXXX or \\UXXXXXXXX escape: write the literal character, or \\x{X...} in rule data written for v3. A lookbehind must have a finite maximum length, so + , * and {n,} are not allowed inside one. A lookbehind branch of variable length may match at most 255 characters, and a pattern with one runs without the JIT. The schema rejects the \\u and \\U escapes; the loader compiles the rest.",
       "minLength": 1,
       "not": {
         "pattern": "^(?:[^\\\\]|\\\\[^uU])*\\\\[uU]"
@@ -570,7 +570,7 @@
           "uniqueItems": true
         },
         "token": {
-          "description": "Which token a `pos` entry tests, when not the token of its group.",
+          "description": "Which token a `pos` entry tests, when not the token of its group: the nearest one before or after it in the same prose block. With no such token, because the block starts or ends first or every token on the way is skipped, a `tags` entry fails and a `not_tags` entry passes.",
           "enum": [
             "previous",
             "next"

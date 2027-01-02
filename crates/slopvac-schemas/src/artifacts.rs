@@ -389,8 +389,9 @@ pub const ARTIFACTS: &[Artifact] = &[
              was installed, the `schema_version` numbers the binary reads or writes for each \
              versioned artifact, the `slopvac_api` numbers it supports, and the update notice \
              when a newer release is known. `slopvac self update` reads the same document from \
-             the installed executable, and ignores the members it does not know. Unknown keys \
-             are errors, and keys that start with `x-` are ignored. Semantics are specified in \
+             the installed executable, and ignores the members it does not know. This schema is \
+             strict about what slopvac writes: it refuses an unknown key, except one that starts \
+             with `x-`. Semantics are specified in \
              docs/contract/policies.md, section 3.2.",
         ),
         imports: &["common.schema.json"],

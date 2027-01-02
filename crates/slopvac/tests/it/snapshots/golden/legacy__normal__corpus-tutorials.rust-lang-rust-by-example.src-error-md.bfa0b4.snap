@@ -413,7 +413,7 @@ expression: document
       "end_line": 8,
       "line": 8,
       "matched_text": "are described",
-      "message": "passive voice \"are described\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"are described\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "suggestion",
       "span": {
@@ -461,7 +461,7 @@ expression: document
       "end_line": 14,
       "line": 14,
       "matched_text": "been implemented",
-      "message": "passive voice \"been implemented\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"been implemented\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "suggestion",
       "span": {
@@ -477,7 +477,7 @@ expression: document
       "end_line": 20,
       "line": 20,
       "matched_text": "is guaranteed",
-      "message": "passive voice \"is guaranteed\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"is guaranteed\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "suggestion",
       "span": {

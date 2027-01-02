@@ -163,8 +163,9 @@ impl JsonSchema for Pcre2Pattern {
         schemars::json_schema!({
             "description": "A PCRE2 pattern (10.43 or later). The pattern may not contain a \\uXXXX \
                 or \\UXXXXXXXX escape: write the literal character, or \\x{X...} in rule data \
-                written for v3. A lookbehind must have a finite maximum length of at most 255 \
-                characters, so + , * and {n,} are not allowed inside one. The schema rejects the \
+                written for v3. A lookbehind must have a finite maximum length, so + , * and {n,} \
+                are not allowed inside one. A lookbehind branch of variable length may match at most \
+                255 characters, and a pattern with one runs without the JIT. The schema rejects the \
                 \\u and \\U escapes; the loader compiles the rest.",
             "type": "string",
             "minLength": 1,
@@ -401,8 +402,8 @@ pub struct PatternMatch {
     pub match_all_caps: bool,
     /// Part-of-speech tests on the tokens of each match. A match is reported only when every
     /// entry passes. The engine tags the prose with the English Penn Treebank model at most
-    /// once for each document, and only when a rule with this key has a match in it or a
-    /// vocabulary rule runs on it.
+    /// once for each document, and only when a rule with this key has a match in it, a
+    /// vocabulary rule runs on it or a metric that reads tags runs.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

@@ -397,7 +397,7 @@ expression: document
       "end_line": 7,
       "line": 7,
       "matched_text": "are cryptographically signed",
-      "message": "passive voice \"are cryptographically signed\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"are cryptographically signed\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "error",
       "span": {
@@ -413,7 +413,7 @@ expression: document
       "end_line": 8,
       "line": 8,
       "matched_text": "is actually built by",
-      "message": "passive voice \"is actually built by\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"is actually built by\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "error",
       "span": {
@@ -563,7 +563,7 @@ expression: document
       "end_line": 14,
       "line": 14,
       "matched_text": "is done",
-      "message": "passive voice \"is done\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"is done\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "error",
       "span": {
@@ -595,7 +595,7 @@ expression: document
       "end_line": 19,
       "line": 19,
       "matched_text": "are signed",
-      "message": "passive voice \"are signed\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"are signed\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "error",
       "span": {
@@ -707,7 +707,7 @@ expression: document
       "end_line": 45,
       "line": 45,
       "matched_text": "are signed",
-      "message": "passive voice \"are signed\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"are signed\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "error",
       "span": {
@@ -739,7 +739,7 @@ expression: document
       "end_line": 47,
       "line": 47,
       "matched_text": "be passed",
-      "message": "passive voice \"be passed\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"be passed\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "error",
       "span": {

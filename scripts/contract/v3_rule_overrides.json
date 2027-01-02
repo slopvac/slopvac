@@ -1703,11 +1703,11 @@
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "The passive drops the actor. In a procedure, the reader can't tell whether they must act or the system acts for them."
+        "value": "The passive can hide the actor. In a procedure, the reader then can't tell whether they must act or the system acts for them."
       },
       "message": {
         "source_sha256": "32a580a70e4280b161db19644b81da887f8af99b716ab0529202a2439ea3cb0f",
-        "value": "passive voice \"{match}\" -- the reader can't tell who acts. Name the actor, or write a command"
+        "value": "passive voice \"{match}\" -- it can hide who acts. Make the actor the subject, or write a command"
       },
       "examples": {
         "source_sha256": "415336d5f7720e3ecec65594e005f7e930d910cb8144ac4c43eab6a2969cc2a0",
@@ -2479,7 +2479,7 @@
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Flags one of those verbs used as a noun after an article or a determiner such as `each`, `no` or `that`."
+        "value": "Flags `install`, `uninstall`, `deploy`, `rerun`, `resend`, `reboot`, `ask`, `spend` or `solve` used as a noun after `a`, `an`, `the`, `each`, `every`, `no`, `any` or the determiner `that`."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -2625,7 +2625,7 @@
       }
     },
     "source_note_sha256": "49a810cde660e83248bc96c2ea708f3178da7396e57be7686dd31ec75fc418bc",
-    "note": "Counted in words, not in nouns. A vendor restatement of this rule says \"nouns\", which is wrong against the specification's own worked counts: it labels a four-word stack a violation even though one of the four words is an adjective. Advisory rather than excluded at relaxed tier because a five-word stack is a real comprehension cost, but our detector depends on a tagger and can miscount. Since 3.0 the counter reads the part-of-speech tags of slopvac-pos, where 2.x guessed from a word list and noun suffixes: a stack is a run of words tagged as nouns or adjectives that ends in a noun, a plural noun ends the run, and a capitalised name inside a stack counts as one word. The quantifying adjectives of the 2.x word list (\"multiple\", \"other\", \"same\", \"several\" and 13 more) still break a run, because they pick out rather than describe. On the committed eval corpus human findings went from 1.70 to 1.28 per 1,000 words and stated-LLM findings from 3.16 to 2.63. One reader (the agent) labelled 20 findings of each kind before the quantifying adjectives were left out: 15 of 20 kept, 15 of 20 new and 3 of 20 dropped findings were true stacks. Leaving the quantifying adjectives out then dropped 53 human findings, and 18 of 20 of them were no stack (\"two other open pull requests\"). The errors left are verbs the tagger reads as nouns, most at the end of a sentence (\"the config file parser fails\"). An -ing word ends a run: letting one join a run between two nouns found 76 more human matches, and about half were verbs (\"the entire project using Codespaces\")."
+    "note": "Counted in words, not in nouns. A vendor restatement of this rule says \"nouns\", which is wrong against the specification's own worked counts: it labels a four-word stack a violation even though one of the four words is an adjective. Advisory rather than excluded at relaxed tier because a five-word stack is a real comprehension cost, but our detector depends on a tagger and can miscount. Since 3.0 the counter reads the part-of-speech tags of slopvac-pos, where 2.x guessed from a word list and noun suffixes: a stack is a run of words tagged as nouns or adjectives that ends in a noun, a plural noun ends the run, and a capitalised name inside a stack counts as one word. The quantifying adjectives of the 2.x word list (\"multiple\", \"other\", \"same\", \"several\" and 13 more) still break a run, because they pick out rather than describe. On the committed eval corpus human findings went from 1.70 to 1.28 per 1,000 words and stated-LLM findings from 3.16 to 2.63. One reader (the agent) labelled 20 findings of each kind before the quantifying adjectives were left out: 15 of 20 kept, 15 of 20 new and 3 of 20 dropped findings were true stacks. Leaving the quantifying adjectives out then dropped 53 human findings, and 18 of 20 of them were no stack (\"two other open pull requests\"). The errors left are verbs the tagger reads as nouns, most at the end of a sentence (\"the config file parser fails\"). The tag decides, not the spelling: an -ing word tagged as a verb ends a run, and one tagged as a noun, such as `billing`, stays in it. Letting an -ing word that is not tagged as a noun join a run between two nouns found 76 more human matches, and about half were verbs (\"the entire project using Codespaces\")."
   },
   "ste-nouns.long-domain-term-without-short-form": {
     "why": "3.x only: the owner's rule review (2026-12-24, rule 24) sets the rule text, which the frozen 2.x YAML does not carry.",
@@ -2806,7 +2806,7 @@
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Flags a perfect, progressive or future-perfect verb construction."
+        "value": "Flags a perfect, progressive or future-perfect verb construction. The finding quotes the first helper through the verb after it, with any adverbs between them: `has been` in `has been deleted`. A future perfect quotes `will`, `have` and the participle, as in `will have finished`."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -3278,7 +3278,7 @@
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Flags a sentence that lists four or more items inline. An item that opens with its own subject and verb is a clause and does not count."
+        "value": "Flags a sentence that lists four or more items inline, with commas and a closing `and` or `or`. An item after the first that opens with its own subject and verb is a clause and does not count."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -3645,7 +3645,7 @@
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Flags a bare \"this\" or \"that\" with no noun after it."
+        "value": "Flags \"this\", \"that\", \"these\" or \"those\" when a verb follows it instead of a noun: a listed verb such as `is`, `can` or `causes`, or a word the tagger reads as a finite verb that agrees with it, also after one or two adverbs. It looks at the start of a sentence, after `.`, `!` or `?`, and after an opening parenthesis, as in `Those are expensive.` It often reports at the same place as `core:prose-craft.unclear-antecedent`."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -4724,7 +4724,7 @@
     "source_pattern_sha256": "9b7498eace8df80bc47e2946df31cdff9e24b22e6f52df6f796e1aeba7d6d847",
     "pattern": "\\b(?:perform|performs|performed|conduct|conducts|conducted|carry out|carries out|carried out|undertake|undertakes|undertook|effect|effects|effected|achieve|achieves|achieved|do|does|did|make|makes|provide|provides|give|gives|(?:take|takes)(?!\\s+precedence\\b))(?!\\s+(?:(?:a|an|the|any|some|another|every)\\s+)?(?:document|comment|element|segment|environment|argument|fragment|instrument|moment|department|apartment|attachment)s?\\b)\\s+(?:(?:a|an|the|any|some|another|every)\\b)?\\s*(?=(?<noun1>[\\w-]+))\\w*(?:tion|tions|ment|ments|ance|ence|sion|sions|ysis|yses)\\b|\\b(?:make|makes|made) (?:a|the|some|any|another|every) (?:decision|choice|selection|determination|comparison|attempt|request|change)\\b|\\b(?:take|takes|took) (?:a|the|some|any|another|every) (?:look|decision|measurement)\\b|\\b(?:provide|provides|provided) support for\\b|\\b(?:is|are|was|were) (?:responsible for|in charge of) \\w+ing\\b|\\b(?:do|does|did|perform[s]?|make[s]?|carry\\s+out|conduct[s]?|provide[s]?|give[s]?|take[s]?(?!\\s+precedence\\b))(?!\\s+(?:(?:a|an|the|any|some|another|every)\\s+)?(?:document|comment|element|segment|environment|argument|fragment|instrument|moment|department|apartment|attachment)s?\\b)\\s+(?:(?:a|an|the|some|any|another|every)\\b)?\\s*(?=(?<noun2>[\\w-]+))\\w+(?:tion|sion|ment|ance|ence|al)\\b|\\b(?:do|does|did|perform[s]?|carry\\s+out|conduct[s]?)\\s+(?:(?:a|an|the|some|any|another|every)\\s+)?(?:following\\b|(?:warning|reading|accounting|testing|checking|logging|tracking|handling|processing|indexing|rebalancing|sampling|monitoring|reporting|scanning|polling|parsing|sorting|filtering|cleaning)\\b(?=\\s*(?:[.,;:!?)]|$)|\\s+(?:of|when|if|before|after|on|to|for|at)\\b))|\\b(?:make[s]?|provide[s]?|give[s]?|take[s]?)\\s+(?:(?:a|an|some|any|another|every)\\s+(?:warning|reading|accounting|testing|checking|logging|tracking|handling|processing|indexing|rebalancing|sampling|monitoring|reporting|scanning|polling|parsing|sorting|filtering|cleaning)\\b(?=\\s*(?:[.,;:!?)]|$)|\\s+(?:of|when|if|before|after|on|to|for|at)\\b)|(?:the\\s+)?(?:warning|reading|accounting|testing|checking|logging|tracking|handling|processing|indexing|rebalancing|sampling|monitoring|reporting|scanning|polling|parsing|sorting|filtering|cleaning)\\b(?=\\s+of\\b))|\\b(?:perform|performs|performed|conduct|conducts|conducted|carry\\s+out|carries\\s+out|carried\\s+out)\\s+(?:(?:a|an|the|some|any|another|every)\\s+)?(?!(?:nothing|something|anything|everything|morning|evening|ceiling|building|railing|drawing|finding|findings|setting|settings|heading|padding|during|string|spring|swing|bring|sibling|following)\\b)\\w{3,}ing\\b(?=\\s*(?:[.,;:!?)]|$)|\\s+(?:of|and|or|across|in|with|during|between|per|from|by|against|over|within|through|via|as|while|until|into|under|when|if|before|after|on|to|for|at)\\b)|\\b(?:do|does|did)\\s+(?:a|an|the|some|any|another|every)\\s+(?!(?:nothing|something|anything|everything|morning|evening|ceiling|building|railing|drawing|finding|findings|setting|settings|heading|padding|during|string|spring|swing|bring|sibling|following)\\b)\\w{3,}ing\\b(?=\\s*(?:[.,;:!?)]|$)|\\s+(?:of|and|or|across|in|with|during|between|per|from|by|against|over|within|through|via|as|while|until|into|under|when|if|before|after|on|to|for|at)\\b)",
     "source_note_sha256": "446acff09829ba3f5754a153248d98a4439b3810699c5dd4144bd6c24972152a",
-    "note": "SLOP AXIS on a measured base rate: 0.9 hits per 10k words across 147,473 words of human-written technical documentation, against a slop-axis median of 0.8. From Openly's VerbingNouns, widened past its perform/do/run trio to the full light-verb set and anchored so a real noun phrase (\"the validation step\") stays clean. `do`, `make`, `provide`, `give` and `take` count as light verbs only before a noun with a nominalising suffix, which came with the ste-verbs rule that the owner's rule review (2026-12-25) folded into this rule: \"do a verification\" fires, and \"make a backup\" names a real action on a real object and stays clean. `run` is not a light verb: \"run the migration\" names a real action. This is the register prose-density.passive-density measures in aggregate, caught one phrase at a time. 2.x made it advisory at the relaxed tier, because formal-report register is a genre. 3.0 ships it as an error in every genre and under every profile. After a light verb, a word with a nominalising suffix must be tagged as a noun that no noun follows (slopvac-2jwf.5), so `make traditional` and `make a configuration change` stay silent. In the accuracy corpus this drops 26 human and 5 stated-LLM matches, which by one reader's judgement are adjectives, noun modifiers or names.",
+    "note": "SLOP AXIS on a measured base rate: 0.9 hits per 10k words across 147,473 words of human-written technical documentation, against a slop-axis median of 0.8. From Openly's VerbingNouns, widened past its perform/do/run trio to the full light-verb set and anchored so a real noun phrase (\"the validation step\") stays clean. `do`, `make`, `provide`, `give` and `take` count as light verbs only before a noun with a nominalising suffix, which came with the ste-verbs rule that the owner's rule review (2026-12-25) folded into this rule: \"do a verification\" fires, and \"make a backup\" names a real action on a real object and stays clean. `run` is not a light verb: \"run the migration\" names a real action. It catches the noun-heavy register of formal reports one phrase at a time. 2.x made it advisory at the relaxed tier, because formal-report register is a genre. 3.0 ships it as an error in every genre and under every profile. After a light verb, a word with a nominalising suffix must be tagged as a noun that no noun follows (slopvac-2jwf.5), so `make traditional` and `make a configuration change` stay silent. In the accuracy corpus this drops 26 human and 5 stated-LLM matches, which by one reader's judgement are adjectives, noun modifiers or names.",
     "match_fields": {
       "pos": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -8114,7 +8114,7 @@
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Flags `This`, `That`, `These` or `Those` at the start of a line, after `.`, `!` or `?`, or after a semicolon, when a verb follows it instead of a noun: a listed verb such as `is`, `means` or `makes`, or a word the tagger reads as a finite verb that agrees with it. It does not read the sentences before, so it also flags a demonstrative whose referent they make plain."
+        "value": "Flags `This`, `That`, `These` or `Those` at the start of a line, after `.`, `!` or `?`, or after a semicolon, when a verb follows it instead of a noun: a listed verb such as `is`, `means` or `makes`, or a word the tagger reads as a finite verb that agrees with it. It does not read the sentences before, so it also flags a demonstrative whose referent they make plain. It often reports at the same place as `core:ste-practices.unclear-demonstrative-this`."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",

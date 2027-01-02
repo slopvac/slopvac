@@ -11,7 +11,7 @@ Running slopvac in CI checks each pull request that the workflow runs on with th
 
 The workflow below lints only the files that a pull request changes, and it reports the findings as annotations. It sets `changed-files-only` to true and does not set `paths`. In that mode the action still parses `paths`, and an unclosed quote fails the step, but the value selects no file.
 
-That mode needs a pull request event, and it lints the changed `.md`, `.mdx`, `.markdown`, `.txt`, `.rst` and `.html` files. When none changed, the lint step passes with zero documents, but a failed install or plugin sync before it still fails the job. To lint other inputs, turn that mode off and name them in `paths`. The clone must hold the base commit, the head and their merge base, and `fetch-depth: 0` is the simple way to get them.
+That mode needs a pull request event, and it lints the changed `.md`, `.mdx`, `.markdown`, `.txt`, `.rst` and `.html` files. When none changed, the lint step passes with zero documents, but a failed install or plugin sync before it still fails the job. To lint other inputs, turn that mode off and name them in `paths`. The clone must hold the base commit, the head and their merge base, and `fetch-depth: 0` is the simple way to get them. A workflow that checks out the pull request head also needs the event's merge commit, which the action fetches from `origin`.
 
 Pin the action to a full commit SHA, with the release tag as a trailing comment, so that a moved tag cannot change the code your CI runs. The workflow is a template: replace each placeholder with what the command in its header comment prints.
 

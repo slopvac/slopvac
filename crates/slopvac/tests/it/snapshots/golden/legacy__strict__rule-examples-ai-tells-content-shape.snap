@@ -445,7 +445,7 @@ expression: document
       "end_line": 19,
       "line": 19,
       "matched_text": "is ignored",
-      "message": "passive voice \"is ignored\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"is ignored\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "error",
       "span": {
@@ -493,7 +493,7 @@ expression: document
       "end_line": 25,
       "line": 25,
       "matched_text": "is designed",
-      "message": "passive voice \"is designed\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"is designed\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "error",
       "span": {
@@ -541,7 +541,7 @@ expression: document
       "end_line": 35,
       "line": 35,
       "matched_text": "are listed",
-      "message": "passive voice \"are listed\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"are listed\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "error",
       "span": {

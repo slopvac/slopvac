@@ -667,7 +667,7 @@
       "id": "verb-used-as-noun",
       "name": "Do not use a domain verb as a noun",
       "message": "don't use \"{match}\" as a noun -- readers can parse it as an action. Use the noun form, or rewrite with the verb",
-      "what": "Flags one of those verbs used as a noun after an article or a determiner such as `each`, `no` or `that`.",
+      "what": "Flags `install`, `uninstall`, `deploy`, `rerun`, `resend`, `reboot`, `ask`, `spend` or `solve` used as a noun after `a`, `an`, `the`, `each`, `every`, `no`, `any` or the determiner `that`.",
       "why": "A verb used as a noun reads as an action, and a non-native reader or a translator can parse the sentence wrongly.",
       "severity": "warning",
       "scope": "sentence",

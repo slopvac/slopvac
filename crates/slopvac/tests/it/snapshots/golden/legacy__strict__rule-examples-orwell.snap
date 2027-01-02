@@ -429,7 +429,7 @@ expression: document
       "end_line": 7,
       "line": 7,
       "matched_text": "are unhandled",
-      "message": "passive voice \"are unhandled\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"are unhandled\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "error",
       "span": {
@@ -461,7 +461,7 @@ expression: document
       "end_line": 13,
       "line": 13,
       "matched_text": "is cleared",
-      "message": "passive voice \"is cleared\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"is cleared\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "error",
       "span": {
@@ -558,7 +558,7 @@ expression: document
       "end_line": 15,
       "line": 15,
       "matched_text": "is cleared",
-      "message": "passive voice \"is cleared\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"is cleared\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "error",
       "span": {

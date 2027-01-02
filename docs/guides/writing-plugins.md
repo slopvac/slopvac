@@ -28,6 +28,8 @@ slopvac plugins test acme-style
 
 `plugins new` writes a new plugin with three parts: `slopvac-plugin.toml`, one category file holding one rule, and `CHANGELOG.md`. The id must be a lowercase slug that starts with a letter, and `core` is reserved for the built-in rules. The command writes into a new directory, or into an empty directory that `--dir` names.
 
+The manifest that `plugins new` writes sets `slopvac_api = 2`, the highest extension API that slopvac implements. API 2 adds `pos`, a list of [part-of-speech conditions](../contract/rules.md#part-of-speech-conditions) on a pattern rule, and a plugin whose rules set `pos` must declare it.
+
 On the generated plugin, `validate` prints `acme-style 0.1.0 (data) is valid; rules: 1.` and `test` prints `4 passed, 0 failed, 0 incomplete`. The two commands use their exit codes differently, so a script must read each one on its own terms:
 
 - `validate` exits 0 when the plugin is valid and 1 when a file of the plugin has a problem. It exits 2 when the check could not run, such as on an unreadable path (`plugin-dir-unreadable`).
@@ -40,6 +42,8 @@ These commands read no project config, lockfile or network, so the result is the
 ## Write a code plugin
 
 A code plugin has no generator: `plugins new --kind code` is refused with `plugin-kind-unsupported`, so you write the manifest by hand. The [validation plugins](../../examples/validation-plugins/README.md) hold a working code plugin for each hook kind that you can start from. The `fence-tagger` example is a tagger you can copy. Its manifest declares `kind = "code"`, a `[plugin]` table with `command`, `args` and `network`, and one `[[plugin.hooks]]` entry for each hook.
+
+<!-- embed: sdk-links -->
 
 Here is the manifest of the `fence-tagger` example. Its `command` names the plugin's own executable file:
 

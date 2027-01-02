@@ -782,7 +782,7 @@ Cut low-value negative inventory
 State the full behaviour, not a restriction
 
 - **Kind.** pattern (a regular expression)
-- **Part of speech.** The `verb` group is tagged `VBZ`; the token before the `only` group is not tagged `MD`, `VB`, `VBD`, `VBG`, `VBN`, `VBP` or `VBZ`; the token after the `verb` group is not tagged `MD`, `VB`, `VBD` or `VBP`. An entry whose group takes no part in the match passes.
+- **Part of speech.** The `verb` group is tagged `VBZ`; the token before the `only` group is not tagged `MD`, `VB`, `VBD`, `VBG`, `VBN`, `VBP` or `VBZ`; the token after the `verb` group is not tagged `MD`, `VB`, `VBD` or `VBP`. Where the prose block has no such token before or after a group, a condition that the token is tagged fails, and one that it is not tagged passes. An entry whose group takes no part in the match passes.
 - **Ships as.** warning
 - **Genre levels.** suggestion in `informal`.
 - **Scope.** prose
@@ -1520,10 +1520,10 @@ Use one space after a period
 Name the noun the demonstrative points at
 
 - **Kind.** pattern (a regular expression)
-- **Part of speech.** The `verb` group is tagged `MD`, `VBD`, `VBP` or `VBZ`; the token after the `sg` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `MD`, `VBD` or `VBZ`; the token after the `pl` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `MD`, `VBD` or `VBP`; the token after the `verb` group, past tokens tagged `RB`, `RBR` or `RBS`, is not tagged `MD`, `VBD`, `VBP` or `VBZ`. An entry whose group takes no part in the match passes.
+- **Part of speech.** The `verb` group is tagged `MD`, `VBD`, `VBP` or `VBZ`; the token after the `sg` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `MD`, `VBD` or `VBZ`; the token after the `pl` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `MD`, `VBD` or `VBP`; the token after the `verb` group, past tokens tagged `RB`, `RBR` or `RBS`, is not tagged `MD`, `VBD`, `VBP` or `VBZ`. Where the prose block has no such token before or after a group, a condition that the token is tagged fails, and one that it is not tagged passes. An entry whose group takes no part in the match passes.
 - **Ships as.** warning
 - **Scope.** prose
-- **What.** Flags `This`, `That`, `These` or `Those` at the start of a line, after `.`, `!` or `?`, or after a semicolon, when a verb follows it instead of a noun: a listed verb such as `is`, `means` or `makes`, or a word the tagger reads as a finite verb that agrees with it. It does not read the sentences before, so it also flags a demonstrative whose referent they make plain.
+- **What.** Flags `This`, `That`, `These` or `Those` at the start of a line, after `.`, `!` or `?`, or after a semicolon, when a verb follows it instead of a noun: a listed verb such as `is`, `means` or `makes`, or a word the tagger reads as a finite verb that agrees with it. It does not read the sentences before, so it also flags a demonstrative whose referent they make plain. It often reports at the same place as `core:ste-practices.unclear-demonstrative-this`.
 - **Why.** `This is why` makes the reader guess what `this` points at.
 - **Fix.** When the sentences before leave more than one thing that the demonstrative can point at, add the noun after it.
 - **Examples.** <https://slopvac.dev/v3/rules/prose-craft/unclear-antecedent/>
@@ -1656,7 +1656,7 @@ Split the run-on
 Consider a separate sentence for a trailing -ing clause
 
 - **Kind.** pattern (a regular expression)
-- **Part of speech.** The token before the `comma` group, past tokens tagged `$`, `''`, `,`, `-`, `-LRB-`, `-NONE-`, `-RRB-`, `ADD`, `AFX`, `CC`, `CD`, `DT`, `EX`, `FW`, `GW`, `HYPH`, `IN`, `JJ`, `JJR`, `JJS`, `LS`, `NFP`, `NN`, `NNP`, `NNPS`, `NNS`, `PDT`, `POS`, `PRP`, `PRP$`, `RB`, `RBR`, `RBS`, `RP`, `SYM`, `TO`, `UH`, `VBG`, `VBN`, `WDT`, `WP`, `WP$`, `WRB` or ``` `` ```, is tagged `MD`, `VB`, `VBD`, `VBP` or `VBZ`; the `ing` group is tagged `VBG`; the token after the `ing` group, past tokens tagged `JJ`, `JJR`, `JJS`, `NN`, `NNP`, `NNPS`, `NNS`, `RB`, `RBR` or `RBS`, is not tagged `MD`, `VBD`, `VBP` or `VBZ`; the token before the `ing` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `,`; the `list` group is not tagged `VBG`. An entry whose group takes no part in the match passes.
+- **Part of speech.** The token before the `comma` group, past tokens tagged `$`, `''`, `,`, `-`, `-LRB-`, `-NONE-`, `-RRB-`, `ADD`, `AFX`, `CC`, `CD`, `DT`, `EX`, `FW`, `GW`, `HYPH`, `IN`, `JJ`, `JJR`, `JJS`, `LS`, `NFP`, `NN`, `NNP`, `NNPS`, `NNS`, `PDT`, `POS`, `PRP`, `PRP$`, `RB`, `RBR`, `RBS`, `RP`, `SYM`, `TO`, `UH`, `VBG`, `VBN`, `WDT`, `WP`, `WP$`, `WRB` or ``` `` ```, is tagged `MD`, `VB`, `VBD`, `VBP` or `VBZ`; the `ing` group is tagged `VBG`; the token after the `ing` group, past tokens tagged `JJ`, `JJR`, `JJS`, `NN`, `NNP`, `NNPS`, `NNS`, `RB`, `RBR` or `RBS`, is not tagged `MD`, `VBD`, `VBP` or `VBZ`; the token before the `ing` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `,`; the `list` group is not tagged `VBG`. Where the prose block has no such token before or after a group, a condition that the token is tagged fails, and one that it is not tagged passes. An entry whose group takes no part in the match passes.
 - **Ships as.** suggestion
 - **Scope.** prose
 - **What.** Flags a trailing `-ing` clause after a comma, such as `, keeping the cache warm`, when a verb comes before the comma in the same sentence. It skips the verbs that `superficial-ing-analysis` lists.
@@ -1861,7 +1861,7 @@ Delete the degree adverb
 Use the verb, not the noun
 
 - **Kind.** pattern (a regular expression)
-- **Part of speech.** The `noun1` group is tagged `NN`, `NNS`, `NNP` or `NNPS`; the token after the `noun1` group is not tagged `NN`, `NNS`, `NNP` or `NNPS`; the `noun2` group is tagged `NN`, `NNS`, `NNP` or `NNPS`; the token after the `noun2` group is not tagged `NN`, `NNS`, `NNP` or `NNPS`. An entry whose group takes no part in the match passes.
+- **Part of speech.** The `noun1` group is tagged `NN`, `NNS`, `NNP` or `NNPS`; the token after the `noun1` group is not tagged `NN`, `NNS`, `NNP` or `NNPS`; the `noun2` group is tagged `NN`, `NNS`, `NNP` or `NNPS`; the token after the `noun2` group is not tagged `NN`, `NNS`, `NNP` or `NNPS`. Where the prose block has no such token before or after a group, a condition that the token is tagged fails, and one that it is not tagged passes. An entry whose group takes no part in the match passes.
 - **Ships as.** error
 - **Scope.** prose
 - **What.** Flags an action buried in a noun after a light verb.
@@ -2223,10 +2223,10 @@ Use the possessive only when it is clear
 Give the referent for a bare demonstrative
 
 - **Kind.** pattern (a regular expression)
-- **Part of speech.** The `verb` group is tagged `MD`, `VBD`, `VBP` or `VBZ`; the token after the `sg` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `MD`, `VBD` or `VBZ`; the token after the `pl` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `MD`, `VBD` or `VBP`; the token after the `verb` group, past tokens tagged `RB`, `RBR` or `RBS`, is not tagged `MD`, `VBD`, `VBP` or `VBZ`. An entry whose group takes no part in the match passes.
+- **Part of speech.** The `verb` group is tagged `MD`, `VBD`, `VBP` or `VBZ`; the token after the `sg` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `MD`, `VBD` or `VBZ`; the token after the `pl` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `MD`, `VBD` or `VBP`; the token after the `verb` group, past tokens tagged `RB`, `RBR` or `RBS`, is not tagged `MD`, `VBD`, `VBP` or `VBZ`. Where the prose block has no such token before or after a group, a condition that the token is tagged fails, and one that it is not tagged passes. An entry whose group takes no part in the match passes.
 - **Ships as.** off (suggestion when enabled)
 - **Scope.** sentence
-- **What.** Flags a bare "this" or "that" with no noun after it.
+- **What.** Flags "this", "that", "these" or "those" when a verb follows it instead of a noun: a listed verb such as `is`, `can` or `causes`, or a word the tagger reads as a finite verb that agrees with it, also after one or two adverbs. It looks at the start of a sentence, after `.`, `!` or `?`, and after an opening parenthesis, as in `Those are expensive.` It often reports at the same place as `core:prose-craft.unclear-antecedent`.
 - **Why.** A bare "this" can point at the last noun, the last sentence or the whole paragraph, and the reader has to guess which.
 - **Fix.** Replace the demonstrative with the noun phrase it refers to, or add the noun after it.
 - **Suppressible with.** `quotation`, `code-span`. Any other reason is reported, not honoured.
@@ -2376,7 +2376,7 @@ Do not hyphenate more than three words
 Hyphenate a compound modifier before a noun
 
 - **Kind.** pattern (a regular expression)
-- **Part of speech.** The token after the `second` group, past tokens tagged `RBR` or `RBS`, is tagged `JJ`, `JJR`, `JJS`, `NN`, `NNP`, `NNPS` or `NNS`; the `adj` group is tagged `JJ`; the token after the `adj` group is tagged `NN`, `NNP`, `NNPS` or `NNS`. An entry whose group takes no part in the match passes.
+- **Part of speech.** The token after the `second` group, past tokens tagged `RBR` or `RBS`, is tagged `JJ`, `JJR`, `JJS`, `NN`, `NNP`, `NNPS` or `NNS`; the `adj` group is tagged `JJ`; the token after the `adj` group is tagged `NN`, `NNP`, `NNPS` or `NNS`. Where the prose block has no such token before or after a group, a condition that the token is tagged fails, and one that it is not tagged passes. An entry whose group takes no part in the match passes.
 - **Ships as.** off (suggestion when enabled)
 - **Scope.** prose
 - **What.** Flags a two-word modifier before a noun that lacks its hyphen.
@@ -2438,7 +2438,7 @@ Use a vertical list for complex content
 - **Part of speech.** The `coordinated_items` metric reads the part-of-speech tags of the text.
 - **Ships as.** off (warning when enabled)
 - **Scope.** sentence
-- **What.** Flags a sentence that lists four or more items inline. An item that opens with its own subject and verb is a clause and does not count.
+- **What.** Flags a sentence that lists four or more items inline, with commas and a closing `and` or `or`. An item after the first that opens with its own subject and verb is a clause and does not count.
 - **Why.** A run of four or more items in one sentence hides each item, while a vertical list lets the reader scan them and check each one off.
 - **Fix.** Move the items into a vertical list under a short lead-in. When the items have attributes, a table may fit better.
 - **Suppressible with.** `quotation`, `code-span`. Any other reason is reported, not honoured.
@@ -2503,10 +2503,10 @@ Do not stack auxiliaries
 Use simple tenses only
 
 - **Kind.** pattern (a regular expression)
-- **Part of speech.** The `fvbn` group is tagged `VBN`; the token before the `fvbn` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `VB`; the token after the `will` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `VB`; the `vbn` group is tagged `VBN`; the token after the `have` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `VBN`; the `vbg` group is tagged `VBG`; the token after the `be` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `VBG`; the token after the `fperm` group is tagged `NN`, `NNS`, `NNP` or `NNPS`; the token after the `perm` group is tagged `NN`, `NNS`, `NNP` or `NNPS`. An entry whose group takes no part in the match passes.
+- **Part of speech.** The `fvbn` group is tagged `VBN`; the token before the `fvbn` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `VB`; the token after the `will` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `VB`; the `vbn` group is tagged `VBN`; the token after the `have` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `VBN`; the `vbg` group is tagged `VBG`; the token after the `be` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `VBG`; the token after the `fperm` group is tagged `NN`, `NNS`, `NNP` or `NNPS`; the token after the `perm` group is tagged `NN`, `NNS`, `NNP` or `NNPS`. Where the prose block has no such token before or after a group, a condition that the token is tagged fails, and one that it is not tagged passes. An entry whose group takes no part in the match passes.
 - **Ships as.** off (error when enabled)
 - **Scope.** sentence
-- **What.** Flags a perfect, progressive or future-perfect verb construction.
+- **What.** Flags a perfect, progressive or future-perfect verb construction. The finding quotes the first helper through the verb after it, with any adverbs between them: `has been` in `has been deleted`. A future perfect quotes `will`, `have` and the participle, as in `will have finished`.
 - **Why.** Perfect and progressive tenses stack helper verbs in front of the main verb, which is hard for non-native readers and translators. A simple tense often carries the same fact. When the tense also carries a time, such as a deadline, keep that time in the rewrite.
 - **Fix.** Rewrite the verb in the simple present, past or future tense.
 - **Suppressible with.** `quotation`, `code-span`, `changelog-entry`, `status-report`. Any other reason is reported, not honoured.
@@ -2519,11 +2519,11 @@ Use simple tenses only
 Use the active voice
 
 - **Kind.** pattern (a regular expression)
-- **Part of speech.** The `vbn` group is tagged `VBN`; the token after the `be` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `VBN`. An entry whose group takes no part in the match passes.
+- **Part of speech.** The `vbn` group is tagged `VBN`; the token after the `be` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `VBN`. Where the prose block has no such token before or after a group, a condition that the token is tagged fails, and one that it is not tagged passes. An entry whose group takes no part in the match passes.
 - **Ships as.** off (warning when enabled)
 - **Scope.** sentence
 - **What.** Flags a passive verb construction.
-- **Why.** The passive drops the actor. In a procedure, the reader can't tell whether they must act or the system acts for them.
+- **Why.** The passive can hide the actor. In a procedure, the reader then can't tell whether they must act or the system acts for them.
 - **Fix.** Make the actor the subject, or write a command when the reader is the actor.
 - **Suppressible with.** `quotation`, `code-span`, `unknown-agent`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 3.6
@@ -2634,7 +2634,7 @@ Do not use a domain verb as a noun
 - **Part of speech.** The `that` group is tagged `DT`. An entry whose group takes no part in the match passes.
 - **Ships as.** off (warning when enabled)
 - **Scope.** sentence
-- **What.** Flags one of those verbs used as a noun after an article or a determiner such as `each`, `no` or `that`.
+- **What.** Flags `install`, `uninstall`, `deploy`, `rerun`, `resend`, `reboot`, `ask`, `spend` or `solve` used as a noun after `a`, `an`, `the`, `each`, `every`, `no`, `any` or the determiner `that`.
 - **Why.** A verb used as a noun reads as an action, and a non-native reader or a translator can parse the sentence wrongly.
 - **Fix.** Replace the word with its noun form, or rewrite the sentence around the verb.
 - **Suppressible with.** `identifier-fidelity`, `code-span`, `quotation`, `api-name`. Any other reason is reported, not honoured.

@@ -17,7 +17,7 @@ The `pi` harness is the pi coding agent. It reads `AGENTS.md` and `.agents/skill
 
 ## Install, check and remove
 
-`slopvac setup <harness>` installs by default, so it writes files as soon as you run it. To see whether the managed files are current, run it with `--check` first. `--check` reports their state and leaves the files as they are. `--root` names the project directory to write into. `--remove` deletes the managed block, the skill and the reviewer again, with or without `--agent`. It keeps a skill that another harness still uses, so removing one harness leaves that skill in place for the other.
+For a built-in harness, `slopvac setup <harness>` installs by default, so it writes files as soon as you run it. To see whether the managed files are current, run it with `--check` first. `--check` reports their state and leaves the files as they are. `--root` names the project directory to write into. `--remove` deletes the managed block, the skill and the reviewer again, with or without `--agent`. It keeps a skill that another harness still uses, so removing one harness leaves that skill in place for the other.
 
 The reviewer is opt-in, and each run states the whole selection. To install it, run `slopvac setup claude --agent`, with `--reviewer-model <model>` when you pin a model. Repeat the same `--agent` and `--reviewer-model` flags when you check or install again. A plain `slopvac setup claude` removes an installed reviewer. A plain `slopvac setup claude --check` reports an installed reviewer as `stale` and exits 1, and so does a check with `--agent` but another model than the install.
 
@@ -33,8 +33,9 @@ A plugin recipe supports a harness that slopvac does not ship. The recipe plans 
 
 1. Lock, install and trust the plugin, then list its recipe hook in the `[hooks]` table of the project config. The [config contract](../contract/config.md) defines the keys, and [Plugins](../contract/plugins.md) explains trust.
 2. Run `slopvac setup <plugin>:<harness>`. With no other flag it prints the plan for you to read. The preview runs the plugin with your rights, and slopvac itself writes no file. Add `--diff` to see the content of each file.
-3. Run the command again with `--apply`. It runs the recipe again and writes the plan that this run returns, which is not a saved copy of the preview. Later, `--check` compares the plan with the files in the tree, and `--remove` takes out what the recipe wrote. `--remove` keeps a file that you edited after the recipe wrote it, and it reports that file, so your edits are not lost.
-4. To see the harnesses you can name, run `slopvac setup --list`. It shows the route status of each recipe, and it starts no plugin.
+3. A plan that writes a tool or CI configuration path, such as `.github/workflows/slopvac.yml`, marks that file with `needs_allow_path` (`[needs --allow-path]` in the text report). Without approval, the preview exits 2 with `recipe-path-needs-allow`. To approve a path, pass `--allow-path` with that exact path, and repeat the flag for each path.
+4. Run the command again with `--apply`, and with the same `--allow-path` flags, which `--check` and `--remove` need too. It runs the recipe again and writes the plan that this run returns, which is not a saved copy of the preview. Later, `--check` compares the plan with the files in the tree, and `--remove` takes out what the recipe wrote. `--remove` keeps a file that you edited after the recipe wrote it, and it reports that file, so your edits are not lost.
+5. To see the harnesses you can name, run `slopvac setup --list`. It shows the route status of each recipe, and it starts no plugin.
 
 The [CLI reference](../reference/cli.md) lists the setup flags, the flags that conflict and the exit codes. The [plugin protocol](../contract/plugin-protocol.md) defines the recipe hook, and the [error codes](../reference/error-codes.json) name each refusal.
 

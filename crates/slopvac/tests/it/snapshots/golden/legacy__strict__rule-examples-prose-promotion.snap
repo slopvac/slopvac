@@ -445,7 +445,7 @@ expression: document
       "end_line": 9,
       "line": 9,
       "matched_text": "is renowned",
-      "message": "passive voice \"is renowned\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"is renowned\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "error",
       "span": {

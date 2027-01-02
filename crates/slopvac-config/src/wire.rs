@@ -444,7 +444,7 @@ fn index_extra_description() -> String {
 pub(crate) struct HookRef;
 
 /// Which hook reads each binary format that two or more enabled hooks claim. Project-scoped.
-/// A key is a format id of plugin-protocol.md section 5.5.1; `tests/formats_table.rs` holds
+/// A key is a format id of plugin-protocol.md section 5.5.1; `tests/it/formats_table.rs` holds
 /// the keys equal to that list. Semantics: docs/contract/config.md, section 1.3.3.
 #[derive(JsonSchema)]
 #[schemars(transform = x_extensions)]

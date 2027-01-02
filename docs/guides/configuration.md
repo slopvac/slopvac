@@ -86,7 +86,11 @@ The built-in genres are on the [genres page](../genres/index.md). Run `slopvac g
 
 ## Add project vocabulary
 
-Words your project spells its own way go in `[terms]`. The example sets `allow = ["slopvac"]`.
+Words your project spells its own way go in `[terms]`, and the key you use depends on what should accept them:
+
+- `allow` is for the casing rules: a heading may capitalize a listed word. The example sets `allow = ["slopvac"]`. It does not exempt a word from the word lists: with `allow = ["leverage"]`, `core:prose-inflation.slop-lexicon` still reports `leverage`.
+- A terms file entry whose `term` holds an uppercase letter or a space, such as `term = "Amazon Web Services"`, exempts that text from the lexical rules.
+- A single lowercase word in a terms file exempts nothing. A `[[patterns]]` entry, described below, can exempt an identifier.
 
 With no `terms.files` setting, slopvac reads `.slopvac/terms.toml` from the directory of the nearest config, when the file exists. A `terms.files` list replaces that default, and `files = []` reads no terms file. The `slopvac terms` command manages the file.
 

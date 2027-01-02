@@ -440,7 +440,7 @@ expression: document
       "end_line": 27,
       "line": 27,
       "matched_text": "be restricted",
-      "message": "passive voice \"be restricted\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"be restricted\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "suggestion",
       "span": {
@@ -815,7 +815,7 @@ expression: document
       "end_line": 42,
       "line": 42,
       "matched_text": "be required",
-      "message": "passive voice \"be required\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"be required\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "suggestion",
       "span": {
@@ -976,7 +976,7 @@ expression: document
       "end_line": 44,
       "line": 44,
       "matched_text": "be achieved by",
-      "message": "passive voice \"be achieved by\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "message": "passive voice \"be achieved by\" -- it can hide who acts. Make the actor the subject, or write a command",
       "rule_id": "core:ste-verbs.passive-voice",
       "severity": "suggestion",
       "span": {

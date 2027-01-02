@@ -369,6 +369,30 @@ def _vocabulary_setup(rule: dict[str, Any]) -> list[str]:
     ]
 
 
+# A note that quotes a measured count, rate or precision figure. A threshold that a catalog or a
+# person chose is not one.
+_MEASURED_FIGURES = re.compile(
+    r"\bper (?:10k|1,000|1000 words|100 words|21k|README)\b"
+    r"|\b(?:eval|accuracy|source|external) corpus\b"
+    r"|\b\d[\d,]*k? (?:(?:parsed|human-reviewed|duplicate) )?(?:hits|matches|findings|words of|uses)\b"
+    r"|\b\d+ of (?:the )?\d[\d,]*\b"
+    r"|\breviewed hits?\b|\bfired (?:twice|(?:three|five) times)\b"
+    r"|\bmeasured (?:on|base|over|once|reason|bold|`)|\bMeasured (?:in|on)\b|\bMEASURE"
+    r"|\bpercent precision\b|\bPrecision on\b"
+)
+
+
+def _development_counts(note: str) -> list[str]:
+    """Under a note that quotes measured figures: which runs they come from."""
+    if not _MEASURED_FIGURES.search(note):
+        return []
+    return [
+        "",
+        "The measured figures in this note come from development runs on the text sampled at "
+        "that time. They are not a measurement of the shipped rules.",
+    ]
+
+
 def _two_x_level(rule: dict[str, Any], note: str) -> list[str]:
     """Under a note that the converter marks as giving a 2.x level: how to set the 3.0 level."""
     if not note.endswith(TWO_X_LEVEL_MARKER):
@@ -490,7 +514,8 @@ def _rule_page_lines(category: dict, rule: dict) -> list[str]:
         # Unicode dashes become ASCII, as `text` does for other prose, because the page
         # gate counts them even inside a fence.
         note = _one_line(citation["note"]).replace("\u2014", "--").replace("\u2013", "--")
-        lines += ["", "Note:", "", *_fenced(note), *_two_x_level(rule, note)]
+        lines += ["", "Note:", "", *_fenced(note), *_development_counts(note)]
+        lines += _two_x_level(rule, note)
     if citation.get("url"):
         lines += ["", f"<{citation['url']}>"]
     for key, label in (("ste_ref", "STE reference"), ("orwell_ref", "Orwell reference")):
@@ -980,9 +1005,25 @@ def generate_config(schemas_dir: Path = SCHEMAS_DIR) -> Pages:
     return {"config/index.md": "\n".join(lines) + "\n"}
 
 
-def guide_embeds(binary: Path | None) -> dict[str, str]:
-    """Every id a guide may embed: CLI fragments, the Action inputs, files and scenarios."""
+def _sdk_links(published: frozenset[str]) -> str:
+    """Links to the published SDK pages, or nothing while no SDK is published."""
+    links = [
+        f"the [{sdk_pages.TITLES[lang]}](../sdk/{lang}.md)"
+        for lang in guide_pages.SDK_LANGUAGES
+        if lang in published
+    ]
+    if not links:
+        return ""
+    return f"To write a plugin against a library, start from {' or '.join(links)}."
+
+
+def guide_embeds(
+    binary: Path | None, sdk_published: frozenset[str] = frozenset()
+) -> dict[str, str]:
+    """Every id a guide may embed: CLI fragments, the Action inputs, SDK links, files and
+    scenarios."""
     out = dict(fragments.cli_fragments(binary or slopvac_binary()))
+    out["sdk-links"] = _sdk_links(sdk_published)
     out["action-inputs"] = fragments.action_inputs(ACTION_YML)
     for key, (path, lang) in FILE_EMBEDS.items():
         out[key] = fragments.fence((ROOT / path).read_text(encoding="utf-8"), lang)
@@ -1064,7 +1105,7 @@ def build(
         guides_dir,
         REPO_URL,
         tag=RELEASE_TAG,
-        embeds=embeds if embeds is not None else guide_embeds(None),
+        embeds=embeds if embeds is not None else guide_embeds(None, site.sdk_published),
         routes={**ROUTES, **{k: k for k in pages if k.startswith('schemas/') and k.endswith('.json')}},
         inventory=set(pages),
         extra=examples,

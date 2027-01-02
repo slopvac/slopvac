@@ -5,7 +5,7 @@ A setup recipe for the harness `github-actions`. It plans `.github/workflows/slo
 - Sentinel: plans `.github/workflows/slopvac.yml`; `--apply --allow-path` writes it, exit 0.
 - Refusal: without `--allow-path`: `recipe-path-needs-allow`, nothing written, exit 2.
 - Walk-through cards: S7d.411, S7d.403.
-- Fixture: [`fixtures/py-ci-recipe`](../../fixtures/py-ci-recipe/cases.json). Each case lists its exact exit codes and JSON fields.
+- Fixture: [`fixtures/py-ci-recipe`](../../fixtures/py-ci-recipe/cases.json). Each case lists its exact exit codes and the output it expects.
 
 ## Cases
 

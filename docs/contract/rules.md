@@ -10,6 +10,8 @@ Field descriptions live in the schemas. This page states the semantics the schem
 A category file holds one category and its rules.
 A plugin ships many category files.
 A rule can also stand alone in its own file, which then carries `schema_version`, a [whole number](README.md#whole-numbers).
+A plugin cannot ship a rule that way: put it in the `rules` array of a category file, because `provides` lists category files and no rule files ([plugins.md](plugins.md), section 2).
+A file that `provides.categories` lists and that holds a bare rule fails the load with `plugin-invalid`.
 
 A rule has a local `id` ([`LocalRuleId`](../../schemas/v3/rule.schema.json#/$defs/LocalRuleId)).
 Its qualified form is [`RuleId`](../../schemas/v3/common.schema.json#/$defs/RuleId):
@@ -105,6 +107,9 @@ An entry has these keys:
 - `skip` lists the tags passed over on the way to that token, such as `RB`, `RBR` and `RBS`.
   The tagger tags `not` as `RB`. `skip` needs `token` (the core loader's `rules-pos-skip-without-token`).
 
+The `pos` list and each `tags`, `not_tags` and `skip` list hold at least one item and no duplicate.
+A list that breaks this does not parse: a plugin rule reports `plugin-invalid` with the reason `the file does not parse`, at a line and column in the rule file.
+
 The tags form a closed set, the schema's [`PennTag`](../../schemas/v3/rule.schema.json#/$defs/PennTag): the 51 tags the English model gives, punctuation tags included.
 A rule file that names another tag does not load (the core loader's `rules-pos-tag-unknown`).
 
@@ -131,7 +136,7 @@ When `token` finds no token, because the block starts or ends first or every tok
 The engine tags the prose of a document as the vocabulary rules read it, each prose block on its own.
 It reads inline code as a run of `*` as wide as the code, and it leaves out code blocks, front matter and URLs.
 A group in text the tagger does not read has no token.
-The tagger runs at most once for each document, and only when a `pos` rule has a match in it or a vocabulary rule runs on it.
+The tagger runs at most once for each document, and only when a `pos` rule has a match in it, a vocabulary rule runs on it or a metric that reads tags runs.
 The tags come from the model `crates/slopvac-pos/model/en.bin`, whose SHA-256 `crates/slopvac-pos/model/LICENSE-MODEL.md` records.
 A new model changes what `pos` rules report.
 
@@ -152,7 +157,7 @@ The 2.x engine measures these names: `sentence_words`, `clause_boundaries`, `par
 3.0 measures four of them on part-of-speech tags, for a plugin rule as for a core one:
 
 - `adjectives_per_noun` counts adjectives per common noun, and is 0 in a document with fewer than 10 common nouns;
-- `multiword_noun_words` is the longest run of nouns and adjectives that ends in a noun;
+- `multiword_noun_words` is the longest run of nouns and adjectives that ends in a noun. A run holds words of letters and hyphens with white space between them. A plural common noun closes the run, and a quantifying adjective such as `multiple` or `other` is not part of it. A run of capitalised words inside a longer run counts as one word. So `cluster node pool settings page` counts 4, because `settings` closes the run;
 - `coordinated_items` leaves out an item after the first that opens a clause (`and the new worker stopped`). Such an item starts with a subject and then a finite verb. The subject is a run of determiners, possessives, numbers, adjectives, nouns and pronouns that ends in a noun, pronoun or determiner, and adverbs, prepositions and subordinating conjunctions may come before it. A subject and verb later in an item, as in `a loader that it invokes`, leave the item in;
 - `enumerating_paragraph_words` counts a sentence as a series with the `coordinated_items` count, so it changes with it.
 
@@ -192,9 +197,10 @@ The loader compiles every pattern and rejects the rest.
 
 - No `\uXXXX` or `\UXXXXXXXX` escape. Rule data uses the literal character or the PCRE2 form `\x{XXXX}`, never `\u`. The schema rejects `\u` and `\U`.
   The converter does not rewrite 2.x data, because Python `regex` rejects `\x{...}`.
-- A lookbehind needs a finite maximum length of at most 255 characters.
-  Use `{n,m}` instead of `+`, `*` or `{n,}` inside a lookbehind.
+- A lookbehind needs a finite maximum length: use `{n,m}` instead of `+`, `*` or `{n,}` inside a lookbehind.
   Top-level alternatives may differ in length.
+  A branch of variable length, such as `(?<=a{1,300})`, may match at most 255 characters. A fixed-length branch has no such cap.
+  A pattern with a variable-length lookbehind runs on the interpreter, not the JIT.
 - A plugin pattern may not hold a long repeat of one item inside a possessive quantifier, an atomic group or a lookaround, such as `(?=[a-z]*)`, `[a-z]*+` or `(?>[a-z]*)`.
   A long repeat is greedy or possessive, with no upper bound or one above 255.
   The match limit counts such a scan as one step, so one match could take time quadratic in the text.
