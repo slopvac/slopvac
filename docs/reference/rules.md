@@ -2519,14 +2519,14 @@ Use the active voice
 
 #### `core:ste-verbs.verb-form-not-listed`
 
-Use only listed verb forms
+Do not use a verb form the project refuses
 
 - **Kind.** vocabulary (a lookup in a word list: the project blocklist or the declared terms)
 - **Ships as.** off (warning when enabled)
 - **Scope.** prose
 - **What.** Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so an unlisted verb form is not a finding.
 - **Why.** A project refuses a word in one part of speech when readers may not know that use, so a reader or a translator can misread it.
-- **Fix.** Use a listed form of the verb. The simple past or present often does the job.
+- **Fix.** Replace the refused verb form with one the blocklist allows, such as the simple past or present, or rewrite the sentence around another verb.
 - **Suppressible with.** `identifier-fidelity`, `code-span`, `quotation`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 3.1
 - **Examples.** <https://slopvac.dev/v3/rules/ste-verbs/verb-form-not-listed/>
@@ -2600,14 +2600,14 @@ Do not use slang or jargon as a domain term
 
 #### `core:ste-words.verb-or-adjective-form-not-permitted`
 
-Use only permitted word forms
+Do not use a word form the project refuses
 
 - **Kind.** vocabulary (a lookup in a word list: the project blocklist or the declared terms)
 - **Ships as.** off (warning when enabled)
 - **Scope.** prose
 - **What.** Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so an unlisted inflection is not a finding.
 - **Why.** A project refuses a word in one part of speech when readers may not know that use, so a reader or a translator can misread it.
-- **Fix.** Use a listed form of the word. If none fits, rewrite the sentence around a different word.
+- **Fix.** Replace the refused word form with one the blocklist allows, such as `more useful` for `usefuller`, or rewrite the sentence around another word.
 - **Suppressible with.** `identifier-fidelity`, `code-span`, `quotation`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 1.4
 - **Examples.** <https://slopvac.dev/v3/rules/ste-words/verb-or-adjective-form-not-permitted/>
@@ -2646,14 +2646,14 @@ Do not use a word this project refuses
 
 #### `core:ste-words.word-used-in-wrong-part-of-speech`
 
-Use the word only in its permitted part of speech
+Do not use a word in a part of speech the project refuses
 
 - **Kind.** vocabulary (a lookup in a word list: the project blocklist or the declared terms)
 - **Ships as.** off (warning when enabled)
 - **Scope.** prose
 - **What.** Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so only a refused word and part of speech pair is a finding.
 - **Why.** A project refuses a word in one part of speech when readers may not know that use, so a reader or a translator can misread it.
-- **Fix.** Rewrite so the word has its listed part of speech, or choose a word listed for the use you need.
+- **Fix.** Rewrite so the word has a part of speech the blocklist allows, such as `test` as a noun where the blocklist refuses it as a verb, or choose another word.
 - **Suppressible with.** `identifier-fidelity`, `code-span`, `quotation`, `api-name`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 1.2
 - **Examples.** <https://slopvac.dev/v3/rules/ste-words/word-used-in-wrong-part-of-speech/>

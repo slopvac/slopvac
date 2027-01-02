@@ -310,12 +310,60 @@ def _guidance(rule: dict[str, Any]) -> list[str]:
     fix = ["", "## Fix", "", _text(rule["fix"])] if rule.get("fix") else []
     examples = []
     if rule.get("examples"):
-        examples = ["", "## Examples"]
+        examples = ["", "## Examples", *_vocabulary_setup(rule)]
         for number, example in enumerate(rule["examples"], start=1):
             examples += _example(number, example, rule)
     if reasons:
         return reasons + examples + fix
     return fix + examples
+
+
+# The note of an example of a vocabulary rule: the blocklist entry that makes it a finding.
+_BLOCKLIST_ENTRY = re.compile(r'Blocklist entry: "([a-z]+)" as an? (noun|verb|adjective|adverb)\.')
+
+
+def _vocabulary_setup(rule: dict[str, Any]) -> list[str]:
+    """For a vocabulary rule, the config and the blocklist under which its examples run.
+
+    A vocabulary rule reports only the words that the project blocklist refuses, so each of
+    its examples names its blocklist entry in its note, in the form of ``_BLOCKLIST_ENTRY``.
+    """
+    # The term-casing rules are vocabulary rules too, and read the declared terms instead.
+    if rule["kind"] != "vocabulary" or (rule.get("match") or {}).get("check") == "term-casing":
+        return []
+    entries = []
+    for example in rule["examples"]:
+        found = _BLOCKLIST_ENTRY.fullmatch(example.get("note") or "")
+        if found is None:
+            raise SystemExit(
+                f"{rule['id']}: an example of a vocabulary rule needs a note that names its "
+                'blocklist entry, as `Blocklist entry: "word" as a verb.`'
+            )
+        entries += ["", "[[entries]]", f'word = "{found[1]}"', f'pos = "{found[2]}"']
+        entries.append('reason = "An example entry."')
+    local = rule["id"].split(":", 1)[-1]
+    return [
+        "",
+        "With no blocklist, the rule reports nothing, and the run "
+        "has the notice `vocabulary-no-blocklist`. The examples run under the `slopvac.toml` "
+        "and the `blocklist.toml` below. The config turns the rule on as the only vocabulary "
+        "rule, and each example's note names its blocklist entry.",
+        "",
+        "```toml",
+        "schema_version = 3",
+        "",
+        "[terms]",
+        'blocklists = ["blocklist.toml"]',
+        "",
+        "[rules]",
+        f'"{local}" = "warning"',
+        "```",
+        "",
+        "```toml",
+        "schema_version = 3",
+        *entries,
+        "```",
+    ]
 
 
 def _contexts(rule: dict) -> str:

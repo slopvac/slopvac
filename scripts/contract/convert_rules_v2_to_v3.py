@@ -304,7 +304,7 @@ FIX_OVERRIDES = {
     ),
     "ste-words.word-used-in-wrong-part-of-speech": (
         "Rewrite so the word carries its permitted part of speech, or choose a different word.",
-        "Rewrite so the word has its listed part of speech, or choose a word listed for the use you need.",
+        "Rewrite so the word has a part of speech the blocklist allows, such as `test` as a noun where the blocklist refuses it as a verb, or choose another word.",
     ),
     "ste-words.word-used-outside-permitted-sense": (
         "Replace the word with one whose permitted sense matches your intent.",
@@ -312,7 +312,7 @@ FIX_OVERRIDES = {
     ),
     "ste-words.verb-or-adjective-form-not-permitted": (
         "Use a listed form of the word, or rewrite the sentence.",
-        "Use a listed form of the word. If none fits, rewrite the sentence around a different word.",
+        "Replace the refused word form with one the blocklist allows, such as `more useful` for `usefuller`, or rewrite the sentence around another word.",
     ),
     "ste-words.domain-noun-category-membership": (
         "Register the term in a domain-noun category, or replace it with a vocabulary word.",
@@ -360,7 +360,7 @@ FIX_OVERRIDES = {
     ),
     "ste-verbs.verb-form-not-listed": (
         "Use a listed form of the verb.",
-        "Use a listed form of the verb. The simple past or present often does the job.",
+        "Replace the refused verb form with one the blocklist allows, such as the simple past or present, or rewrite the sentence around another verb.",
     ),
     "ste-verbs.complex-tense": (
         "Rewrite in the simple present, simple past, or simple future tense.",
@@ -1126,15 +1126,16 @@ OVERRIDE_RULE_FIELDS = frozenset(
         "allowlist",
         "examples",
         "message",
+        "name",
         "what",
         "why",
         "exclude_blocks",
         "severity",
     }
 )
-# The 3.x-only rule keys that the 2.x YAML never has: an override adds them, guarded by the
-# hash of an absent value.
-OVERRIDE_TEXT_FIELDS = frozenset({"message", "what", "why"})
+# The rule keys an override must give nonblank text. `what` and `why` are 3.x only: the 2.x
+# YAML never has them, so an override adds them, guarded by the hash of an absent value.
+OVERRIDE_TEXT_FIELDS = frozenset({"message", "name", "what", "why"})
 # The match keys an override may set, each with the matcher kind that owns it. An override
 # never gives a matcher the payload of another kind (docs/contract/rules.md, the match kinds).
 OVERRIDE_MATCH_FIELDS = {

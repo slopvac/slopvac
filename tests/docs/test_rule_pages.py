@@ -13,7 +13,9 @@ import re
 import subprocess
 import sys
 import tempfile
+import tomllib
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 import pytest
@@ -234,6 +236,40 @@ def _page_rule(**fields: object) -> dict[str, object]:
         "citation": {"source": "S."},
         **fields,
     }
+
+
+def _toml_blocks(page: str) -> list[dict[str, Any]]:
+    return [tomllib.loads(block) for block in re.findall(r"```toml\n(.*?)```", page, re.S)]
+
+
+def test_a_blocklist_rule_page_gives_the_config_and_blocklist_its_examples_run_under() -> None:
+    rule = _page_rule(
+        id="core:ste-words.demo",
+        kind="vocabulary",
+        match={"kind": "vocabulary", "check": "demo"},
+        examples=[
+            {"bad": "Leverage it.", "good": "Use it.", "note": 'Blocklist entry: "leverage" as a verb.'},
+            {"bad": "An easy fix.", "note": 'Blocklist entry: "easy" as an adjective.'},
+        ],
+    )
+    config, blocklist = _toml_blocks(build_site._rule_page({"title": "C"}, rule))
+    assert config["terms"] == {"blocklists": ["blocklist.toml"]}
+    assert config["rules"] == {"ste-words.demo": "warning"}
+    assert [(e["word"], e["pos"]) for e in blocklist["entries"]] == [
+        ("leverage", "verb"),
+        ("easy", "adjective"),
+    ]
+
+
+def test_a_blocklist_rule_example_without_its_entry_stops_the_build() -> None:
+    rule = _page_rule(kind="vocabulary", match={"kind": "vocabulary", "check": "demo"})
+    with pytest.raises(SystemExit, match="blocklist entry"):
+        build_site._rule_page({"title": "C"}, rule)
+
+
+def test_a_term_casing_rule_page_has_no_blocklist() -> None:
+    rule = _page_rule(kind="vocabulary", match={"kind": "vocabulary", "check": "term-casing"})
+    assert _toml_blocks(build_site._rule_page({"title": "C"}, rule)) == []
 
 
 def test_a_rule_without_what_or_why_keeps_the_fix_before_the_examples() -> None:

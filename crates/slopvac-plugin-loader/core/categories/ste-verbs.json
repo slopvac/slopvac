@@ -17,8 +17,8 @@
   "rules": [
     {
       "id": "verb-form-not-listed",
-      "name": "Use only listed verb forms",
-      "message": "\"{match}\" is not a listed form of \"{lemma}\" -- readers learned only the listed forms. Use one of them",
+      "name": "Do not use a verb form the project refuses",
+      "message": "\"{match}\" is on this project's word blocklist as {article} {pos}.",
       "what": "Runs the project blocklist check: it reports a word that the blocklist refuses in the part of speech it has in the sentence. When several vocabulary rules are on, one of them reports for all and a notice names it. It does not check an approved vocabulary, so an unlisted verb form is not a finding.",
       "why": "A project refuses a word in one part of speech when readers may not know that use, so a reader or a translator can misread it.",
       "severity": "warning",
@@ -42,24 +42,27 @@
       "examples": [
         {
           "bad": "The runner had been retrying the request for ten minutes.",
-          "good": "The runner retried the request for ten minutes."
+          "good": "The runner retried the request for ten minutes.",
+          "note": "Blocklist entry: \"retrying\" as a verb."
         },
         {
           "bad": "The key has been rotated.",
-          "good": "The key rotation completed."
+          "good": "The key rotation completed.",
+          "note": "Blocklist entry: \"rotated\" as a verb."
         },
         {
           "bad": "The worker will be draining the queue.",
-          "good": "The worker drains the queue."
+          "good": "The worker drains the queue.",
+          "note": "Blocklist entry: \"draining\" as a verb."
         }
       ],
-      "fix": "Use a listed form of the verb. The simple past or present often does the job.",
+      "fix": "Replace the refused verb form with one the blocklist allows, such as the simple past or present, or rewrite the sentence around another verb.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
         "source": "ASD-STE100",
         "ste_ref": "9:3.1",
-        "note": "Overlaps ste-words/verb-or-adjective-form-not-permitted but scopes to verbs only, where the inflection data is richest. Both read the same vocabulary dataset; a runtime should report only the more specific finding."
+        "note": "Overlaps ste-words.verb-or-adjective-form-not-permitted, which is not limited to verbs. All four vocabulary rules read the same project blocklist, keyed by word and part of speech, and no inflection data. When several of them are on, the sweep runs once, under one of them, so a word is reported once."
       }
     },
     {
