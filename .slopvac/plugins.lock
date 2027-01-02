@@ -3,6 +3,6 @@ schema_version = 3
 [[plugins]]
 id = "terms"
 kind = "data"
-version = "0.1.1"
+version = "0.1.2"
 slopvac_api = 1
 source = "plugins/terms"
