@@ -112,7 +112,7 @@
       "id": "instruction-not-imperative",
       "name": "Write instructions in the imperative",
       "message": "step isn't in the imperative: {match} -- the reader can't tell whether to act now. Write it as a command",
-      "what": "Flags a step that isn't written as a command.",
+      "what": "Flags a sentence that opens with a subject and an obligation or permission word (`The worker must`, `You should`, `The operator can`), or with an opener such as `It is necessary to`. It cannot tell a step from a requirement or a description, so it also flags a sentence that states what a system must do, such as `The pump must stop at 90 degrees.`",
       "why": "A step written as a statement reads like a description, and the reader can't tell whether it's theirs to do now.",
       "severity": "warning",
       "scope": "sentence",
@@ -221,7 +221,7 @@
           "good": "Revoke the token after the audit."
         }
       ],
-      "fix": "Rewrite the step as a direct command to the reader.",
+      "fix": "If the sentence tells the reader to act, rewrite it as a direct command, such as `Stop the pump at 90 degrees.` Keep a sentence that states a requirement on a system, or describes it, as it is.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {

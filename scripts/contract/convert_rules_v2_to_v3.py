@@ -898,6 +898,14 @@ FIX_OVERRIDES = {
         "State the behaviour. Move the commit, PR or ticket pointer to the change note or the tracker.",
         "State the behavior. Move the commit, PR or ticket pointer to the change note or the tracker.",
     ),
+    "prose-craft.unclear-antecedent": (
+        "Add the noun after the demonstrative.",
+        "When the sentences before leave more than one thing that the demonstrative can point at, add the noun after it.",
+    ),
+    "ste-procedural.instruction-not-imperative": (
+        "Rewrite the step as a direct command to the reader.",
+        "If the sentence tells the reader to act, rewrite it as a direct command, such as `Stop the pump at 90 degrees.` Keep a sentence that states a requirement on a system, or describes it, as it is.",
+    ),
 }
 # Citation notes that name a retired file or a stale fact. The 2.x source is not edited;
 # a note equal to the stale text below is replaced at conversion, and any other note

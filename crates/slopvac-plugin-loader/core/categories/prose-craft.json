@@ -1068,7 +1068,7 @@
       "id": "unclear-antecedent",
       "name": "Name the noun the demonstrative points at",
       "message": "unclear antecedent: {match} -- the reader must guess what it points at. Add the noun after it.",
-      "what": "Flags a demonstrative that points at nothing named.",
+      "what": "Flags `This`, `That`, `These` or `Those` at the start of a line or after the end of a sentence, when a verb follows it instead of a noun: a listed verb such as `is`, `means` or `makes`, or a word the tagger reads as a finite verb that agrees with it. It does not read the sentences before, so it also flags a demonstrative whose referent they make plain.",
       "why": "`This is why` makes the reader guess what `this` points at.",
       "severity": "warning",
       "scope": "prose",
@@ -1149,7 +1149,7 @@
           "good": "The two migrations cause the delay."
         }
       ],
-      "fix": "Add the noun after the demonstrative.",
+      "fix": "When the sentences before leave more than one thing that the demonstrative can point at, add the noun after it.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
