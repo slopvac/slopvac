@@ -44,7 +44,7 @@ on:
         required: true
         type: string
       dry-run:
-        description: "Build and test only; never publish"
+        description: "Fetch the verified build and check it against the tag; never sign or publish"
         required: true
         type: boolean
         default: true
@@ -133,10 +133,6 @@ jobs:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: python3 scripts/release/stable_version.py "$TAG" Cargo.toml
 
-  # The release gate's command items run on Linux before anything is built for release,
-  # signed or published. It reads only the tagged tree: no secrets, no environment.
-  # A dry run runs it too. Exit 1 (an item failed) and exit 2 (an item could not run)
-  # both fail the job, so every job below that needs it stops.
   # The files the merge queue built and checked for this commit: the one `release-dist`
   # artifact, by its id, of the first attempt of the successful merge_group run of test.yml
   # whose head_sha is this run's commit, put into this run as `verified-run`

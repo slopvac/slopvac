@@ -285,7 +285,7 @@ tag="$(gh release view --repo slopvac/slopvac --json tagName --jq .tagName)"
 gh workflow run release-smoke.yml --ref main -f tag="$tag"
 ```
 
-The tag reaches shell steps only through the environment. Tags of major 2 and earlier are skipped, because dist did not build them.
+`scripts/release_smoke.py` accepts `vX.Y.Z` and `rc/vX.Y.Z-rc.N` and rejects anything else, and the tag reaches shell steps only through the environment. Tags of major 2 and earlier are skipped, because dist did not build them.
 
 Do not use this workflow for a candidate. Candidate tags are `rc/vX.Y.Z-rc.N`, and they have their own workflow, which takes the full tag ([fill the evidence file](readiness-gate.md#fill-the-evidence-file)):
 

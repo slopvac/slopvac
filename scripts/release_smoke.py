@@ -5,7 +5,7 @@ Subcommands:
   parse-tag TAG [--latest-tag LATEST]
       validate a release tag and print ``version=``, ``stable=``, ``dist=`` and
       ``latest=`` lines for ``$GITHUB_OUTPUT``; exit 1 for any tag that is not
-      vX.Y.Z or vX.Y.Z-rc.N. ``dist`` is false before major 3, which release.yml
+      vX.Y.Z or rc/vX.Y.Z-rc.N. ``dist`` is false before major 3, which release.yml
       does not build with dist. ``latest`` is true only for a stable tag equal to
       LATEST, the repository's latest release: the tap serves only that one.
   expect-version TAG OUTPUT
@@ -30,7 +30,10 @@ from pathlib import Path
 
 # No leading zeros in any numeric field (SemVer); kept in step with release_provenance.py.
 _NUM = r"(?:0|[1-9][0-9]*)"
-_TAG = re.compile(rf"v(?P<version>{_NUM}\.{_NUM}\.{_NUM}(?P<pre>-rc\.[1-9][0-9]*)?)")
+# A stable tag is vX.Y.Z and a candidate tag rc/vX.Y.Z-rc.N, the forms release-please makes.
+_TAG = re.compile(
+    rf"(?P<rc>rc/)?v(?P<version>{_NUM}\.{_NUM}\.{_NUM}(?P<pre>-rc\.[1-9][0-9]*)?)"
+)
 # Same value as GATED_FROM_MAJOR in release_provenance.py (a test keeps them equal).
 DIST_FROM_MAJOR = 3
 _DIGEST = re.compile(r"[0-9a-fA-F]{64}")
@@ -45,8 +48,9 @@ class ReleaseTag:
 
 def parse_tag(tag: str) -> ReleaseTag:
     match = _TAG.fullmatch(tag)
-    if match is None:
-        raise ValueError(f"not a release tag (expected vX.Y.Z or vX.Y.Z-rc.N): {tag!r}")
+    # The prefix and the suffix come together: rc/vX.Y.Z and vX.Y.Z-rc.N are no tags.
+    if match is None or (match["rc"] is None) != (match["pre"] is None):
+        raise ValueError(f"not a release tag (expected vX.Y.Z or rc/vX.Y.Z-rc.N): {tag!r}")
     major = int(match["version"].split(".")[0])
     return ReleaseTag(
         version=match["version"],

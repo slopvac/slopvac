@@ -206,7 +206,7 @@ def check_binary(binary: Path, tag: str) -> None:
         done = _run([str(binary), "--version"], work)
         if done.returncode != 0:
             raise SmokeError(f"--version exit {done.returncode}: {done.stderr.strip()}")
-        release_smoke.expect_version(f"v{version}", done.stdout)
+        release_smoke.expect_version(tag, done.stdout)
         (work / "note.md").write_text(_LINT_FIXTURE, encoding="utf-8")
         done = _run([str(binary), "lint", "note.md", "--format", "json"], work)
     if done.returncode not in _LINT_EXITS:
