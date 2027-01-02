@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.2.2](https://github.com/slopvac/slopvac/compare/slopvac-plugin-v0.2.1...slopvac-plugin-v0.2.2) (2027-01-02)
+
+
+### Features
+
+* **rules:** a part-of-speech condition for pattern rules ([#1942](https://github.com/slopvac/slopvac/issues/1942)) ([b2b56b1](https://github.com/slopvac/slopvac/commit/b2b56b156023b540106d009ba0240b6811465881))
+
+
+### Bug Fixes
+
+* **plugins:** contract and schema nits: homepage, API precedence, reserved names, macOS threat-model row ([#1771](https://github.com/slopvac/slopvac/issues/1771)) ([83e20c5](https://github.com/slopvac/slopvac/commit/83e20c5e688fce43c8edfff58fe56e0c347bdb2e))
+* **sdk:** ship the patched crates in the SDK sdist, and build a wheel from it before merge ([#1937](https://github.com/slopvac/slopvac/issues/1937)) ([036bd77](https://github.com/slopvac/slopvac/commit/036bd772421f5fa5f23f12389678bb6e1a3f6ce1))
+* **sdk:** ship third-party notices in the plugin SDK wheel and sdist ([#1939](https://github.com/slopvac/slopvac/issues/1939)) ([01a6700](https://github.com/slopvac/slopvac/commit/01a670057584f7475e5ac8b8a47c6cdef44b0cf3))
+
+
+### Documentation
+
+* **contract:** fix the docs council findings in the contract and schemas ([#1893](https://github.com/slopvac/slopvac/issues/1893)) ([3666985](https://github.com/slopvac/slopvac/commit/3666985043d3b59b795723ba48f06a4f3ef646c8))
+* fix the docs council findings in the README, examples, packages, action and site ([#1892](https://github.com/slopvac/slopvac/issues/1892)) ([743a152](https://github.com/slopvac/slopvac/commit/743a1524d24752b3c5d44a9c16d3ce7b7148978d))
+* fix the rc.17 docs council rows in the contract, migration guide, SECURITY.md and hooks ([#1925](https://github.com/slopvac/slopvac/issues/1925)) ([d8749c6](https://github.com/slopvac/slopvac/commit/d8749c698eef91fb0669323d85a54ee014a769b6))
+* fix the rc.17 docs council rows in the README, reference and site, and deploy only released docs ([#1930](https://github.com/slopvac/slopvac/issues/1930)) ([fad39f8](https://github.com/slopvac/slopvac/commit/fad39f830ff1c3d30bb01215b65e8734b2e59419))
+* name no pinned version or digest in the user docs (owner rule) ([#1899](https://github.com/slopvac/slopvac/issues/1899)) ([c6e1ca4](https://github.com/slopvac/slopvac/commit/c6e1ca4e84c87653a2ca5f04a334556fe7237f51))
+* the README and plugin guides describe the released 3.0.0 ([#1835](https://github.com/slopvac/slopvac/issues/1835)) ([b2ea3ae](https://github.com/slopvac/slopvac/commit/b2ea3ae9f27e60a29f9845bd5a4398603f280375))
+
 ## [0.2.1](https://github.com/slopvac/slopvac/compare/slopvac-plugin-v0.2.0...slopvac-plugin-v0.2.1) (2026-12-25)
 
 
