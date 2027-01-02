@@ -201,9 +201,9 @@ test("check refuses a missing or an extra file, and a version that is not X.Y.Z"
   assert.throws(() => check("0.3", good), ReleaseError);
 });
 
-test("publish puts each platform package before the main package, without a token", () => {
+test("publish puts each platform package before the main package", () => {
   const { npm, publishes, published } = fakeNpm(existing());
-  publish(checked, V, { npm, token: "secret" });
+  publish(checked, V, { npm });
   assert.deepEqual(published(), ORDER);
   for (const call of publishes()) {
     assert.deepEqual(call.args.slice(2), ["--provenance", "--access", "public", "--registry", "https://registry.npmjs.org/"]);
@@ -211,20 +211,22 @@ test("publish puts each platform package before the main package, without a toke
   }
 });
 
-test("a first publish takes the token only for the new package", () => {
+// Trusted publishing cannot make a package's first publish, and this publisher has no token: the
+// owner publishes a new package's first version by hand, then reruns.
+test("a package the registry does not have stops the run before any publish", () => {
   const registry = existing();
   delete registry["@slopvac/plugin-linux-x64-musl"];
-  const { npm, publishes } = fakeNpm(registry);
-  publish(checked, V, { npm, token: "secret" });
-  assert.deepEqual(
-    publishes().map((c) => c.env.NPM_TOKEN),
-    [undefined, undefined, undefined, "secret", undefined],
+  const { npm, published } = fakeNpm(registry);
+  assert.throws(
+    () => publish(checked, V, { npm }),
+    (err) => {
+      assert.deepEqual(
+        err.problems.map(({ file: f, kind }) => [f, kind]),
+        [[file("@slopvac/plugin-linux-x64-musl"), "new"]],
+      );
+      return true;
+    },
   );
-});
-
-test("a first publish without a token publishes nothing", () => {
-  const { npm, published } = fakeNpm({});
-  assert.throws(() => publish(checked, V, { npm }), /NPM_TOKEN/);
   assert.deepEqual(published(), []);
 });
 
@@ -266,9 +268,8 @@ test("a version below latest publishes under the backfill dist-tag, so latest st
   const registry = existing();
   registry["@slopvac/plugin"] = entry({ "0.2.0": "sha512-old", "0.4.0": "sha512-newer" });
   registry["@slopvac/plugin-linux-x64-gnu"] = entry({ "0.2.0": "sha512-old", "0.10.0": "sha512-newer" });
-  delete registry["@slopvac/plugin-linux-x64-musl"];
   const { npm, publishes } = fakeNpm(registry);
-  publish(checked, V, { npm, token: "secret" });
+  publish(checked, V, { npm });
   assert.deepEqual(distTags(publishes()), [undefined, undefined, "backfill", undefined, "backfill"]);
   assert.equal(registry["@slopvac/plugin"].tags.latest, "0.4.0");
   assert.equal(registry["@slopvac/plugin-linux-x64-gnu"].tags.latest, "0.10.0");
@@ -317,8 +318,8 @@ test("a release that arrives during another's publish waits for it, so latest en
 });
 
 // The real child processes: a `tar` on PATH and the npm that NPM names record the environment
-// they get, and the token reaches only the first publish of a new package.
-test("only the bootstrap npm publish gets NPM_TOKEN; tar and every other npm call get none", () => {
+// they get. No child gets a token that the job's environment holds.
+test("tar and every npm child get no NPM_TOKEN and no NODE_AUTH_TOKEN", () => {
   const dir = join(root, "subprocess");
   mkdirSync(dir);
   const log = join(dir, "env.log");
@@ -329,7 +330,6 @@ test("only the bootstrap npm publish gets NPM_TOKEN; tar and every other npm cal
     `#!/bin/sh\nprintf 'tar %s %s\\n' "\${NPM_TOKEN-none}" "\${NODE_AUTH_TOKEN-none}" >> "$FAKE_LOG"\nexec ${realTar} "$@"\n`,
   );
   const registry = Object.fromEntries(Object.entries(existing()).map(([name, pkg]) => [name, pkg.versions]));
-  delete registry["@slopvac/plugin-linux-x64-musl"];
   writeFileSync(join(dir, "registry.json"), JSON.stringify(registry));
   const npm = join(dir, "npm");
   writeFileSync(
@@ -370,7 +370,9 @@ console.log(JSON.stringify(field === "versions" ? versions : versions.at(-1)));
     lines.filter((line) => line.startsWith("tar ")),
     Array(5).fill("tar none none"),
   );
-  const withToken = lines.filter((line) => line.startsWith("npm ") && !line.endsWith(" none none"));
-  assert.deepEqual(withToken, [`npm publish ${file("@slopvac/plugin-linux-x64-musl")} secret none`]);
+  assert.deepEqual(
+    lines.filter((line) => line.startsWith("npm ") && !line.endsWith(" none none")),
+    [],
+  );
   assert.equal(lines.filter((line) => line.startsWith("npm publish ")).length, 5);
 });
