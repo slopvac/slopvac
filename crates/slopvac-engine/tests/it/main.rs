@@ -77,6 +77,7 @@ mod term_patterns;
 mod terms;
 mod terms_exempt;
 mod terms_rule;
+mod trailing_participle_clause;
 mod universal_density;
 mod unsafe_fix;
 mod versions_fix;

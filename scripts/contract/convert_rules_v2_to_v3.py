@@ -1443,6 +1443,33 @@ def added_rule_sources(category_id: str) -> list[dict]:
     return found
 
 
+# `{{listed:<category>.<rule>}}` in an added rule's pattern stands for the words of a 2.x
+# list rule, so the added rule can leave them to it. The list stays written once.
+LISTED_PLACEHOLDER = re.compile(r"\{\{listed:([a-z0-9-]+)\.([a-z0-9-]+)\}\}")
+# The shape of such a list rule: a comma, space, one group of alternatives and a word end.
+LISTED_SHAPE = re.compile(r",\\s\+(\(\?:[^()]+\))\\b")
+
+
+def listed_words(category_id: str, rule_id: str) -> str:
+    """The alternation of the converted 2.x list rule ``<category_id>.<rule_id>``."""
+    patterns = [
+        rule["match"].get("pattern", "")
+        for category in load_categories(DEFAULT_RULES_DIR)
+        if category["id"] == category_id
+        for rule in convert_category(category, core=False)["rules"]
+        if rule["id"] == rule_id
+    ]
+    found = LISTED_SHAPE.fullmatch(patterns[0]) if patterns else None
+    if not found:
+        raise ConversionError(f"{category_id}.{rule_id}: not a rule that lists words")
+    return found[1]
+
+
+def fill_listed_words(pattern: str) -> str:
+    """``pattern`` with each ``{{listed:…}}`` placeholder replaced by that rule's words."""
+    return LISTED_PLACEHOLDER.sub(lambda name: listed_words(name[1], name[2]), pattern)
+
+
 def added_rules(category_id: str, existing: set[str]) -> list[dict]:
     """The converted 3.x-only rules of ``category_id``; ``existing`` holds its 2.x rule ids."""
     out = []
@@ -1454,9 +1481,10 @@ def added_rules(category_id: str, existing: set[str]) -> list[dict]:
         for name, value in texts.items():
             if not (isinstance(value, str) and value.strip()):
                 raise ConversionError(f"{key}: an added rule needs a nonblank {name}")
-        rule = convert_rule(
-            {k: v for k, v in source.items() if k not in ADDED_TEXT_FIELDS}
-        )
+        shape = {k: v for k, v in source.items() if k not in ADDED_TEXT_FIELDS}
+        if "pattern" in shape:
+            shape["pattern"] = fill_listed_words(shape["pattern"])
+        rule = convert_rule(shape)
         out.append(_reasons_after_message({**rule, **texts}))
     return out
 

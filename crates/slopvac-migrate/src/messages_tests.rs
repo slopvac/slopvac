@@ -288,12 +288,6 @@ fn every_sentence_keeps_its_published_text_and_is_registered() {
             "slopvac.toml:4: the before side for this config is approximate, because its 2.x settings could not be reproduced: r",
         ),
         (
-            MigrateText::NoteSuperficialIngLowered {
-                file: s("slopvac.toml"),
-            },
-            "slopvac.toml: `ai-tells-content-shape.superficial-ing-analysis` was `error` in 2.x and is `warning` in 3.x. The finding counts do not show levels.",
-        ),
-        (
             MigrateText::NoteRenamedDotfile { label: s("l") },
             "l: renamed to slopvac.toml",
         ),
@@ -411,7 +405,7 @@ fn every_sentence_keeps_its_published_text_and_is_registered() {
                 style: s("core:legacy-strict"),
                 profile: s("strict"),
             },
-            "added styles = [\"core:legacy-strict\"] for the levels of the 2.x strict profile, but superficial-ing-analysis is a warning rather than an error under strict and normal",
+            "added styles = [\"core:legacy-strict\"] to reproduce the 2.x strict profile",
         ),
         (
             MigrateText::NoteAddedVocabularyStyle {
@@ -650,7 +644,7 @@ fn every_phrase_keeps_its_published_text_and_is_registered() {
         (P::HelpWrite, "Apply the changes instead of previewing them"),
         (
             P::HelpPreserveBehavior,
-            "Reproduce the 2.x thresholds and rule levels, not the 2.x verdicts, with the core:legacy-<profile> style, but superficial-ing-analysis is a warning under strict and normal",
+            "Reproduce the 2.x thresholds and rule levels, not the 2.x verdicts, with the core:legacy-<profile> style",
         ),
         (P::HelpRestore, "Undo the last --write from the backup"),
         (

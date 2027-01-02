@@ -392,6 +392,11 @@ pub static RETIRED: &[Retired] = &[
         kind: Kind::Error,
         note: "No command reported it: a registry that cannot be listed reports the code of the failure, such as sync-fetch.",
     },
+    Retired {
+        code: "migrate-note-superficial-ing-lowered",
+        kind: Kind::Text,
+        note: "superficial-ing-analysis is back at error under core:legacy-strict and core:legacy-normal, as in 2.x, so migrate has no lowered level to note.",
+    },
 ];
 
 /// The entries of [`ALL`], paired with their catalog names.

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "commit": "1c5881bc92baf05c3320c2936691c9c9e48b9939",
+  "commit": "f636907bb8684d7bbd42c3075f102c56fd1d411b",
   "manifest_sha256": "0546711beca9aa4386c2dfedd841064d22ca535ce90f8871cf7aa4f3379dbd07",
   "human_words": 395045,
   "rules": {
@@ -44,7 +44,7 @@
         "hits": 0,
         "n": 1
       },
-      "human_findings": 168
+      "human_findings": 12
     },
     "core:ai-tells-figurative.colloquial-assessment": {
       "recall": {
@@ -800,6 +800,9 @@
     },
     "core:prose-discipline.run-on": {
       "human_findings": 2
+    },
+    "core:prose-discipline.trailing-participle-clause": {
+      "human_findings": 155
     },
     "core:prose-format.emoji-heading": {
       "human_findings": 10

@@ -2,6 +2,7 @@
 source: crates/slopvac-rules/tests/it/core_rules.rs
 expression: out
 ---
+170	core:prose-discipline.trailing-participle-clause	37..46	", missing"
 217	core:prose-discipline.phrasal-verb	6..15	"dive into"
 219	core:prose-discipline.phrasal-verb	6..12	"unpack"
 427	core:prose-discipline.bidirectional-hedge	10..52	"may improve response time, though it might"
@@ -23,6 +24,7 @@ expression: out
 492	core:prose-discipline.phrasal-verb	14..28	"double down on"
 511	core:prose-discipline.frozen-verb	9..28	"performs validation"
 515	core:prose-discipline.frozen-verb	9..35	"conducted an investigation"
+575	core:prose-discipline.trailing-participle-clause	48..56	", taking"
 604	core:prose-discipline.phrasal-verb	29..36	"spin up"
 700	core:prose-discipline.frozen-verb	13..34	"performs a validation"
 702	core:prose-discipline.frozen-verb	0..17	"Do a verification"
@@ -152,3 +154,11 @@ expression: out
 3004	core:prose-discipline.frozen-verb	10..29	"performs validation"
 3005	core:prose-discipline.frozen-verb	14..33	"performs validation"
 3006	core:prose-discipline.frozen-verb	19..38	"performs validation"
+3280	core:prose-discipline.trailing-participle-clause	55..64	",\u{a0}taking"
+3281	core:prose-discipline.trailing-participle-clause	62..72	",\u{3000}taking"
+3285	core:prose-discipline.trailing-participle-clause	66..74	", taking"
+3286	core:prose-discipline.trailing-participle-clause	54..62	", taking"
+3287	core:prose-discipline.trailing-participle-clause	50..60	", taKing"
+3288	core:prose-discipline.trailing-participle-clause	49..57	", taking"
+3289	core:prose-discipline.trailing-participle-clause	53..61	", taking"
+3290	core:prose-discipline.trailing-participle-clause	58..66	", taking"

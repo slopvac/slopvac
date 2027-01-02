@@ -2,4 +2,14 @@
 source: crates/slopvac-rules/tests/it/core_rules.rs
 expression: out
 ---
+5970	core:prose-discipline.trailing-participle-clause	152..161	", finding"
+5972	core:prose-discipline.trailing-participle-clause	5734..5743	", writing"
+6084	core:prose-discipline.trailing-participle-clause	996..1005	", signing"
+6093	core:prose-discipline.trailing-participle-clause	5514..5524	", ignoring"
+6093	core:prose-discipline.trailing-participle-clause	8548..8557	", keeping"
+6094	core:prose-discipline.trailing-participle-clause	3111..3122	", following"
+6098	core:prose-discipline.trailing-participle-clause	2115..2125	", removing"
+6098	core:prose-discipline.trailing-participle-clause	6583..6593	", changing"
+6098	core:prose-discipline.trailing-participle-clause	6600..6612	", tightening"
 6101	core:prose-discipline.bidirectional-hedge	1221..1275	"may skip the field, but a failed gate or an exit 2 can"
+6103	core:prose-discipline.trailing-participle-clause	5411..5420	", writing"

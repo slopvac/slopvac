@@ -12,9 +12,9 @@ expression: document
     },
     "weak": {
       "errors": 0,
-      "findings": 4,
-      "per_100_words": 3.774,
-      "warnings": 4
+      "findings": 3,
+      "per_100_words": 2.83,
+      "warnings": 3
     }
   },
   "categories": [
@@ -46,13 +46,13 @@ expression: document
       "budget": null,
       "category": "ai-tells-content-shape",
       "errors": 0,
-      "findings": 1,
-      "gating_per_100_words": 0.472,
+      "findings": 0,
+      "gating_per_100_words": -0.0,
       "over_budget": false,
-      "per_100_words": 0.943,
-      "score": 95.3,
+      "per_100_words": 0.0,
+      "score": 100.0,
       "suggestions": 0,
-      "warnings": 1
+      "warnings": 0
     },
     {
       "budget": null,
@@ -166,12 +166,12 @@ expression: document
       "budget": 2.0,
       "category": "prose-discipline",
       "errors": 0,
-      "findings": 0,
+      "findings": 1,
       "gating_per_100_words": -0.0,
       "over_budget": false,
-      "per_100_words": 0.0,
-      "score": 100.0,
-      "suggestions": 0,
+      "per_100_words": 0.943,
+      "score": 97.6,
+      "suggestions": 1,
       "warnings": 0
     },
     {
@@ -384,16 +384,16 @@ expression: document
       }
     },
     {
-      "ai_signal": "weak",
-      "category": "ai-tells-content-shape",
+      "ai_signal": "none",
+      "category": "prose-discipline",
       "column": 49,
       "end_column": 57,
       "end_line": 5,
       "line": 5,
       "matched_text": ", taking",
-      "message": "superficial -ing analysis: , taking -- it claims significance with no fact. State the fact, or delete the clause.",
-      "rule_id": "core:ai-tells-content-shape.superficial-ing-analysis",
-      "severity": "warning",
+      "message": "trailing participle clause: , taking -- consider a separate sentence if the clause adds a claim.",
+      "rule_id": "core:prose-discipline.trailing-participle-clause",
+      "severity": "suggestion",
       "span": {
         "end": 167,
         "start": 159
@@ -579,7 +579,7 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "8.49 severity-weighted findings per 100 words, budget 8.0"
+      "8.02 severity-weighted findings per 100 words, budget 8.0"
     ]
   },
   "paragraphs": 16,
@@ -588,15 +588,15 @@ expression: document
   "profile": "relaxed",
   "prose": {
     "errors": 4,
-    "findings": 10,
-    "per_100_words": 9.434,
+    "findings": 11,
+    "per_100_words": 10.377,
     "warnings": 6
   },
-  "score": 68.6,
+  "score": 67.6,
   "sentences": 17,
-  "suggestions": 0,
+  "suggestions": 1,
   "total_findings": 14,
   "unchecked": [],
-  "warnings": 10,
+  "warnings": 9,
   "words": 106
 }

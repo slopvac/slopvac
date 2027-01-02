@@ -11,10 +11,10 @@ expression: document
       "warnings": 0
     },
     "weak": {
-      "errors": 4,
+      "errors": 5,
       "findings": 12,
       "per_100_words": 8.333,
-      "warnings": 8
+      "warnings": 7
     }
   },
   "categories": [
@@ -45,14 +45,14 @@ expression: document
     {
       "budget": null,
       "category": "ai-tells-content-shape",
-      "errors": 4,
+      "errors": 5,
       "findings": 12,
-      "gating_per_100_words": 5.556,
+      "gating_per_100_words": 5.903,
       "over_budget": false,
       "per_100_words": 8.333,
-      "score": 44.4,
+      "score": 41.0,
       "suggestions": 0,
-      "warnings": 8
+      "warnings": 7
     },
     {
       "budget": null,
@@ -355,7 +355,7 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 4,
+  "errors": 5,
   "findings": [
     {
       "ai_signal": "weak",
@@ -431,7 +431,7 @@ expression: document
       "matched_text": ", ensuring",
       "message": "superficial -ing analysis: , ensuring -- it claims significance with no fact. State the fact, or delete the clause.",
       "rule_id": "core:ai-tells-content-shape.superficial-ing-analysis",
-      "severity": "warning",
+      "severity": "error",
       "span": {
         "end": 274,
         "start": 264
@@ -585,8 +585,8 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "4 error(s), limit 0",
-      "6.25 severity-weighted findings per 100 words, budget 1.5",
+      "5 error(s), limit 0",
+      "6.60 severity-weighted findings per 100 words, budget 1.5",
       "score 0.0, minimum 85.0"
     ]
   },
@@ -605,6 +605,6 @@ expression: document
   "suggestions": 0,
   "total_findings": 14,
   "unchecked": [],
-  "warnings": 10,
+  "warnings": 9,
   "words": 144
 }

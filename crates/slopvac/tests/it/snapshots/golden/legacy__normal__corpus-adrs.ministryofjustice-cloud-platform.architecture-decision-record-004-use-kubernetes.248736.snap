@@ -12,9 +12,9 @@ expression: document
     },
     "weak": {
       "errors": 1,
-      "findings": 2,
-      "per_100_words": 0.66,
-      "warnings": 1
+      "findings": 1,
+      "per_100_words": 0.33,
+      "warnings": 0
     }
   },
   "categories": [
@@ -46,13 +46,13 @@ expression: document
       "budget": 0.4,
       "category": "ai-tells-content-shape",
       "errors": 1,
-      "findings": 2,
-      "gating_per_100_words": 0.495,
-      "over_budget": true,
-      "per_100_words": 0.66,
-      "score": 64.5,
+      "findings": 1,
+      "gating_per_100_words": 0.33,
+      "over_budget": false,
+      "per_100_words": 0.33,
+      "score": 75.2,
       "suggestions": 0,
-      "warnings": 1
+      "warnings": 0
     },
     {
       "budget": 0.8,
@@ -545,22 +545,6 @@ expression: document
       }
     },
     {
-      "ai_signal": "weak",
-      "category": "ai-tells-content-shape",
-      "column": 236,
-      "end_column": 262,
-      "end_line": 25,
-      "line": 25,
-      "matched_text": ", potentially encompassing",
-      "message": "superficial -ing analysis: , potentially encompassing -- it claims significance with no fact. State the fact, or delete the clause.",
-      "rule_id": "core:ai-tells-content-shape.superficial-ing-analysis",
-      "severity": "warning",
-      "span": {
-        "end": 1067,
-        "start": 1041
-      }
-    },
-    {
       "ai_signal": "none",
       "category": "ste-punctuation",
       "column": 305,
@@ -660,13 +644,12 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "1 error(s), limit 0",
-      "ai-tells-content-shape at 0.49 severity-weighted findings per 100 words, budget 0.4"
+      "1 error(s), limit 0"
     ]
   },
   "paragraphs": 8,
   "path": "corpus-adrs.ministryofjustice-cloud-platform.architecture-decision-record-004-use-kubernetes.248736.md",
-  "per_100_words": 5.941,
+  "per_100_words": 5.611,
   "profile": "normal",
   "prose": {
     "errors": 0,
@@ -674,11 +657,11 @@ expression: document
     "per_100_words": 5.281,
     "warnings": 6
   },
-  "score": 76.9,
+  "score": 78.5,
   "sentences": 27,
   "suggestions": 10,
-  "total_findings": 18,
+  "total_findings": 17,
   "unchecked": [],
-  "warnings": 7,
+  "warnings": 6,
   "words": 303
 }

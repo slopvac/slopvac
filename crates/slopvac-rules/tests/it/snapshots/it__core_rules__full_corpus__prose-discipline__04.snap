@@ -2,5 +2,9 @@
 source: crates/slopvac-rules/tests/it/core_rules.rs
 expression: out
 ---
+5731	core:prose-discipline.trailing-participle-clause	4773..4782	", writing"
 5756	core:prose-discipline.hedged-hedge	43..56	"in some cases"
 5758	core:prose-discipline.hedged-hedge	18..31	"in some cases"
+5763	core:prose-discipline.trailing-participle-clause	2115..2125	", removing"
+5763	core:prose-discipline.trailing-participle-clause	6583..6593	", changing"
+5763	core:prose-discipline.trailing-participle-clause	6600..6612	", tightening"

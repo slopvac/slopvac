@@ -2,9 +2,4 @@
 source: crates/slopvac-rules/tests/it/core_rules.rs
 expression: out
 ---
-4346	core:ai-tells-content-shape.superficial-ing-analysis	2115..2125	", removing"
-4346	core:ai-tells-content-shape.superficial-ing-analysis	6583..6593	", changing"
-4346	core:ai-tells-content-shape.superficial-ing-analysis	6600..6612	", tightening"
-4447	core:ai-tells-content-shape.superficial-ing-analysis	84..95	", combining"
-4453	core:ai-tells-content-shape.superficial-ing-analysis	17..28	", replacing"
-4521	core:ai-tells-content-shape.superficial-ing-analysis	1481..1490	", keeping"
+

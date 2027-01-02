@@ -1116,6 +1116,7 @@ def test_an_added_rule_follows_the_2x_rules_with_its_what_and_why_after_the_mess
     [
         ({"id": "rule-a"}, "added rule's id"),
         ({"what": " "}, "nonblank what"),
+        ({"pattern": "x{{listed:cat.rule-absent}}"}, "not a rule that lists words"),
     ],
 )
 def test_a_malformed_added_rule_fails(
@@ -1123,6 +1124,40 @@ def test_a_malformed_added_rule_fails(
 ) -> None:
     _added(monkeypatch, {**ADDED_SOURCE, **change})
     with pytest.raises(convert.ConversionError, match=message):
+        convert.added_rules("cat", set())
+
+
+# A 2.x catalogue with a rule whose pattern lists words and one whose pattern does not.
+LISTING_CATEGORY = {
+    "id": "cat",
+    "title": "Cat",
+    "description": "d",
+    "rules": [
+        {**ADDED_SOURCE, "id": "rule-list", "pattern": r",\s+(?:alpha|beta)\b"},
+        {**ADDED_SOURCE, "id": "rule-word", "pattern": r"\balpha\b"},
+    ],
+}
+
+
+def _listing_catalogue(_rules_dir: Path) -> list[dict[str, Any]]:
+    return [LISTING_CATEGORY]
+
+
+def test_a_placeholder_takes_the_words_of_a_rule_that_lists_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(convert, "load_categories", _listing_catalogue)
+    _added(monkeypatch, {**ADDED_SOURCE, "pattern": "x{{listed:cat.rule-list}}"})
+    [rule] = convert.added_rules("cat", set())
+    assert rule["match"]["pattern"] == "x(?:alpha|beta)"
+
+
+def test_a_placeholder_for_a_rule_that_lists_no_words_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(convert, "load_categories", _listing_catalogue)
+    _added(monkeypatch, {**ADDED_SOURCE, "pattern": "x{{listed:cat.rule-word}}"})
+    with pytest.raises(convert.ConversionError, match="not a rule that lists words"):
         convert.added_rules("cat", set())
 
 
