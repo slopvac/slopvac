@@ -1,7 +1,7 @@
 ---
 id: J19
 title: Learn slopvac from the documentation site
-version: 6
+version: 7
 status: draft
 last_reviewed: 2026-12-25
 actors: [new-user]
@@ -301,11 +301,11 @@ cat landing.txt
 
 ### S9 -- Find the plugin guides and the SDK reference {#S9}
 
-- **Do:** fetch the plugin guides, the validation plugin page and the API reference of the Python SDK, the one SDK that is published, and read the links of the validation plugin page.
+- **Do:** fetch the plugin guides, the validation plugin page, the API reference of the Python SDK and the TypeScript SDK section, for the two SDKs that are published, and read the links of the validation plugin page.
 
 ```sh
 J="$JROOT/work/j19"; cd "$J"
-for u in v3/guides/writing-plugins/ v3/guides/publishing-plugins/ v3/guides/validation-plugins/ api/python/slopvac_plugin.html; do
+for u in v3/guides/writing-plugins/ v3/guides/publishing-plugins/ v3/guides/validation-plugins/ api/python/slopvac_plugin.html v3/sdk/typescript/; do
   F "https://slopvac.dev/$u" page.html | cut -d' ' -f1,3
 done
 F https://slopvac.dev/v3/guides/validation-plugins/ vp.html > /dev/null
@@ -342,15 +342,15 @@ class Page(HTMLParser):
             self.paragraphs[-1] += data
 
 
-ids = [p["id"] for p in tomllib.load(open(sys.argv[1], "rb"))["plugin"] if p["language"] in ("python", "data")]
+ids = [p["id"] for p in tomllib.load(open(sys.argv[1], "rb"))["plugin"] if p["language"] in ("python", "typescript", "data")]
 page = Page()
 page.feed(open("vp.html").read())
-notice = "The Rust and TypeScript SDKs are not published yet."
+notice = "The SDK for Rust is not published yet."
 print(len(ids), sorted(page.ids) == sorted(ids), notice in [" ".join(p.split()) for p in page.paragraphs])
 EOF
 ```
 
-- **Expect:** four lines `200 text/html`: the guides for writing and publishing a plugin, the validation plugin page and the Python SDK reference. Then `<n> True True`: the table rows of the validation plugin page are exactly the Python and data-only packs of `examples/validation-plugins/index.toml`, with no Rust or TypeScript pack, and a paragraph says that those two SDKs are not published yet.
+- **Expect:** five lines `200 text/html`: the guides for writing and publishing a plugin, the validation plugin page, the Python SDK reference and the TypeScript SDK section. Then `<n> True True`: the table rows of the validation plugin page are exactly the Python, TypeScript and data-only packs of `examples/validation-plugins/index.toml`, with no Rust pack, and a paragraph says that the Rust SDK is not published yet.
 - **Trace:** `docs/site.md` (site sections), `packages/slopvac-plugin/README.md` (API reference address), `examples/validation-plugins/README.md`.
 
 ### S10 -- Open the site for the first time in a browser {#S10}
@@ -417,7 +417,7 @@ EOF
 - SC4: The deploy probe passes all of its checks (S5).
 - SC5: 11 of 11 sections answer 200 at their own address with their media type, 0 links of `llms.txt` fail or leave `https://slopvac.dev/v3/`, and the `/slopvac/llms.txt` copy is byte-identical (S6).
 - SC7: The landing page shows 6 of 6 sections with 0 broken fragment links and 0 external resources (S1), and the Install page pins no version, as for the released 3.0.0 (S2, S8). When the site and the binary describe the same release, the landing page states the catalog's rule and category counts (S8).
-- SC8: 4 of 4 plugin and SDK pages answer 200, and both checks of S9 on the validation plugin page print `True` (S9). Its table rows are exactly the Python and data-only packs of the index. A paragraph says that the Rust and TypeScript SDKs are not published yet.
+- SC8: 5 of 5 plugin and SDK pages answer 200, and both checks of S9 on the validation plugin page print `True` (S9). Its table rows are exactly the Python, TypeScript and data-only packs of the index. A paragraph says that the Rust SDK is not published yet.
 - SC9: In S10 a first visit is light with the choice stored, and a chosen `dark` survives a reload: 2 of 2 reads. In S11 the formats page answers 200 and names the 12 formats of `--format`.
 - SC6: In the isolated browser the first search result for `slop lexicon` is the rule page of S4, and both old deep links end on the new page with the fragment `#exit-codes` (S7).
 
@@ -437,6 +437,9 @@ EOF
   <what changed, user-visibly>
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
+- **Δ7** 2027-01-02 · S9 · behavior-change
+  The TypeScript SDK ships on npm with 3.0.0, so the site has its SDK section and the validation plugin page lists the TypeScript packs. Only the Rust SDK is named as not published.
+  Evidence: `docs/site.toml`, bead `slopvac-8l4.13.195` · by: journey-scribe (intent-gated)
 - **Δ6** 2026-12-29 · S2, S8, S11 · behavior-change
   The README and the Install page describe the released 3.0.0, so the `uv (default)` row is `uv tool install slopvac` with no pin, also while 3.0 is a candidate. S8 requires that row to pin no version and requests no version from PyPI. S11 leaves out the `starlight__on-this-page` heading of the table of contents when it reads the heading ids.
   Evidence: PR #1835 (`b2ea3ae9f`), journeys pre-pass rc.15 · by: journeys pre-pass fixes (intent-gated)

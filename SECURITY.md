@@ -36,6 +36,4 @@ This policy covers:
 - The first-party plugins under `ghcr.io/slopvac/plugins/`
 - The first-party plugin index, `ghcr.io/slopvac/plugin-index`
 
-The TypeScript SDK is not published, so it is out of scope until it is.
-
 See the [threat model](THREAT_MODEL.md) for the project's security objectives, trust boundaries, and what is out of scope. The [threat register](docs/contract/threat-model.md) holds the controls and residual risks.

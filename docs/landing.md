@@ -71,7 +71,7 @@ When a setting is not enough, a plugin adds rules, formats or reports. Plugins s
 
 ### SDKs and recipes
 
-- [SDK overview](sdk/index.md): Python is the published SDK, with its [reference](api/python/). The [Rust API](api/slopvac_plugin/) is built from the release. The [TypeScript source](https://github.com/slopvac/slopvac/tree/{{release}}/packages/slopvac-plugin-ts) is linked at the release tag. Neither is a published package. All use one Rust protocol driver
+- [SDK overview](sdk/index.md): Python and TypeScript have published SDKs. The Python SDK has its [reference](api/python/). The TypeScript SDK is `@slopvac/plugin` on npm, with its [source](https://github.com/slopvac/slopvac/tree/{{release}}/packages/slopvac-plugin-ts) linked at the release tag. The [Rust API](api/slopvac_plugin/) is built from the release, and the Rust SDK isn't a published package. All use one Rust protocol driver
 - [Plugin developer guide](guides/writing-plugins.md): data plugins, code plugins and fixers
 - Recipes for new harnesses: `slopvac setup <plugin>:<harness>` runs the trusted recipe code and prints its plan. slopvac leaves the plan's files as they are until `--apply`, which runs the recipe again and writes what it plans then
 

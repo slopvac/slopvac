@@ -61,7 +61,7 @@ In Settings, Environments, `pypi`:
 
 ## npm trusted publishing
 
-`publish-ts-sdk.yml` publishes the TypeScript plugin SDK to npm: `@slopvac/plugin`, `@slopvac/plugin-darwin-arm64`, `@slopvac/plugin-linux-arm64-gnu`, `@slopvac/plugin-linux-x64-gnu` and `@slopvac/plugin-linux-x64-musl` ([the TypeScript plugin SDK on npm](distribution.md#the-typescript-plugin-sdk-on-npm)). Its `npm` job runs in the `npm` environment and needs npm 11.5.1 or later, which the pinned node ships. The owner does these steps by hand, in this order, before the SDK's first release PR merges. GitHub creates a missing environment without protection rules the first time a job names it, so finish steps 2 to 4 before any run reaches the `npm` job.
+`publish-ts-sdk.yml` publishes the TypeScript plugin SDK to npm: `@slopvac/plugin`, `@slopvac/plugin-darwin-arm64`, `@slopvac/plugin-linux-arm64-gnu`, `@slopvac/plugin-linux-x64-gnu` and `@slopvac/plugin-linux-x64-musl` ([the TypeScript plugin SDK on npm](distribution.md#the-typescript-plugin-sdk-on-npm)). Its `npm` job runs in the `npm` environment and needs npm 11.5.1 or later, which the pinned node ships. The owner does these steps by hand, in this order, before the SDK's first release PR merges. Steps 2 to 5 are done (checked 2027-01-02): the `npm` environment and its `NPM_TOKEN` secret exist, so steps 1 and 6 to 8 remain. GitHub creates a missing environment without protection rules the first time a job names it. When you set the environment up again, finish steps 2 to 4 before any run reaches the `npm` job.
 
 1. Create the npm organisation `slopvac` at <https://www.npmjs.com/org/create>, or confirm that your npm account can publish to the `@slopvac` scope. Turn on two-factor authentication for the account.
 2. Create the `npm` environment in Settings, Environments, and set required reviewers to the owner.
@@ -113,7 +113,7 @@ Every job that mints a token from the release GitHub App runs in the `release-ap
 
   The environment also admits `slopvac-plugin-v*` tags, which the `release` job of `publish-plugin-sdk.yml` needs. A creation ruleset limits who creates those tags. The immutable ruleset `tags: release tags immutable` covers `refs/tags/slopvac-plugin-v*` and `refs/tags/slopvac-plugin-ts-v*`, so those tags cannot be updated or deleted.
 
-  The `release` job of `publish-ts-sdk.yml` needs the `slopvac-plugin-ts-v*` tags, which the environment does not admit yet. Add them in this order:
+  The `release` job of `publish-ts-sdk.yml` needs the `slopvac-plugin-ts-v*` tags. The ruleset of step 1 and the environment entry of step 2 exist (checked 2027-01-02). The order to set them up is:
   1. Create the ruleset `tags: slopvac-plugin-ts-v* created by the release app only`: the `creation` rule on `refs/tags/slopvac-plugin-ts-v*`, with the release App as its only bypass actor.
   2. Add `slopvac-plugin-ts-v*` to the environment.
 - Also allow the branches `release-verify/v*` in this environment and in the `release` environment, which holds the release signing key. A stable `release.yml` run starts on the branch `release-verify/vX.Y.Z`, which the `stable-release` job creates at the release PR's merge commit, so its sign, tap and tag jobs deploy from that branch. The branch runs its own workflow files with both keys, so the environments admit the pattern only while a ruleset covers it. Set it up in this order:
