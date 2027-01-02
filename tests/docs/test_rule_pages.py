@@ -272,6 +272,26 @@ def test_a_term_casing_rule_page_has_no_blocklist() -> None:
     assert _toml_blocks(build_site._rule_page({"title": "C"}, rule)) == []
 
 
+@pytest.mark.parametrize(
+    "note",
+    [
+        "Advisory at relaxed: an essay hedges by genre.",
+        "The rule therefore reports a warning, and only at the strict tier.",
+        "Enforced at every tier: a deleted actor is a defect in any register.",
+    ],
+)
+def test_a_note_that_gives_a_2x_tier_level_shows_how_to_set_the_level(note: str) -> None:
+    page = build_site._rule_page({"title": "C"}, _page_rule(citation={"source": "S.", "note": note}))
+    assert _toml_blocks(page) == [{"rules": {"demo.rule": "off"}}]
+    assert page.index("Note:") < page.index("```toml")
+
+
+def test_a_note_without_a_tier_level_shows_no_level_setting() -> None:
+    note = "Harvested from proselint, minus entries already present."
+    page = build_site._rule_page({"title": "C"}, _page_rule(citation={"source": "S.", "note": note}))
+    assert _toml_blocks(page) == []
+
+
 def test_a_rule_without_what_or_why_keeps_the_fix_before_the_examples() -> None:
     page = build_site._rule_page({"title": "C"}, _page_rule())
     assert _headings(page) == ["Message", "Fix", "Examples", "Provenance"]

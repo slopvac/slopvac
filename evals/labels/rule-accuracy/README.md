@@ -169,7 +169,7 @@ Rows add `genre`, `origin`, `contexts` and `kept_after_change`, in the same sens
 | Human | 351,455 | 2 | 0.0006 |
 | Stated LLM | 24,680 | 0 | 0 |
 
-At the human rate the LLM side would show 0.14 findings, so its zero cannot tell the two apart. The rule stays a warning at the strict tier.
+At the human rate the LLM side would show 0.14 findings, so its zero cannot tell the two apart. The rule stays a warning. The 2.x rule reported at the strict tier only; 3.0 ships it as a warning under every profile and in every genre. A project lowers it or turns it off under `[rules]` in `slopvac.toml`.
 
 The pattern keeps its requirement-word lookahead (`need`, `needs`, `require`, `requires`, `required`, `must`, `should`) next to the `requirement` skip. The requirement tagger does not tag `need`, `needs` or `should`, and the 2.x engine applies no context skips, so without the lookahead both engines would report a negated requirement such as `it does not need the network`.
 
