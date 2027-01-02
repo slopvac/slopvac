@@ -426,6 +426,23 @@ cargo nextest run -p slopvac-engine --test it -E 'test(/^accuracy::/)'   # check
 task accuracy-baseline                                # record it again, from a clean checkout
 ```
 
+## Rule baseline
+
+`scripts/evals/rule_baseline.py` records how often each rule of one installed `slopvac` fires. It lints the committed `human` and `stated-llm` documents, and the repo docs at one revision under that revision's `slopvac.toml`. It also turns on the Simplified Technical English rules in its `OPT_IN_RULES`, which are off by default. For each rule and side it writes the findings, the findings per 1,000 words, the documents hit and a fixed-seed sample of up to 20 findings to label. It also writes the rule list of the installed binary. Set `SLOPVAC_RST_CONVERTER` as in the Rust ratchet.
+
+```sh
+uv run python scripts/evals/rule_baseline.py record --slopvac <venv>/bin/slopvac --docs-ref <commit> --out before
+uv run python scripts/evals/rule_baseline.py compare before/baseline.json after/baseline.json --out delta
+```
+
+`--slopvac` names the installed binary itself, not a version manager's shim. With mise, pass the path that `mise which slopvac` prints. `--out` names a directory that is new or empty, and a run publishes both of its files there or neither.
+
+Give both `record` runs the same checkout and the same `--docs-ref`. `compare.md` opens with a warning when the documents of a side differ.
+
+`record` exits 2 and writes nothing when a run is not complete. Each lint report and the rule list must match the schemas in `schemas/v3` of the checkout, and the repo lint must report each Markdown target that the config does not exclude. The one permitted gap is the comment rules that cannot run on the code-comments documents. An older release that leaves any other document partly unchecked gets no record.
+
+Two runs report the same finding when its file, source line text, column and match agree, so a line inserted above a finding does not make it new or lost. `compare` counts the new and lost findings and the severity changes over all findings, shows up to 20 examples of each, and lists the rules that the second version added or removed.
+
 ## Release-validation check
 
 `evals check` applies the thresholds of the release-validation design (`docs/design/0003-release-validation.md`, part 1) to one run. The numbers live in `evals/thresholds.json`, with a `schema_version`. A test pins each number to the design table.

@@ -172,6 +172,10 @@ py-contracts:
   - 'tests/test_evals_strings.py'
   - 'tests/test_fork_review.py'
   - 'tests/test_prime_prose_gate.py'
+  # The recorder, its binary test and the helpers that test imports.
+  - 'scripts/evals/rule_baseline.py'
+  - 'tests/test_rule_baseline.py'
+  - 'tests/test_rule_baseline_binary.py'
   - 'evals/**'
   - 'packages/slopvac-plugin/**'
   - 'mise.toml'

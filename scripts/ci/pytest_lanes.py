@@ -39,6 +39,7 @@ CONTRACT_FILES = (
     "tests/test_evals_strings.py",
     "tests/test_fork_review.py",
     "tests/test_prime_prose_gate.py",
+    "tests/test_rule_baseline_binary.py",
 )
 
 LANES = ("sdk", "tools", "contracts", "full")
