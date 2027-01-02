@@ -121,7 +121,7 @@ A reusable workflow cannot receive an environment secret from its caller, so `re
 
 Two rulesets cover `refs/tags/rc/v*`. The first is a creation-only ruleset named `tags: rc/v* created by admins or the release app`: active, with the `creation` rule, and the repository admin role and the release App as bypass actors, so only they can create a candidate tag. Immutability comes from the `tags: release tags immutable` ruleset, which has the update, deletion and non-fast-forward rules, no bypass, and also covers `v*` and `plugin-*`. Leave the update rule out of the creation ruleset: a bypass on update would let the App move a tag. Release-please creates the tag with the App token when the candidate release PR merges, and an admin can push one by hand as a fallback.
 
-No workflow checks the `rc/v*` creation ruleset, its name or its bypass list. The shared `tags: release tags immutable` ruleset is different: it is pinned, so any edit to it, even one made for candidate tags, needs a re-pin (see [pin the tag rulesets](#pin-the-tag-rulesets)), or the next stable release fails its ruleset check. `scripts/release_ruleset.py` accepts release `vX.Y.Z` tags and plugin tags, and it does not accept `rc/v*` candidate tags. The stable gate does not rely on it. The gate needs a passed `publish-pypi.yml` push run for the candidate tag at its current commit, so a moved tag has no passed run until its run passes. The immutability ruleset keeps the tag that testers installed from fixed.
+No workflow checks the `rc/v*` creation ruleset, its name or its bypass list. The shared `tags: release tags immutable` ruleset is different: it is pinned, so any edit to it, even one made for candidate tags, needs a re-pin (see [pin the tag rulesets](#pin-the-tag-rulesets)), or the next stable release fails its ruleset check. `scripts/release_ruleset.py` accepts release `vX.Y.Z` tags and plugin tags, and it does not accept `rc/v*` candidate tags. Stable publication does not check candidate runs: `publish-pypi.yml` calls `release-provenance.yml` with `require-candidate: false`. It requires the merge queue's build of the tagged commit and the pinned `v*` tag ruleset. The evidence that a candidate was tested is the full gate that the maintainer runs during [promotion](candidates.md#promote-to-stable). The immutability ruleset keeps the tag that testers installed from fixed.
 
 ## Pin the tag rulesets
 
@@ -139,7 +139,12 @@ Without `--spec`, `update-pins` pins both families and refuses to write unless e
 
 ## Check the setup
 
-Run the `Publish to PyPI` workflow by hand (`workflow_dispatch`) on a branch with `dry-run` on. It runs the build and tests and stops before the upload. The first real upload happens only when someone pushes an `rc/vX.Y.Z-rc.N` or `vX.Y.Z` tag and approves the `pypi` environment.
+Dispatch `publish-pypi.yml` with `dry-run` on, against a commit and a version that qualify, as [check without publishing](candidates.md#check-without-publishing) shows. The run fetches the merge queue's build and checks the wheel versions. It builds and tests nothing, and it does not test the PyPI trusted publisher, the signing key, the environments or the tag rulesets.
+
+A real upload starts in one of two ways, and both wait for approval in the `pypi` environment:
+
+- Candidate: release-please pushes an `rc/vX.Y.Z-rc.N` tag, and the push starts the workflow.
+- Stable: the `release-after.yml` job of `release.yml` dispatches the workflow on `vX.Y.Z` with `dry-run` off, after the GitHub Release exists. A push of a `vX.Y.Z` tag starts nothing.
 
 ## Release signing key
 
@@ -271,10 +276,6 @@ GHCR can answer `DENIED` instead of `name unknown` for a `plugin-index` package 
 
 Prune old index versions before the package nears 10,000 tags. On GHCR, deleting a package version deletes every tag on it. Delete only versions whose `1.0.<n>` tag is below the one that `latest` names, because readers fetch only `latest`. Never delete `latest` or the version that carries it. Keep any `1.0.<n>` tag above it too: a stopped run pushed it, and a later index version must pass it.
 
-### Engineering standards follow-up
-
-The approved departure for job-scoped `packages: write` in [engineering standards](../engineering.md#approved-departures) names the push job of `revocations.yml` only. A maintainer extends its scope to the `push` and `index-push` jobs of `plugin-release.yml`, which `tests/test_workflow_write_permissions.py` already allows. The `plugins-signing` row also still says that the workflow is not on `main`.
-
 ## The signed revocation list
 
 Every online `slopvac plugins sync` fetches a signed revocation list from `ghcr.io/slopvac/slopvac-revocations:latest`. The list names publisher keys and artifact digests that must not run. The list this workflow publishes is empty, because nothing is revoked yet. Its signature must verify with `keys/slopvac-release.pub`.
@@ -286,7 +287,7 @@ The workflow has two jobs:
 - `build-sign` runs in the `revocations` environment with `contents: read`. It is the only job that reads `MINISIGN_SECRET_KEY`. It runs `scripts/revocation_list.py build`, which writes the canonical list, signs it in prehashed mode and checks the result against the committed public key.
 - `push` has `packages: write` and no secret. It checks the signature again, pushes the two files with a pinned `oras` and then pulls the result back to check it.
 
-The `revocations` environment is separate from `release` on purpose. This scheduled job only ever needs `main`, so the environment deploys from `main` alone, with no admin bypass. The `release` environment allows `main` and `v*` tags, and `candidate-signing` allows `rc/v*` tags only. With a separate environment, a tag can never reach the key through this workflow. The job also has an `if` guard for `main`, as an extra layer, and so does `push`.
+The `revocations` environment is separate from `release` on purpose. This scheduled job only ever needs `main`, so the environment deploys from `main` alone, with no admin bypass. The `release` environment allows `main`, `v*` tags and `release-verify/v*` branches, and `candidate-signing` allows `rc/v*` tags only. With a separate environment, a tag can never reach the key through this workflow. The job also has an `if` guard for `main`, as an extra layer, and so does `push`.
 
 The workflow has no `pull_request` trigger. Before `push` replaces the list, it resolves the published manifest and pulls the list. It refuses to continue unless the new `issued` time is strictly later, so a retried older run cannot roll clients back. Only a clear "manifest not found" counts as nothing published, and a scheduled run treats even that as a failure. Any other error, such as an authentication or network error, a server error or a layer that cannot be fetched, also fails the run.
 

@@ -1,15 +1,15 @@
 # Release candidates
 
-A release candidate is a build of the tree that a stable release ships. Cut one on demand, let it pass, then promote it. For the stable release workflow, see [distribution](distribution.md).
+A release candidate is a published build that testers install before a stable release. Cut one on demand, test it, then promote the tested code to stable. For the stable release workflow, see [distribution](distribution.md).
 
 ## Cut a candidate
 
 Release-please cuts each candidate. The root package in `release-please-config.json` is in candidate mode, with these settings:
 
-- `versioning: prerelease`, `prerelease: true` and `prerelease-type: rc` bump `3.0.0-rc.N` to `3.0.0-rc.N+1` for any releasable commit, breaking changes included.
+- `versioning: prerelease`, `prerelease: true` and `prerelease-type: rc` bump `X.Y.Z-rc.N` to `X.Y.Z-rc.N+1` for any releasable commit, breaking changes included.
 - `component: rc`, `include-component-in-tag: true` and `tag-separator: /` make the tag `rc/vX.Y.Z-rc.N`. The `rc/` prefix is a deliberate exception to the plain `vX.Y.Z-rc.N` form that release-please uses by default, as [Tag format](#tag-format) explains.
-- `.release-please-manifest.json` holds the last candidate, for example `3.0.0-rc.3`. Release-please finds the `rc/v3.0.0-rc.3` tag, so the changelog starts after that commit, and the release PR that follows proposes `3.0.0-rc.4`. A stable version in the manifest would restart the count at `rc.1`.
-- A `Release-As:` footer applies to every package whose paths the commit touches. A plugin release commit that also changes a root path, such as `.slopvac/plugins.lock`, retargets the candidate to the plugin's version. Keep plugin `Release-As:` commits to the plugin's own paths. When one has already landed, a later commit that touches a root path and carries `Release-As: 3.0.0-rc.N` sets the candidate back, because release-please takes the newest footer.
+- `.release-please-manifest.json` holds the last candidate, `X.Y.Z-rc.N`. Release-please finds the `rc/vX.Y.Z-rc.N` tag, so the changelog starts after that commit, and the release PR that follows proposes `X.Y.Z-rc.N+1`. A stable version in the manifest would restart the count at `rc.1`.
+- A `Release-As:` footer applies to every package whose paths the commit touches. A plugin release commit that also changes a root path, such as `.slopvac/plugins.lock`, retargets the candidate to the plugin's version. Keep plugin `Release-As:` commits to the plugin's own paths. When one has already landed, a later commit that touches a root path and carries `Release-As: X.Y.Z-rc.N` sets the candidate back, because release-please takes the newest footer.
 
 The plugin packages (`packages/slopvac-plugin`, `plugins/terms`) carry none of these keys. They keep their own release PRs and `<component>-vX.Y.Z` tags.
 
@@ -23,11 +23,13 @@ The `rc/v*` tag ruleset lets the release App create the tag, so nobody tags by h
 
 ```sh
 sha=<commit>
-test "$(git show "$sha:.release-please-manifest.json" | jq -r '.["."]')" = 3.0.0-rc.5
+git show "$sha:.release-please-manifest.json" | jq -r '.["."]'   # the version to tag
+version=X.Y.Z-rc.N
+test "$(git show "$sha:.release-please-manifest.json" | jq -r '.["."]')" = "$version"
 gh run list --workflow test.yml --event merge_group --commit "$sha" --status success \
   --json databaseId,attempt --jq '.[] | select(.attempt == 1) | .databaseId' | grep .
-git tag rc/v3.0.0-rc.5 "$sha"
-git push origin rc/v3.0.0-rc.5
+git tag "rc/v$version" "$sha"
+git push origin "rc/v$version"
 ```
 
 The run must be younger than 14 days, the time its `release-dist` artifact is kept. Its release build must also have run. An entry that moved no version and changed no release workflow uploads no `release-dist`, and the tag run then fails closed.
@@ -35,14 +37,14 @@ The run must be younger than 14 days, the time its `release-dist` artifact is ke
 Stable `vX.Y.Z` tags have a limit that candidate tags do not reveal. The `validate` version check (step 1 below) runs from the workflow file of the tagged commit, not from `main`. A tree older than the check is therefore not covered: a `v*` tag on such a commit runs the old workflow, which has no check. These controls keep such a tree from getting a stable tag:
 
 - The ruleset `tags: v* created by the release app only` (id 27468006) lets only the release App create `v*` tags. No person has a bypass, repository admins included.
-- Release-please creates the stable tags.
+- The `tag` job of `release-sign.yml` creates the stable tag, after the signatures and the tap pull request and before `announce`. Release-please creates no stable tag, because stable mode sets `skip-github-release`.
 - Before any manual step that would lead to a stable tag or publish one, `python3 scripts/release/stable_version.py vX.Y.Z Cargo.toml` must exit 0 on the tree in question. A tree that lacks the script predates the check, so do not tag or publish it.
 
 ### Before the tag: the release build
 
 The release PR's merge queue entry builds and tests the candidate once, before the tag exists. The queue merges the commit that the entry tested, and release-please tags that commit, so the tag names the tested commit. The `release-build` job of `test.yml` calls `.github/workflows/release-build.yml` on a `merge_group` entry whose manifest gives the root package (`"."`) another release tag than the manifest of `merge_group.base_sha`, the commit the entry sits on. It also calls it on an entry that matches the `release-build` class of `.github/ci-paths.yml`. That class matches a change to a workflow that builds or publishes a release. A change to the release build therefore runs in the queue before a tag needs it. A plugin's release PR moves only its own key of the manifest, so it runs no CLI release build. When the `changes` job cannot read either manifest or the classification, the plan fails, and so does the gate. `ci-gate` needs the job, so a failure fails the required `ci-gate / verdict`, and nothing merges or is tagged. The queue's own jobs run the rest of the suite: the `ci` profile in six shards, the offline accuracy gate (the plan selects it on this path), pytest and the static checks.
 
-1. `version` reads the tag that release-please gives the manifest's root version (`release_provenance.py manifest-tag`): `rc/vX.Y.Z-rc.N`. It derives the Cargo version `X.Y.Z-rc.N` and the PyPI version `X.Y.ZrcN`, and requires `keys/slopvac-release.pub`.
+1. `version` reads the tag of the manifest's root version (`release_provenance.py manifest-tag`): `rc/vX.Y.Z-rc.N` for a candidate, and `vX.Y.Z` for a stable release PR. For a candidate it derives the Cargo version `X.Y.Z-rc.N` and the PyPI version `X.Y.ZrcN`, and requires `keys/slopvac-release.pub`.
 2. `release-gate` runs the release gate's command items (`release_gate.py --commands-only`, see [the readiness gate](readiness-gate.md#command-items-in-the-release-jobs)) for that tag on Linux, with read-only permissions and no secrets, with the axe-core and TypeScript SDK referee jobs. It also reads the latest completed scheduled `nightly.yml` run on `main`. On a candidate that item is advisory: a red or unreadable nightly shows in its evidence and does not fail the gate. On a stable release the run must have succeeded, or each of its failed jobs must have a waiver entry in `scripts/nightly-waivers.toml` for that run, with a bead and a reason. A status it cannot read is exit 2. An exit of 1 or 2 fails the job.
 3. `heavy` calls `heavy.yml`, the heavy test tier, in its default `surface` scope. It runs the OS-surface tests of `linux-arm64`, both musl targets and the macOS target ([testing, OS surface](../testing-rust.md#os-surface)). It runs the whole suite on linux-x64 in the `ci` and `nightly` profiles. A failed leg fails the run. After GitHub cancels a leg that it could not give a runner, add the release PR to the queue again. Then `heavy-suites` ("Heavy tier suites") reads the `ci` and `nightly` JUnit reports of heavy's two linux-x64 partitions. It fails when a report is missing, or when one of the Rust suites that the gate once ran passed no test (`scripts/ci/heavy_suites.py`).
 4. `wheels` calls `wheels.yml` for the maturin wheels, and `archives` builds the cargo-dist archives and checksums for the four release targets. They start beside the gate. The SBOM is a global cargo-dist artifact, so candidates leave it out. Before it uploads an archive, `archives` extracts it and checks the binary inside. `scripts/ci/check_release_test_seams.py` fails when the binary's bytes name a test seam. `scripts/ci/check_release_docs_base.py` runs the binary and fails unless its rule links point at the published docs and the archive holds exactly one `THIRD-PARTY-NOTICES` member beside the binary, a regular file (no link) identical to `crates/slopvac/THIRD-PARTY-NOTICES`. It reads that member from the archive, not the extracted file. Each target builds on a runner of its own OS and architecture, so both checks run for every target. A stable release ships these archives, so it ships checked bytes too.
@@ -51,7 +53,7 @@ The release PR's merge queue entry builds and tests the candidate once, before t
 
 ### On the tag
 
-The tag push starts the `Publish to PyPI` workflow (`.github/workflows/publish-pypi.yml`). It builds and tests nothing. Stable tags are paused, as [Promote to stable](#promote-to-stable) describes.
+The push of an `rc/v*` tag starts the `Publish to PyPI` workflow (`.github/workflows/publish-pypi.yml`). It builds and tests nothing. The push of a stable `vX.Y.Z` tag starts nothing: `release-after.yml` dispatches the one stable run, after `announce` ([promote to stable](#promote-to-stable)). For a candidate tag:
 
 1. `validate` parses the tag and derives the versions. The tag reaches every script through an environment variable. For a publishing run it also requires the commit to be on `main` or a `release-please--` branch, and requires `keys/slopvac-release.pub`.
 2. `verified` calls `release-verified-run.yml` of sjors-agentic/ci-workflows. It finds the successful `merge_group` run of `test.yml` in this repository whose head commit is the tag's commit, in its first attempt, and that run's one unexpired `release-dist` artifact. It downloads the artifact by its id, checks that the run is still in its first attempt, and copies the files into this run as `verified-run`. A `pull_request`, `push` or `workflow_dispatch` run does not count, and nor does a rerun, whose artifacts can come from either attempt. When there is no such run or artifact, the job fails and names the run it looked for, and nothing is signed or published. After a failed queue run of a release PR, add the PR to the queue again rather than rerun the run. Only this job reads the Actions API.
@@ -69,24 +71,40 @@ The Cargo workspace version, the wheel version and the PyPI version come from th
 Candidates are opt-in. Plain installs and `slopvac@latest` stay on the latest stable release, because pip and uv skip prereleases by default.
 
 ```sh
-uvx --from 'slopvac==3.0.0rc1' slopvac --version
+curl -fsS https://pypi.org/pypi/slopvac/json | jq -r '.releases | keys[] | select(test("rc"))' | sort -V
+uvx --from 'slopvac==X.Y.ZrcN' slopvac --version
 uv tool install --prerelease allow slopvac
 pip install --pre slopvac
 ```
 
-The first command pins one candidate. The other two take the newest release, candidates included. The GitHub prerelease also carries the archives for manual download, each with a `.minisig` file that [verifies](distribution.md#signatures) the same way as a stable release. The `slopvac` binary does not check for candidates on its own.
+The first command lists the published candidates. The second pins one: replace `X.Y.ZrcN` with a version from that list. The other two take the newest release, candidates included. The GitHub prerelease also carries the archives for manual download, each with a `.minisig` file that [verifies](distribution.md#signatures) the same way as a stable release. The `slopvac` binary does not check for candidates on its own.
 
 ## Check without publishing
 
-Run the workflow from the Actions tab with `workflow_dispatch`. Pick the branch, give the tag that the branch head's manifest names, and leave `dry-run` on. The tag need not exist. The run fetches the verified build of the branch head, checks its wheels against the tag's version, and stops: it never signs or publishes. On a commit that never ran the release build in the merge queue, `verified` fails. The stable gate accepts push runs only, so a dispatch run is not a candidate.
+Dispatch `publish-pypi.yml` with `dry-run` on. Start it on a commit whose merge-queue entry ran the release build in the last 14 days, and give the tag that the commit's manifest names. The tag need not exist. The newest candidate tag names such a commit while its build artifact is still kept:
+
+```sh
+git fetch origin --tags
+tag="$(git tag --list 'rc/v*' --sort=-v:refname | head -n 1)"
+gh workflow run publish-pypi.yml --ref "$tag" -f tag="$tag" -f dry-run=true
+```
+
+The run parses the tag, fetches the verified build of the commit, checks its wheels against the tag's version, and stops. It builds and tests nothing. It never signs, uploads to PyPI, writes a GitHub release or enters a deployment environment, so it does not test the signing key, the PyPI trusted publisher, the environments or the tag rulesets. On a commit with no such build, `verified` fails.
 
 To publish from a dispatch, turn `dry-run` off and start the run on the candidate tag itself, with the same tag as the input. Any other ref fails in `validate`. A pushed tag is the usual path.
 
 ## Promote to stable
 
-A stable release follows cargo-dist's documented flow ([distribution](distribution.md#how-a-release-flows)). The merge of the stable release PR creates no tag. `release-stable.yml` then creates the branch `release-verify/vX.Y.Z` at the merge commit and dispatches `release.yml` on it with `tag=vX.Y.Z`. That run fetches the archives that the release PR's merge-queue entry built and tested for that commit. It signs every asset, opens the tap pull request, and creates the tag and the GitHub Release last. It then starts `publish-pypi.yml` on the tag. The steps below cut the final candidate from the tree of the stable release PR, so the candidate that testers verified has the stable release's tree.
+A stable release follows cargo-dist's documented flow ([distribution](distribution.md#how-a-release-flows)). The merge of the stable release PR creates no tag. `release-stable.yml` then creates the branch `release-verify/vX.Y.Z` at the merge commit and dispatches `release.yml` on it with `tag=vX.Y.Z`. That run fetches the archives that the release PR's merge-queue entry built and tested for that commit. It signs every asset and opens the tap pull request. What follows runs in this order:
 
-To promote `3.0.0`, the release notes must warn users of unpinned 2.x Actions. Old Action tags cannot warn their users, and a 2.x root Action with an empty `version` and `source` can resolve to 3.0.0. A `BREAKING CHANGE:` footer puts the warning under breaking changes in the 3.0.0 release notes only. Add the text of `docs/release/3.0.0-unpinned-action-footer.txt` to the squash commit message of the step 1 pull request, after its `Release-As` footer, so the footer lands in the release range without a direct push to `main`. Print the text to paste with:
+1. The `tag` job of `release-sign.yml` creates the tag.
+2. The `announce` job of `release.yml` creates the GitHub Release on that tag. A run that fails between these two jobs leaves a tag without a release ([recovery](distribution.md#publish-order-and-recovery)).
+3. `release-after.yml` dispatches `publish-pypi.yml` on the tag, starts the release smoke test and the docs deploy, and relabels the release PR.
+4. After those jobs succeed, it deletes the `release-verify/vX.Y.Z` branch.
+
+No candidate carries the stable version. The tree sets the version of the wheels and archives, and a tag publishes only the merge queue's build of the tagged commit. The unmerged stable release PR has no such build, so you cannot tag it as a candidate. The final candidate is therefore the last one that release-please cuts. Testers verify its code, and the merge-queue entry of the stable release PR builds and tests the stable tree. Between the two, only the promotion pull request and the version bump may change `main`. No workflow checks this, and `publish-pypi.yml` requires no candidate for a stable tag, so the checks below are yours.
+
+To promote `3.0.0`, the release notes must warn users of unpinned 2.x Actions. Old Action tags cannot warn their users, and a 2.x root Action with an empty `version` and `source` can resolve to 3.0.0. A `BREAKING CHANGE:` footer puts the warning under breaking changes in the 3.0.0 release notes only. Add the text of `docs/release/3.0.0-unpinned-action-footer.txt` to the squash commit message of the step 4 pull request, after its `Release-As` footer, so the footer lands in the release range without a direct push to `main`. Print the text to paste with:
 
 ```sh
 cat docs/release/3.0.0-unpinned-action-footer.txt
@@ -96,53 +114,92 @@ The file repeats the facts of the migration guide's root-Action warning, and `te
 
 To promote `X.Y.Z`:
 
-1. Change the root package in `release-please-config.json` in a pull request, and merge it:
-   - Set `prerelease` to `false`. Keep `versioning: prerelease`: it then drops the suffix, so `3.0.0-rc.4` becomes `3.0.0`.
-   - Set `skip-github-release` to `true`, so the merge of the stable release PR creates no tag and no release. `release.yml` creates both, last. A candidate needs release-please's tag, so this key must not be set in candidate mode.
-   - Remove `component`, `tag-separator` and `include-component-in-tag`, so the tag is a plain `vX.Y.Z` again and the release PR returns to the branch `release-please--branches--main`.
-   - In the same pull request, change `test_the_candidate_tag_keeps_the_rc_prefix` in `tests/test_release_please_config.py` to check for the tag `vX.Y.Z`, with `tag_kind` equal to `stable`. Otherwise CI fails on this pull request and on the stable release PR.
-   - In the same pull request, set `RELEASE_MODE = "stable"` in `scripts/ci/check_release_guards.py`. The guard then accepts `X.Y.Z` at rest as well as the last `X.Y.Z-rc.N`, which the manifest holds until the stable release PR writes `X.Y.Z`. The release guards check that resting version on every other pull request. So does the required tooling pytest lane (`tests/test_release_please_config.py`), on every pull request and merge queue entry except a release-please pull request from this repository. In the default `candidate` mode a stable manifest fails both, so the stable release PR's merge queue entry would fail.
-   - Give the squash commit of the pull request a `Release-As: X.Y.Z` footer. Without the `rc` component, release-please can read earlier commits again, and a `Release-As: X.Y.Z-rc.N` footer among them comes back into range. The newest footer in range wins over the computed bump, so without the new footer the stable release PR can propose a candidate version.
-2. Close the open candidate release PR on `release-please--branches--main--components--rc`.
-3. Wait for release-please to open `chore: release main` for `X.Y.Z` on `release-please--branches--main`. From now until the `vX.Y.Z` tag exists, merge nothing else to `main` and do not edit the release PR. Either change gives the merge a tree that no candidate tested.
-4. Fetch the head of the release PR. Check that its parent is the head of `main`, so a squash merge keeps that tree. Then check that the release PR proposes exactly `X.Y.Z`. When it proposes another version, stop and do not tag the commit:
-
-   ```sh
-   git fetch origin
-   head=$(git rev-parse origin/release-please--branches--main)
-   test "$(git rev-parse "$head^")" = "$(git rev-parse origin/main)"
-   test "$(git show "$head:.release-please-manifest.json" | jq -r '.["."]')" = X.Y.Z
-   ```
-
-5. Tag that commit with the next candidate number, one above the last `rc/vX.Y.Z-rc.N` tag, and push the tag. Release-please is in stable mode here and does not create it, so a repository admin tags by hand:
-
-   ```sh
-   git tag rc/vX.Y.Z-rc.N "$head"
-   git push origin rc/vX.Y.Z-rc.N
-   ```
-
-   `validate` accepts the commit because it is on `release-please--branches--main`. The candidate's Cargo and PyPI versions come from the tag, not from the `X.Y.Z` in its tree.
-6. Wait for the `publish-pypi.yml` push run for that tag to finish with success, the `pypi` approval included. Its `prerelease` job finds no unpublished release and makes the GitHub prerelease. Then dispatch the candidate smoke test on `main`, wait for it to succeed, and copy its `signed-artifacts-<triple>` records into `scripts/release-evidence.toml` (see [Fill the evidence file](readiness-gate.md#fill-the-evidence-file)):
+1. Cut the final candidate as [Cut a candidate](#cut-a-candidate) describes, and wait for its `publish-pypi.yml` push run to finish with success, the `pypi` approval included. From the merge of its release PR until the `vX.Y.Z` tag exists, merge only the promotion pull request of step 4 and the stable release PR.
+2. Dispatch the candidate smoke test on `main`, wait for it to succeed, and copy its `signed-artifacts-<triple>` records into `scripts/release-evidence.toml` (see [Fill the evidence file](readiness-gate.md#fill-the-evidence-file)):
 
    ```sh
    gh workflow run release-candidate-smoke.yml --ref main -f tag=rc/vX.Y.Z-rc.N
    ```
 
-7. Run the commands of step 4 again. `head` must still be the commit you tagged. Then check out the candidate tag and run the full gate, which checks the `release-validation` approval against that tag. Squash-merge the release PR only when it exits 0:
+3. Check out the candidate tag and run the full gate, which checks the `release-validation` approval against that tag. Go on only when it exits 0:
 
    ```sh
+   git fetch origin --tags
    git checkout rc/vX.Y.Z-rc.N
    uv sync --locked --extra dev --all-packages
    uv run --no-sync python scripts/release_gate.py --candidate rc/vX.Y.Z-rc.N
    ```
 
-   The gate hands `--candidate` to the error-code comparison (V6) as the release identity when it has no `--tag`, so the comparison reads the lock of the tag before the candidate. The comparison needs the earlier `rc/v3.*` and `v3.*` tags in the clone: run `git fetch --tags` first. Without a tag before it, the gate fails the comparison; it never falls back to the checked-out candidate.
+   The gate hands `--candidate` to the error-code comparison (V6) as the release identity when it has no `--tag`, so the comparison reads the lock of the tag before the candidate. The comparison needs the earlier `rc/v3.*` and `v3.*` tags in the clone, which `git fetch origin --tags` brings. Without a tag before it, the gate fails the comparison; it never falls back to the checked-out candidate.
 
-   Then squash-merge the release PR through the merge queue. Its queue entry runs the release build (`release-build.yml`). Release-please creates no tag. On the push of the merge, the `stable-release` job of `release-stable.yml` creates the branch `release-verify/vX.Y.Z` at the merge commit. It dispatches `release.yml` on that branch with `tag=vX.Y.Z`, so later merges to `main` do not change what it releases. Watch that run. It builds and tests nothing: it fetches the queue entry's release build of that commit, and creates the tag only after the fetch, dist's builds and every signature passed. Its last job dispatches `publish-pypi.yml` on the tag; approve its `pypi` deployment.
+4. Change the root package in `release-please-config.json` in a pull request, the promotion pull request, and merge it:
+   - Set `prerelease` to `false`. Keep `versioning: prerelease`: it then drops the suffix, so `3.0.0-rc.4` becomes `3.0.0`.
+   - Set `skip-github-release` to `true`, so the merge of the stable release PR creates no tag and no release. `release.yml` creates both, after it has signed the assets. A candidate needs release-please's tag, so this key must not be set in candidate mode.
+   - Remove `component`, `tag-separator` and `include-component-in-tag`, so the tag is a plain `vX.Y.Z` again and the release PR returns to the branch `release-please--branches--main`.
+   - In the same pull request, change `test_the_candidate_tag_keeps_the_rc_prefix` in `tests/test_release_please_config.py` to check for the tag `vX.Y.Z`, with `tag_kind` equal to `stable`. Otherwise CI fails on this pull request and on the stable release PR.
+   - In the same pull request, set `RELEASE_MODE = "stable"` in `scripts/ci/check_release_guards.py`. The guard then accepts `X.Y.Z` at rest as well as the last `X.Y.Z-rc.N`, which the manifest holds until the stable release PR writes `X.Y.Z`. The release guards check that resting version on every other pull request. So does the required tooling pytest lane (`tests/test_release_please_config.py`), on every pull request and merge queue entry except a release-please pull request from this repository. In the default `candidate` mode a stable manifest fails both, so the stable release PR's merge queue entry would fail.
+   - Give the squash commit of the pull request a `Release-As: X.Y.Z` footer. Without the `rc` component, release-please can read earlier commits again, and a `Release-As: X.Y.Z-rc.N` footer among them comes back into range. The newest footer in range wins over the computed bump, so without the new footer the stable release PR can propose a candidate version.
+5. Close the open candidate release PR on `release-please--branches--main--components--rc`, if there is one.
+6. Wait for release-please to open `chore: release main` for `X.Y.Z` on `release-please--branches--main`, and do not edit it.
+7. Check that `main` and the release PR hold the final candidate's code. Run the block in bash, with the final candidate and the stable version. It stops at the first check that fails:
 
-   When the run fails before the `tag` job of `release-sign.yml`, no tag exists. Fix the cause and dispatch `release.yml` again on `main` with the same tag, as long as the merge commit is still the head of `main`. The hand-over refuses any other commit. When only `announce` fails, the tag exists at the merge commit: rerun the failed jobs of the run, and `announce` attaches the release to that tag.
+   ```sh
+   (
+   set -euo pipefail
+   rc_version=X.Y.Z-rc.N
+   version=X.Y.Z
+   rc="rc/v$rc_version"
+   git fetch origin --tags
+   main=$(git rev-parse origin/main)
+   head=$(git rev-parse origin/release-please--branches--main)
 
-8. After the `vX.Y.Z` release publishes, test the Homebrew install before you announce the release. The `homebrew` job of `release-sign.yml` opened the `ciwf/slopvac-X.Y.Z` pull request on the tap before `announce`, and the tap serves the new version only once that pull request merges:
+   # The candidate is an ancestor of main, and one commit follows it.
+   git merge-base --is-ancestor "$rc" "$main"
+   test "$(git rev-list --count "$rc..$main")" = 1
+
+   # That commit changes three files, and two of them only as step 4 says.
+   test "$(git diff --name-only --no-renames "$rc" "$main")" = "$(printf '%s\n' release-please-config.json scripts/ci/check_release_guards.py tests/test_release_please_config.py)"
+   diff <(git show "$rc:release-please-config.json" | jq -S '.packages["."] |= (.prerelease = false | ."skip-github-release" = true | del(.component, ."tag-separator", ."include-component-in-tag"))') \
+     <(git show "$main:release-please-config.json" | jq -S .)
+   diff <(git show "$rc:scripts/ci/check_release_guards.py" | sed 's/^RELEASE_MODE = "candidate"$/RELEASE_MODE = "stable"/') \
+     <(git show "$main:scripts/ci/check_release_guards.py")
+
+   # The release PR is one commit on main. It adds changelog lines and changes the version, nothing else.
+   test "$(git rev-parse "$head^")" = "$main"
+   test "$(git show "$head:.release-please-manifest.json" | jq -r '.["."]')" = "$version"
+   test "$(git diff --numstat "$main" "$head" -- CHANGELOG.md | cut -f2)" = 0
+   for file in $(git diff --name-only --no-renames "$main" "$head" -- . ':!CHANGELOG.md'); do
+     diff <(git show "$main:$file" | sed "s/$rc_version/$version/g") <(git show "$head:$file")
+   done
+
+   git diff "$rc" "$main" -- tests/test_release_please_config.py
+   git diff "$main" "$head" -- CHANGELOG.md
+   echo "promotion diffs ok: $head"
+   )
+   ```
+
+   Go on only when the last line starts with `promotion diffs ok`, and the two diffs above it pass your reading. The test diff may change only `test_the_candidate_tag_keeps_the_rc_prefix`, and the changelog diff may only add the `X.Y.Z` entry. Otherwise stop, and do not merge.
+8. Add the release PR to the merge queue, for a squash merge. Before its queue run finishes, check that the queue entry holds the tree that step 7 checked. Run the block in bash, with the PR number and the commit that step 7 printed:
+
+   ```sh
+   (
+   set -euo pipefail
+   pr=<number>
+   head=<commit>
+   git fetch origin main
+   main=$(git rev-parse "$head^")
+   test "$(git rev-parse origin/main)" = "$main"
+   git fetch origin "refs/heads/gh-readonly-queue/main/pr-$pr-$main"
+   test "$(git rev-parse 'FETCH_HEAD^{tree}')" = "$(git rev-parse "$head^{tree}")"
+   echo "queue tree ok"
+   )
+   ```
+
+   The name of a queue branch holds the PR number and the commit that the entry sits on, so the fetch fails unless an entry of this PR sits directly on the checked `main`. The branch can take a moment to appear. When the block does not print `queue tree ok`, remove the PR from the queue on its GitHub page before the run finishes, and do not merge.
+
+   The queue run is the release build (`release-build.yml`) on the stable tree, with the gate's command items for the `vX.Y.Z` tag. Release-please creates no tag. On the push of the merge, the `stable-release` job of `release-stable.yml` creates the branch `release-verify/vX.Y.Z` at the merge commit. It dispatches `release.yml` on that branch with `tag=vX.Y.Z`, so later merges to `main` do not change what it releases. Watch that run. It builds and tests nothing: it fetches the queue entry's release build of that commit, and creates the tag only after the fetch, dist's builds and every signature passed. After `announce`, `release-after.yml` dispatches `publish-pypi.yml` on the tag; approve its `pypi` deployment. When a run fails, follow [publish order and recovery](distribution.md#publish-order-and-recovery).
+
+9. After the `vX.Y.Z` release publishes, test the Homebrew install before you announce the release. The `homebrew` job of `release-sign.yml` opened the `ciwf/slopvac-X.Y.Z` pull request on the tap before `announce`, and the tap serves the new version only once that pull request merges:
    1. Land the tap pull request with `delivery_land`, for a release the owner cut.
    2. Dispatch the smoke test with the tag. The tap does not send its merge event yet, so no run starts on its own; once it does, use that run and dispatch only when none appears. Replace `vX.Y.Z` with the stable tag:
 
@@ -154,9 +211,9 @@ To promote `X.Y.Z`:
 
    A candidate does not need this step. `release.yml` never runs for a candidate: `release-sign.yml` refuses any tag that is not a stable `vX.Y.Z` before the tap job, so no candidate opens a tap pull request.
 
-When release-please updates the release PR or `main` moves before step 7, the trees no longer match. Repeat from step 4 with the next candidate number.
+When another change merges to `main` before the release PR merges, the final candidate no longer holds the released code. Before the promotion pull request merges, cut another candidate and start again from step 1. After it, first return to candidate mode: revert the promotion pull request and give the revert commit a `Release-As: X.Y.Z-rc.M` footer, with `M` one above the last candidate. Then start again from step 1.
 
-To cut candidates of a later version such as `3.1.0`, restore the candidate keys, restore the candidate-mode tests that step 1 changed, and give one commit a `Release-As: 3.1.0-rc.1` footer. Without the footer, release-please proposes `3.1.0-rc` with no number. Keep `RELEASE_MODE = "stable"` in that pull request, because the manifest still holds `X.Y.Z`. After the `3.1.0-rc.1` release PR merges and the manifest holds the candidate, set `RELEASE_MODE = "candidate"` again in a separate pull request.
+To cut candidates of a later version such as `3.1.0`, restore the candidate keys, restore the candidate-mode tests that step 4 changed, and give one commit a `Release-As: 3.1.0-rc.1` footer. Without the footer, release-please proposes `3.1.0-rc` with no number. Keep `RELEASE_MODE = "stable"` in that pull request, because the manifest still holds `X.Y.Z`. After the `3.1.0-rc.1` release PR merges and the manifest holds the candidate, set `RELEASE_MODE = "candidate"` again in a separate pull request.
 
 What stops a stable release, in `release.yml`:
 

@@ -103,7 +103,16 @@ The `Fast checks` job enforces the `chore:` title. `scripts/ci/check_plugin_titl
 
 A later plugin change stays out of the root package when its commit changes only files in `plugins/<name>/`. Removing a plugin changes the config and the manifest too, so give that PR a `chore:` title as well.
 
-A plugin tag does not start `release.yml`, because `plugin-*` does not match `v*`. The plugin release workflow that signs and pushes plugins is not on main yet. Until it lands, a merged plugin release PR leaves an unpublished GitHub release and its tag.
+A plugin tag does not start `release.yml`, which runs only on a dispatch. It starts `plugin-release.yml`. When a plugin release PR merges, release-please creates the `plugin-<name>-vX.Y.Z` tag with the release App token, and that push is a publishing run. Its jobs run in this order:
+
+1. `route` checks the tag against the plugin manifest and the commit, and the commit against `main`.
+2. `ruleset` and `build` then run side by side. `ruleset` checks the [plugin tag rulesets](#protect-plugin-tags) against their pins, and `build` checks and builds the plugin. Signing waits for both.
+3. `sign-data` or `sign-code`, by the kind of plugin, waits for a maintainer to approve its signing environment, then signs the plugin.
+4. `push` pushes it to `ghcr.io/slopvac/plugins/<name>`.
+5. `smoke` syncs the pushed version without credentials. On a plugin's first push it fails, because GHCR creates the package as private. The run stops there until a maintainer [makes the package public](maintainer-setup.md#the-ghcr-package-of-each-plugin) and reruns the job.
+6. `index-build`, `index-sign` and `index-push` update the first-party plugin index, and `index-sign` asks for a second approval. While no index exists, `index-build` stops, and a maintainer [publishes the first index](maintainer-setup.md#the-first-plugin-index) by hand.
+
+A manual run of `plugin-release.yml` on the tag is a dry run by default: it routes and builds, and signs or pushes nothing. See [plugin releases](maintainer-setup.md#plugin-releases).
 
 #### Pull request checks
 
@@ -182,7 +191,12 @@ A maintainer must do these once. No workflow does them.
 - Create the tag ruleset described next.
 - Enable GitHub immutable releases in the repository settings. Once a release is published, its tag and assets then cannot change. The flow above fits this: assets attach before the release is published.
 
-Only a user with write access can dispatch `release.yml`, and `release-sign.yml` stops any tag that is not a plain `v<major>.<minor>.<patch>`, so it never publishes a prerelease. `publish-pypi.yml` publishes the binary wheels to PyPI. It touches the GitHub release only to attach the wheel signatures. `release.yml` never uploads to PyPI, so the two cannot publish the same thing. [Release candidates](candidates.md) run from `publish-pypi.yml` on `rc/vX.Y.Z-rc.N` tags; this workflow does not handle them.
+Only a user with write access can dispatch `release.yml`, and `release-sign.yml` stops any tag that is not a plain `v<major>.<minor>.<patch>`, so it never publishes a prerelease. `publish-pypi.yml` publishes the binary wheels to PyPI, and what it does with the GitHub release depends on the tag:
+
+- Stable `vX.Y.Z`: it only reads the release. `release-sign.yml` signs the wheels before `announce` publishes the release with their `.minisig` files, and `publish-pypi.yml` verifies each wheel against those files before the upload.
+- Candidate `rc/vX.Y.Z-rc.N`: it writes the release. Its `prerelease` job attaches the archives, checksums, wheels and `.minisig` files to the unpublished prerelease that release-please made, or creates one, and publishes it.
+
+`release.yml` never uploads to PyPI, so the two cannot publish the same thing. [Release candidates](candidates.md) run from `publish-pypi.yml` on `rc/vX.Y.Z-rc.N` tags; `release.yml` does not handle them.
 
 ### Protect version tags
 
@@ -208,7 +222,7 @@ Plugin releases use `plugin-<name>-vX.Y.Z` tags, and they need their own ruleset
 - Rules: `update`, `deletion` and `non_fast_forward`.
 - Bypass list: empty, or only the repository admin role or an organization admin.
 
-`scripts/release_ruleset.py` holds one spec for each tag family: the `v*` release tags and the `plugin-*` plugin tags. `check` picks the spec from the tag. A `vX.Y.Z` tag needs a trusted ruleset that covers `refs/tags/v<semver>`, and a `plugin-<name>-vX.Y.Z` tag needs one that covers its own ref. A ruleset on `refs/tags/v*` never counts for a plugin tag, and one on `refs/tags/plugin-*` never counts for a release tag. For a plugin tag the script counts an include only if it is `~ALL`, `refs/tags/*`, `refs/tags/**`, `refs/tags/**/*`, `refs/tags/plugin-*`, or the exact tag ref. No workflow calls the check for plugin tags yet; the plugin release workflow will.
+`scripts/release_ruleset.py` holds one spec for each tag family: the `v*` release tags and the `plugin-*` plugin tags. `check` picks the spec from the tag. A `vX.Y.Z` tag needs a trusted ruleset that covers `refs/tags/v<semver>`, and a `plugin-<name>-vX.Y.Z` tag needs one that covers its own ref. A ruleset on `refs/tags/v*` never counts for a plugin tag, and one on `refs/tags/plugin-*` never counts for a release tag. For a plugin tag the script counts an include only if it is `~ALL`, `refs/tags/*`, `refs/tags/**`, `refs/tags/**/*`, `refs/tags/plugin-*`, or the exact tag ref. The `ruleset` job of `plugin-release.yml` runs the check on the plugin tag before a publishing run builds.
 
 GitHub can restrict who creates a matching tag. The `creation` rule allows only the bypass actors to create it, and a bypass list can hold a GitHub App. Plugin tags use this: only the release App, the one that runs release-please, creates them. Put the limit on a separate ruleset. An App bypass on the immutability ruleset would also let the App move and delete plugin tags. Create a third repository ruleset:
 
@@ -250,7 +264,7 @@ To test the token and the check without a release, a maintainer dispatches `rele
 The repository's own jobs keep the earlier rules:
 
 - `release-verified.yml`, `release-sign.yml` and `release-after.yml` read the tag from dist's plan through an environment variable, never as `${{ }}` inside a script.
-- dist calls them with `secrets: inherit`. The setting forwards repository and organisation secrets, and this repository keeps every secret in an environment: `release` for the signing key, `release-app` for the release App key. A called job reaches an environment secret only when it names the environment, and the environments deploy only from `main` and `v*` tags.
+- dist calls them with `secrets: inherit`. The setting forwards repository and organisation secrets, and this repository keeps every secret in an environment: `release` for the signing key, `release-app` for the release App key. A called job reaches an environment secret only when it names the environment, and only when that environment admits the run's ref. A stable `release.yml` run starts on the branch `release-verify/vX.Y.Z`, so both environments admit the protected `release-verify/v*` branches ([the release-app environment](maintainer-setup.md#the-release-app-environment) lists every pattern).
 - The sign job installs and runs no dist and no downloaded file, and edits no built artifact.
 - The `tag` job mints the release App's token with Contents write and uses it for the one `POST` that creates the tag. It reads the run's jobs and the tag with the workflow token, which holds `contents: read` and `actions: read`.
 - The tap job mints a token for `slopvac/homebrew-tap` alone, with Contents and Pull requests write, through `publish-homebrew`.
@@ -264,7 +278,20 @@ Each release of major 3 and later publishes in this order: tests and builds with
 
 `.github/workflows/release-smoke.yml` installs a published release from the archive of each of the four tested targets (Linux x86_64 glibc and musl, Linux arm64, macOS arm64), after checking the published `.sha256` file. It runs `slopvac --version` and compares the output with the tag.
 
-The `smoke` job of `release-after.yml` dispatches it with the tag once `announce` has published the release. To test any release again, run the workflow from the Actions tab and give a `tag` such as `v3.0.0`. The tag must be `vX.Y.Z` or `vX.Y.Z-rc.N`; `scripts/release_smoke.py` rejects anything else, and the tag reaches shell steps only through the environment. Tags of major 2 and earlier are skipped, because dist did not build them.
+The `smoke` job of `release-after.yml` dispatches it with the tag once `announce` has published the release. To test a stable release again, run the workflow from the Actions tab and give its `vX.Y.Z` tag, or run it with the latest one:
+
+```sh
+tag="$(gh release view --repo slopvac/slopvac --json tagName --jq .tagName)"
+gh workflow run release-smoke.yml --ref main -f tag="$tag"
+```
+
+The tag reaches shell steps only through the environment. Tags of major 2 and earlier are skipped, because dist did not build them.
+
+Do not use this workflow for a candidate. Candidate tags are `rc/vX.Y.Z-rc.N`, and they have their own workflow, which takes the full tag ([fill the evidence file](readiness-gate.md#fill-the-evidence-file)):
+
+```sh
+gh workflow run release-candidate-smoke.yml --ref main -f tag=rc/vX.Y.Z-rc.N
+```
 
 `.github/workflows/release-smoke-homebrew.yml` runs `brew install slopvac/tap/slopvac` on Linux and macOS and compares `slopvac --version` with the tag, once, with no retry. When `Release` completes, the tap pull request is still open, so `release-smoke.yml` does not check Homebrew. The workflow also accepts a `repository_dispatch` event of type `homebrew-tap-merged` with `client_payload.tag` set to the tag, for the tap to send when a `ciwf/slopvac-*` pull request merges. No sender exists yet: an event in `slopvac/homebrew-tap` starts no workflow here on its own, so the tap needs a workflow and a token that may write to this repository. Until that is deployed, dispatch the check by hand. After the tap pull request lands (step 5 of the release order), run `gh workflow run release-smoke-homebrew.yml -f tag=vX.Y.Z` or start it from the Actions tab. When the sender is deployed and no run appears after the merge, dispatch by hand the same way. The check runs only when the tag is the repository's latest stable release, because the tap serves only that one; for any other tag it logs why it skipped.
 

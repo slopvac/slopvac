@@ -184,7 +184,7 @@ Migration end-to-end results come from the `migration_e2e::` tests of the releas
 
 ## Fill the evidence file
 
-Fill the file for the final candidate of 3.0.0, before the full gate run of step 7 in [Promote to stable](candidates.md#promote-to-stable):
+Fill the file for the final candidate of 3.0.0, before the full gate run of step 3 in [Promote to stable](candidates.md#promote-to-stable):
 
 1. Copy `scripts/release-evidence.toml.example` to `scripts/release-evidence.toml`. Each item in the template is `pending` and names its source, so an item that nobody fills in fails the gate.
 2. Dispatch the candidate smoke test on the final candidate tag, on `main`:
@@ -207,13 +207,13 @@ Fill the file for the final candidate of 3.0.0, before the full gate run of step
    ```
 
 5. Leave every other item to the owner, who signs it off: `security-review`, `policies-doc`, `accessibility-manual-pass` and `release-validation`. Only the owner sets one of them to `pass`, with the evidence link, their alias as `approver` and the date. For `release-validation` they also set `candidate` to the full commit SHA of the final candidate tag.
-6. Run the full gate with `--candidate`, as step 7 shows.
+6. Run the full gate with `--candidate`, as step 3 shows.
 
 The smoke run reads releases with the workflow's `GITHUB_TOKEN` and uses no secret and no environment. A smoke run on an earlier candidate is no evidence for the final one. Each record names the tag it tested as `candidate_tag` and the commit that tag peels to as `candidate`. The full gate fails a record whose tag is not `--candidate` or whose commit is not that tag's commit (see [Recorded approvals](#recorded-approvals)).
 
 ## Install docs on a stable release
 
-The stable tree is the final candidate's tree with only the version changed, so the docs a user installs from must describe the stable release before the final candidate is cut. The `docs-released` item reads these files:
+The stable tree is the final candidate's tree plus the promotion pull request and the version bump ([promote to stable](candidates.md#promote-to-stable)), so the docs a user installs from must describe the stable release before the final candidate is cut. The `docs-released` item reads these files:
 
 - `README.md`, `crates/slopvac/PYPI.md` and `action.yml`
 - `docs/ci/*.md`, `docs/hooks.md`, `docs/migrate-2-to-3.md` and all files under `docs/guides/`
