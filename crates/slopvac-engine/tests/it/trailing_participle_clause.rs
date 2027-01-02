@@ -81,6 +81,23 @@ const EDGE_CASES: &[(&str, &[&str])] = &[
         "Some formats work well, for example, using JSON for the output.",
         &[],
     ),
+    (
+        "Some formats work well, for instance, using JSON for the output.",
+        &[],
+    ),
+    // `example` and `instance` as plain nouns do not stop the rule.
+    (
+        "The script starts an instance, keeping it idle until a job arrives.",
+        &[", keeping"],
+    ),
+    (
+        "The guide gives an example, keeping it short.",
+        &[", keeping"],
+    ),
+    (
+        "The guide gives a counterexample, keeping it short.",
+        &[", keeping"],
+    ),
     ("The check strips the path, trailing dots or spaces.", &[]),
     (
         "The logs grow every day, leading to a full disk.",
@@ -88,8 +105,22 @@ const EDGE_CASES: &[(&str, &[&str])] = &[
     ),
     // A coordinated finite verb is no participle clause.
     ("The gate reads one file, and keeps the cache warm.", &[]),
-    // A gerund that is the subject of the next verb, after a fronted clause.
+    // A gerund that is the subject of the next verb, after a fronted clause, with or without a
+    // bare noun object.
     ("Once the run ends, cleaning can start.", &[]),
+    (
+        "When the queue grows, adding workers can reduce latency.",
+        &[],
+    ),
+    // A clause whose own clause has a subject and a verb is still a trailing clause.
+    (
+        "They restarted the job, hoping it would finish.",
+        &[", hoping"],
+    ),
+    (
+        "The cache was cleared, meaning the build fails.",
+        &[", meaning"],
+    ),
     // An `-ing` word right before `or`, `and` or a comma is an item of a list of nouns.
     (
         "The check runs before parsing, registering or budget checks.",
@@ -124,7 +155,7 @@ fn edge_cases_at_suggestion() {
     let failures: Vec<String> = EDGE_CASES
         .iter()
         .filter_map(|(input, want)| {
-            let got = findings(&engine, input);
+            let got = common::rule_matches(&engine, RULE, input);
             let want: Vec<(String, Severity)> = want
                 .iter()
                 .map(|m| ((*m).to_owned(), Severity::Suggestion))
