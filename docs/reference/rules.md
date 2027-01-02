@@ -2490,7 +2490,7 @@ Do not stack auxiliaries
 Use simple tenses only
 
 - **Kind.** pattern (a regular expression)
-- **Part of speech.** The `fvbn` group is tagged `VBN`; the token before the `fvbn` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `VB`; the token after the `will` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `VB`; the `vbn` group is tagged `VBN`; the token after the `have` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `VBN`; the `vbg` group is tagged `VBG`; the token after the `be` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `VBG`. An entry whose group takes no part in the match passes.
+- **Part of speech.** The `fvbn` group is tagged `VBN`; the token before the `fvbn` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `VB`; the token after the `will` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `VB`; the `vbn` group is tagged `VBN`; the token after the `have` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `VBN`; the `vbg` group is tagged `VBG`; the token after the `be` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `VBG`; the token after the `fperm` group is tagged `NN`, `NNS`, `NNP` or `NNPS`; the token after the `perm` group is tagged `NN`, `NNS`, `NNP` or `NNPS`. An entry whose group takes no part in the match passes.
 - **Ships as.** off (error when enabled)
 - **Scope.** sentence
 - **What.** Flags a perfect, progressive or future-perfect verb construction.

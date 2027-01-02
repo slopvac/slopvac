@@ -1210,8 +1210,7 @@ def apply_rule_override(category_id: str, source: dict, rule: dict) -> dict:
     The frozen 2.x YAML is never edited, so a rule that 3.x ships differently carries the
     difference in ``v3_rule_overrides.json``. Every entry names the SHA-256 of the 2.x text
     or converted value it replaces, and a source that drifts from it fails the conversion.
-    An entry holds any of: ``pattern`` (guarded by ``source_pattern_sha256``), ``pos`` (the
-    part-of-speech entries of that pattern, so only with it), ``note``
+    An entry holds any of: ``pattern`` (guarded by ``source_pattern_sha256``), ``note``
     (``source_note_sha256``), ``fields`` (whole top-level rule keys) and ``match_fields``
     (keys of the match), the last two as ``{name: {source_sha256, value}}``.
     """
@@ -1220,7 +1219,12 @@ def apply_rule_override(category_id: str, source: dict, rule: dict) -> dict:
     if override is None:
         return rule
     out = dict(rule)
-    out["match"] = _overridden_pattern(key, source, override, out["match"])
+    if "pattern" in override:
+        if _sha256(str(source.get("pattern"))) != override["source_pattern_sha256"]:
+            raise ConversionError(
+                f"{key}: the 2.x pattern no longer matches its 3.x override"
+            )
+        out["match"] = {**out["match"], "pattern": override["pattern"]}
     if "note" in override:
         if (
             _sha256(str(source["provenance"].get("note")))
@@ -1243,28 +1247,6 @@ def apply_rule_override(category_id: str, source: dict, rule: dict) -> dict:
             raise ConversionError(f"{key}: field {name!r} cannot be overridden")
         out[name] = _guarded_value(key, name, entry, out)
     return _reasons_after_message(out)
-
-
-def _overridden_pattern(
-    key: str,
-    source: dict[str, object],
-    override: dict[str, object],
-    match: dict[str, object],
-) -> dict[str, object]:
-    """``match`` with the 3.x ``pattern`` and ``pos`` of ``override``, once the 2.x pattern
-    still matches its hash."""
-    if "pattern" in override:
-        if _sha256(str(source.get("pattern"))) != override["source_pattern_sha256"]:
-            raise ConversionError(
-                f"{key}: the 2.x pattern no longer matches its 3.x override"
-            )
-        match = {**match, "pattern": override["pattern"]}
-    if "pos" in override:
-        # The entries name groups of the 3.x pattern, so they come with it.
-        if "pattern" not in override or match.get("kind") != "pattern":
-            raise ConversionError(f"{key}: pos needs a 3.x pattern override")
-        match = {**match, "pos": override["pos"]}
-    return match
 
 
 def _reasons_after_message(rule: dict[str, object]) -> dict[str, object]:

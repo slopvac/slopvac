@@ -792,48 +792,6 @@ def test_a_match_fields_override_replaces_the_substitutions(
     assert out["match"]["substitutions"] == {"utili[sz]e": "use"}
 
 
-def _pattern_override(
-    monkeypatch: pytest.MonkeyPatch, **entry: object
-) -> tuple[dict, dict]:
-    """A pattern rule and its converted form, with ``entry`` registered as its override."""
-    source = {
-        "id": "rule-a",
-        "name": "Rule A",
-        "message": "m",
-        "kind": "pattern",
-        "pattern": r"\bonly\s+\w+s\b",
-        "examples": [{"bad": "it only reads", "good": "it reads"}],
-        "provenance": {"source": "s", "note": "n"},
-    }
-    monkeypatch.setattr(convert, "RULE_OVERRIDES", {"cat.rule-a": entry})
-    return source, convert.convert_rule(source)
-
-
-POS = [{"group": "verb", "tags": ["VBZ"]}]
-
-
-def test_a_pos_override_sets_the_entries_of_its_pattern(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    source, rule = _pattern_override(
-        monkeypatch,
-        source_pattern_sha256=convert._sha256(r"\bonly\s+\w+s\b"),
-        pattern=r"\bonly\s+(?<verb>\w+s)\b",
-        pos=POS,
-    )
-    out = convert.apply_rule_override("cat", source, rule)
-    assert out["match"]["pattern"] == r"\bonly\s+(?<verb>\w+s)\b"
-    assert out["match"]["pos"] == POS
-
-
-def test_a_pos_override_without_its_pattern_is_rejected(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    source, rule = _pattern_override(monkeypatch, pos=POS)
-    with pytest.raises(convert.ConversionError, match="pos needs a 3.x pattern"):
-        convert.apply_rule_override("cat", source, rule)
-
-
 def _metric_source(**extra: object) -> dict[str, object]:
     """A 2.x-shaped dash density rule, plus ``extra``."""
     return {

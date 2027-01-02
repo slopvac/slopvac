@@ -148,6 +148,12 @@ const COMPLEX: &[(&str, &[&str])] = &[
     ("The release has open issues.", &[]),
     // A participle that names a permission, where `has` is possession.
     ("The installer has read access.", &[]),
+    ("The installer will have read access.", &[]),
+    (
+        "The team will have read access logs by noon.",
+        &["will have read"],
+    ),
+    ("The team has read access logs.", &["has read"]),
     // The allowlist.
     ("The team has released the fix.", &[]),
 ];

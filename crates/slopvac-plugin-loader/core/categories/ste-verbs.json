@@ -72,7 +72,7 @@
       "scope": "sentence",
       "match": {
         "kind": "pattern",
-        "pattern": "\\b(?:have|has|had|having)(?:n['’]t)?\\s+(?:(?:not|never|(?!\\w*(?:ply|fly)\\b|rely\\b)\\w+ly|also|always|still|then|now|already|often|just|even|ever|yet|again|sometimes|seldom|usually)\\s+){0,2}undergone\\b|\\b(?:(?<will>will|would|shall)|(?:will|would|shall)n['’]t)\\s+(?:(?:not|never|(?!\\w*(?:ply|fly)\\b|rely\\b)\\w+ly|also|always|still|then|now|already|often|just|even|ever|yet|again|sometimes|seldom|usually)\\s+){0,2}have\\s+(?:(?:not|never|(?!\\w*(?:ply|fly)\\b|rely\\b)\\w+ly|also|always|still|then|now|already|often|just|even|ever|yet|again|sometimes|seldom|usually)\\s+){0,2}(?!(?:often|open|even|seven|eleven|then|when|between|golden|green|keen|brown|wooden|sudden|kitchen|garden|token|oxygen|linen)\\b)(?!read\\s+(?:access|permissions?|rights)\\b)(?<fvbn>[a-z]+)\\b|\\b(?:(?<have>have|has|had|having)|(?:have|has|had|having)n['’]t)\\s+(?:(?:not|never|(?!\\w*(?:ply|fly)\\b|rely\\b)\\w+ly|also|always|still|then|now|already|often|just|even|ever|yet|again|sometimes|seldom|usually)\\s+){0,2}(?!(?:often|open|even|seven|eleven|then|when|between|golden|green|keen|brown|wooden|sudden|kitchen|garden|token|oxygen|linen)\\b)(?!read\\s+(?:access|permissions?|rights)\\b)(?<vbn>[a-z]+)\\b|\\b(?:(?<be>am|is|are|was|were|be|been|being)|(?:am|is|are|was|were|be|been|being)n['’]t)\\s+(?:(?:not|never|(?!\\w*(?:ply|fly)\\b|rely\\b)\\w+ly|also|always|still|then|now|already|often|just|even|ever|yet|again|sometimes|seldom|usually)\\s+){0,2}(?<vbg>[a-z]+ing)\\b",
+        "pattern": "\\b(?:have|has|had|having)(?:n['’]t)?\\s+(?:(?:not|never|(?!\\w*(?:ply|fly)\\b|rely\\b)\\w+ly|also|always|still|then|now|already|often|just|even|ever|yet|again|sometimes|seldom|usually)\\s+){0,2}undergone\\b|\\b(?:(?<will>will|would|shall)|(?:will|would|shall)n['’]t)\\s+(?:(?:not|never|(?!\\w*(?:ply|fly)\\b|rely\\b)\\w+ly|also|always|still|then|now|already|often|just|even|ever|yet|again|sometimes|seldom|usually)\\s+){0,2}have\\s+(?:(?:not|never|(?!\\w*(?:ply|fly)\\b|rely\\b)\\w+ly|also|always|still|then|now|already|often|just|even|ever|yet|again|sometimes|seldom|usually)\\s+){0,2}(?!(?:often|open|even|seven|eleven|then|when|between|golden|green|keen|brown|wooden|sudden|kitchen|garden|token|oxygen|linen)\\b)(?:(?!read\\s+(?:access|permissions?|rights)\\b)|(?=read\\s+(?<fperm>access|permissions?|rights)\\b))(?<fvbn>[a-z]+)\\b|\\b(?:(?<have>have|has|had|having)|(?:have|has|had|having)n['’]t)\\s+(?:(?:not|never|(?!\\w*(?:ply|fly)\\b|rely\\b)\\w+ly|also|always|still|then|now|already|often|just|even|ever|yet|again|sometimes|seldom|usually)\\s+){0,2}(?!(?:often|open|even|seven|eleven|then|when|between|golden|green|keen|brown|wooden|sudden|kitchen|garden|token|oxygen|linen)\\b)(?:(?!read\\s+(?:access|permissions?|rights)\\b)|(?=read\\s+(?<perm>access|permissions?|rights)\\b))(?<vbn>[a-z]+)\\b|\\b(?:(?<be>am|is|are|was|were|be|been|being)|(?:am|is|are|was|were|be|been|being)n['’]t)\\s+(?:(?:not|never|(?!\\w*(?:ply|fly)\\b|rely\\b)\\w+ly|also|always|still|then|now|already|often|just|even|ever|yet|again|sometimes|seldom|usually)\\s+){0,2}(?<vbg>[a-z]+ing)\\b",
         "ignore_case": true,
         "pos": [
           {
@@ -140,6 +140,26 @@
             "tags": [
               "VBG"
             ]
+          },
+          {
+            "group": "fperm",
+            "token": "next",
+            "tags": [
+              "NN",
+              "NNS",
+              "NNP",
+              "NNPS"
+            ]
+          },
+          {
+            "group": "perm",
+            "token": "next",
+            "tags": [
+              "NN",
+              "NNS",
+              "NNP",
+              "NNPS"
+            ]
           }
         ]
       },
@@ -182,7 +202,7 @@
       "citation": {
         "source": "ASD-STE100",
         "ste_ref": "9:3.2",
-        "note": "Three alternates, each read by part-of-speech tags: a form of `have` before a word the tagger reads as `VBN` (a perfect tense), a form of `be` before a word in `-ing` that it reads as `VBG` (a progressive tense), and `will`, `would` or `shall` with `have` before a `VBN` (the future perfect). `not`, `n't` and up to two listed adverbs may stand between the helper and the verb (`has already read`, `was not running`). The tags replace a participle suffix list, which matched `has one`, `is missing` and `would have to` and missed irregular participles such as `read` and `run`. Words in `-en` that are no participle (`eleven`, `often`, `open`) stay excluded, because the tagger reads some of them as `VBN`. A match of `has been` ends at `been`. The participle `undergone`, which the tagger reads as an adjective, is listed after a form of `have`. `read` before `access`, `permission`, `permissions` or `rights` is excluded, because there `has` means possession (`has read access`). On the committed eval corpus the findings go from 2.09 to 2.29 per 1,000 words in 483 human documents and from 3.89 to 4.42 in 72 stated-LLM documents. Of the matches the suffix list found, 84 in those documents are no longer reported. Of 26 sampled dropped matches, 2 were complex tenses: `has undergone`, which the listed participle now keeps, and `are facing`. Of 38 sampled added matches, 36 were. The changelog-entry exception exists because release notes conventionally use the present perfect for shipped changes. status-report covers completion and status statements that use the same tense legitimately."
+        "note": "Three alternates, each read by part-of-speech tags: a form of `have` before a word the tagger reads as `VBN` (a perfect tense), a form of `be` before a word in `-ing` that it reads as `VBG` (a progressive tense), and `will`, `would` or `shall` with `have` before a `VBN` (the future perfect). `not`, `n't` and up to two listed adverbs may stand between the helper and the verb (`has already read`, `was not running`). The tags replace a participle suffix list, which matched `has one`, `is missing` and `would have to` and missed irregular participles such as `read` and `run`. Words in `-en` that are no participle (`eleven`, `often`, `open`) stay excluded, because the tagger reads some of them as `VBN`. A match of `has been` ends at `been`. The participle `undergone`, which the tagger reads as an adjective, is listed after a form of `have`. `read` before `access`, `permission`, `permissions` or `rights` is excluded when no noun follows that word, because there `has` means possession (`has read access`). Before a noun (`has read access logs`), that word belongs to the object and `read` is the participle. On the committed eval corpus the findings go from 2.09 to 2.29 per 1,000 words in 483 human documents and from 3.89 to 4.42 in 72 stated-LLM documents. Of the matches the suffix list found, 84 in those documents are no longer reported. Of 26 sampled dropped matches, 2 were complex tenses: `has undergone`, which the listed participle now keeps, and `are facing`. Of 38 sampled added matches, 36 were. The changelog-entry exception exists because release notes conventionally use the present perfect for shipped changes. status-report covers completion and status statements that use the same tense legitimately."
       }
     },
     {
