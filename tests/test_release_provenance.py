@@ -12,7 +12,8 @@ from typing import Any
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "release_provenance.py"
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts" / "release_provenance.py"
 SPEC = importlib.util.spec_from_file_location("release_provenance", SCRIPT)
 assert SPEC is not None and SPEC.loader is not None
 prov = importlib.util.module_from_spec(SPEC)
@@ -1098,6 +1099,90 @@ def test_a_binary_changelog_blocks_the_promotion(side):
         prov.check_stable(
             "v3.0.0", "o/r", STABLE_SHA, promotion_runner(stable, candidate)
         )
+
+
+GUARDS_PATH = "scripts/ci/check_release_guards.py"
+CONFIG_TEST_PATH = "tests/test_release_please_config.py"
+
+
+def promotion_step_files(promoted: bool) -> dict[str, str]:
+    """The two files besides the config that the promotion pull request changes."""
+    return {
+        path: f"# head{prov._PROMOTION_EDITS[path][promoted]}# tail\n"
+        for path in (GUARDS_PATH, CONFIG_TEST_PATH)
+    }
+
+
+def documented_promotion(changes: dict[str, str] | None = None):
+    """A candidate and the stable tree that the documented promotion makes of it."""
+    config = going_stable_config()
+    config["packages"]["."]["skip-github-release"] = True
+    candidate = release_tree(
+        "3.0.0-rc.2",
+        "3.0.0rc2",
+        changes={
+            "release-please-config.json": json.dumps(candidate_config(), indent=2),
+            "src/other.py": "x = 1\n",
+            **promotion_step_files(promoted=False),
+        },
+    )
+    stable = release_tree(
+        "3.0.0",
+        "3.0.0",
+        changes={
+            "release-please-config.json": json.dumps(config, indent=2),
+            "src/other.py": "x = 1\n",
+            **promotion_step_files(promoted=True),
+            **(changes or {}),
+        },
+    )
+    return promotion_runner(stable, candidate)
+
+
+def test_the_documented_promotion_passes():
+    runner = documented_promotion()
+    assert prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner) == RC2
+
+
+@pytest.mark.parametrize("path", [GUARDS_PATH, CONFIG_TEST_PATH])
+@pytest.mark.parametrize(
+    "spoil",
+    [
+        lambda text: text + "import os\n",
+        lambda text: text.replace("# head", "# changed"),
+        lambda text: text.replace("stable", "Stable"),
+    ],
+    ids=["line-added", "line-changed", "another-value"],
+)
+def test_the_documented_promotion_with_another_change_fails(path, spoil):
+    spoiled = spoil(promotion_step_files(promoted=True)[path])
+    runner = documented_promotion({path: spoiled})
+    with pytest.raises(ValueError, match=f"{path}: changes something other than"):
+        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
+
+
+def test_the_documented_promotion_with_another_file_fails():
+    runner = documented_promotion({"src/other.py": "x = 2\n"})
+    with pytest.raises(ValueError, match="src/other.py: not a version-bearing file"):
+        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
+
+
+@pytest.mark.parametrize("value", [False, "true", 1, None])
+def test_a_skip_github_release_other_than_true_fails(value):
+    runner = going_stable_runner(
+        _changed_config(
+            lambda config: config["packages"]["."].__setitem__("skip-github-release", value)
+        )
+    )
+    with pytest.raises(ValueError, match="skip-github-release"):
+        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
+
+
+@pytest.mark.parametrize("path", [GUARDS_PATH, CONFIG_TEST_PATH])
+def test_the_checkout_holds_one_side_of_each_promotion_edit(path):
+    # An edit to either file that moves the expected text would block the stable publish.
+    text = (ROOT / path).read_text(encoding="utf-8")
+    assert sum(text.count(side) for side in prov._PROMOTION_EDITS[path]) == 1
 
 
 def _git_repo(path: Path, candidate: dict, stable: dict) -> Callable:

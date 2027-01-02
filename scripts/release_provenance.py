@@ -859,17 +859,45 @@ def _gains_only_readme(old: list, new: list) -> bool:
     return kept == len(old)
 
 
+# The promotion pull request's edits besides the release config, by path: the
+# text before and after, as step 4 of "Promote to stable" in
+# docs/release/candidates.md writes it. No other change to these files passes.
+_PROMOTION_EDITS = {
+    "scripts/ci/check_release_guards.py": (
+        '\nRELEASE_MODE = "candidate"\n',
+        '\nRELEASE_MODE = "stable"\n',
+    ),
+    "tests/test_release_please_config.py": (
+        """
+    tag = _tag(ROOT_PACKAGE, "3.0.0-rc.4")
+    assert tag == "rc/v3.0.0-rc.4"
+    assert provenance.tag_kind(tag) == "rc"
+    candidate = provenance.parse_candidate_tag(tag)
+    assert (candidate.cargo_version, candidate.pypi_version) == ("3.0.0-rc.4", "3.0.0rc4")
+""",
+        """
+    tag = _tag(ROOT_PACKAGE, "3.0.0")
+    assert tag == "v3.0.0"
+    assert provenance.tag_kind(tag) == "stable"
+""",
+    ),
+}
+
+
 def _drop_going_stable(old: dict, new: dict) -> None:
     """Remove from root packages ``old`` and ``new`` what going stable changes.
 
-    That is ``prerelease`` from true to false or removed, the candidate tag
-    keys removed or changed, and README.md entries added to ``extra-files``.
+    That is ``prerelease`` from true to false or removed, ``skip-github-release``
+    added as true, the candidate tag keys removed or changed, and README.md
+    entries added to ``extra-files``.
     The ``extra-files`` key may appear only with README.md entries in it, and
     never goes away.
     """
     if old.get("prerelease") is True and new.get("prerelease", False) is False:
         del old["prerelease"]
         new.pop("prerelease", None)
+    if "skip-github-release" not in old and new.get("skip-github-release") is True:
+        del new["skip-github-release"]
     for key in _CANDIDATE_KEYS:
         if key in old:
             del old[key]
@@ -924,6 +952,28 @@ def _config_problem(old_text: str, new_text: str) -> str | None:
     return None
 
 
+def _content_problem(
+    path: str,
+    old: str,
+    new: str,
+    versioned: frozenset[str],
+    base: str,
+    n: str,
+) -> str | None:
+    """Why the change of ``path`` from ``old`` to ``new`` is not a promotion's, or None."""
+    if path == CHANGELOG:
+        return None
+    if path == RELEASE_PLEASE_CONFIG:
+        return _config_problem(old, new)
+    if path in _PROMOTION_EDITS:
+        before, after = _PROMOTION_EDITS[path]
+        if old.count(before) != 1 or old.replace(before, after) != new:
+            return "changes something other than the promotion edit"
+        return None
+    swap = _version_swap(base, n)
+    return _swap_problem(old, new, _line_swap(path, versioned, swap, _pin_swap(base)))
+
+
 def _promotion_problems(
     candidate_tree: str,
     stable_tree: str,
@@ -934,7 +984,8 @@ def _promotion_problems(
     """Why the stable tree is not the candidate tree with only its version promoted.
 
     An empty list means each differing path is the text changelog, the release
-    config gone stable, or a file release-please versions whose differing lines
+    config gone stable, a file in ``_PROMOTION_EDITS`` with exactly that edit,
+    or a file release-please versions whose differing lines
     change only ``base`` rc ``n`` to ``base``. In README.md a line may also move
     its ``rev: vA.B.C`` pin to ``base``. An added, removed, renamed, binary or
     mode-changed path is a problem. Raises RuntimeError on a git error and
@@ -949,8 +1000,6 @@ def _promotion_problems(
     fields = raw.split("\0")
     if fields[-1] != "" or len(fields) % 2 != 1:
         raise RuntimeError(f"cannot parse git diff-tree output: {raw[:200]!r}")
-    swap = _version_swap(base, n)
-    pin = _pin_swap(base)
     problems: list[str] = []
     for meta, path in zip(fields[0:-1:2], fields[1:-1:2], strict=True):
         parts = meta.lstrip(":").split(" ")
@@ -965,6 +1014,7 @@ def _promotion_problems(
             RELEASE_PLEASE_CONFIG,
             README,
             CHANGELOG,
+            *_PROMOTION_EDITS,
         ):
             problems.append(f"{path}: not a version-bearing file")
         else:
@@ -972,14 +1022,8 @@ def _promotion_problems(
             new = _text_blob(new_blob, runner)
             if old is None or new is None:
                 problem = "binary"
-            elif path == CHANGELOG:
-                problem = None
-            elif path == RELEASE_PLEASE_CONFIG:
-                problem = _config_problem(old, new)
             else:
-                problem = _swap_problem(
-                    old, new, _line_swap(path, versioned, swap, pin)
-                )
+                problem = _content_problem(path, old, new, versioned, base, n)
             if problem:
                 problems.append(f"{path}: {problem}")
     return problems
