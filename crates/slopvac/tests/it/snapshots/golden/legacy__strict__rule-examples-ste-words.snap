@@ -365,7 +365,7 @@ expression: document
       "end_line": 1,
       "line": 1,
       "matched_text": "The operator will utilize",
-      "message": "step isn't in the imperative: The operator will utilize -- the reader can't tell whether to act now. Write it as a command",
+      "message": "modal or obligation wording: The operator will utilize -- if this is a step the reader takes, write it as a command",
       "rule_id": "core:ste-procedural.instruction-not-imperative",
       "severity": "error",
       "span": {
@@ -618,7 +618,7 @@ expression: document
       "end_line": 13,
       "line": 13,
       "matched_text": "The worker should",
-      "message": "step isn't in the imperative: The worker should -- the reader can't tell whether to act now. Write it as a command",
+      "message": "modal or obligation wording: The worker should -- if this is a step the reader takes, write it as a command",
       "rule_id": "core:ste-procedural.instruction-not-imperative",
       "severity": "error",
       "span": {
@@ -661,7 +661,7 @@ expression: document
       "end_line": 15,
       "line": 15,
       "matched_text": "The worker must",
-      "message": "step isn't in the imperative: The worker must -- the reader can't tell whether to act now. Write it as a command",
+      "message": "modal or obligation wording: The worker must -- if this is a step the reader takes, write it as a command",
       "rule_id": "core:ste-procedural.instruction-not-imperative",
       "severity": "error",
       "span": {
@@ -720,7 +720,7 @@ expression: document
       "end_line": 27,
       "line": 27,
       "matched_text": "You can delete",
-      "message": "step isn't in the imperative: You can delete -- the reader can't tell whether to act now. Write it as a command",
+      "message": "modal or obligation wording: You can delete -- if this is a step the reader takes, write it as a command",
       "rule_id": "core:ste-procedural.instruction-not-imperative",
       "severity": "error",
       "span": {

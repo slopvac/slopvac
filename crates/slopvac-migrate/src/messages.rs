@@ -634,7 +634,7 @@ pub(crate) enum MigratePhrase {
     /// Help for `--preserve-behavior`.
     #[code("migrate-help-preserve-behavior")]
     #[text(
-        "Reproduce the 2.x profile gates with the core:legacy-<profile> style, but superficial-ing-analysis is a warning under strict and normal"
+        "Reproduce the 2.x thresholds and rule levels, not the 2.x verdicts, with the core:legacy-<profile> style, but superficial-ing-analysis is a warning under strict and normal"
     )]
     HelpPreserveBehavior,
     /// Help for `--restore`.

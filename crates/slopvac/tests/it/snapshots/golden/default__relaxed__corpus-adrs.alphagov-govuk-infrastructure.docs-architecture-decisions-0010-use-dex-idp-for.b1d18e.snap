@@ -762,7 +762,7 @@ expression: document
       "end_line": 29,
       "line": 29,
       "matched_text": "This is",
-      "message": "unclear antecedent: This is -- the reader must guess what it points at. Add the noun after it.",
+      "message": "demonstrative before a verb: This is -- the reader may have to guess what it points at. If so, add the noun after it.",
       "rule_id": "core:prose-craft.unclear-antecedent",
       "severity": "warning",
       "span": {
@@ -826,7 +826,7 @@ expression: document
       "end_line": 33,
       "line": 33,
       "matched_text": "This will",
-      "message": "unclear antecedent: This will -- the reader must guess what it points at. Add the noun after it.",
+      "message": "demonstrative before a verb: This will -- the reader may have to guess what it points at. If so, add the noun after it.",
       "rule_id": "core:prose-craft.unclear-antecedent",
       "severity": "warning",
       "span": {
