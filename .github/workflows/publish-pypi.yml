@@ -279,15 +279,15 @@ jobs:
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.whl.minisig' --dir signed
           python3 scripts/release_signing.py verify-dir signed --list "$RUNNER_TEMP/signed-list"
 
-  # A stable release reaches the PyPI upload only through the provenance gate: a
-  # passed candidate tested this tree and the tag still points at this commit.
-  # A stable tag reaches the PyPI upload only through the tag ruleset check of
-  # release-provenance.yml: version tags are immutable, so the tag cannot move to other code.
-  # `require-candidate: false` skips its passed-candidate check (check-stable): the merge
-  # queue built and tested this very commit, which `verified` checks. Set it to true to
-  # bring the candidate check back.
+  # A stable tag reaches the PyPI upload only through release-provenance.yml. Its
+  # passed-candidate check (check-stable) requires a candidate of this version,
+  # rc/vX.Y.Z-rc.N, on this tree up to the version swap, whose push run of this workflow
+  # published it and whose release-candidate-smoke.yml run on main passed. Its tag ruleset
+  # check keeps version tags immutable, so the tag cannot move to other code. With
+  # `require-candidate: true` the gate fails closed: no tag, no candidate, no passed smoke
+  # run or an API error stops the upload.
   provenance:
-    name: Stable release tag ruleset
+    name: Stable release provenance
     needs: [validate, verified]
     if: >-
       ${{ needs.validate.outputs.publish == 'true' &&
@@ -298,7 +298,7 @@ jobs:
       actions: read
     uses: ./.github/workflows/release-provenance.yml
     with:
-      require-candidate: false
+      require-candidate: true
 
   # The job that uploads to PyPI holds only id-token. The prerelease job below has
   # broader rights and stays separate. No skip-existing: re-running an

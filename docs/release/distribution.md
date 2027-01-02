@@ -268,7 +268,7 @@ The repository's own jobs keep the earlier rules:
 - The sign job installs and runs no dist and no downloaded file, and edits no built artifact.
 - The `tag` job mints the release App's token with Contents write and uses it for the one `POST` that creates the tag. It reads the run's jobs and the tag with the workflow token, which holds `contents: read` and `actions: read`.
 - The tap job mints a token for `slopvac/homebrew-tap` alone, with Contents and Pull requests write, through `publish-homebrew`.
-- The stable PyPI upload is the `publish` job of `publish-pypi.yml`. It uploads the wheels of the merge queue's release build for the tag's commit, and its `provenance` job runs the tag ruleset check of `release-provenance.yml`.
+- The stable PyPI upload is the `publish` job of `publish-pypi.yml`. It uploads the wheels of the merge queue's release build for the tag's commit, and its `provenance` job runs the passed-candidate check and the tag ruleset check of `release-provenance.yml`.
 
 ## Publish order and recovery
 

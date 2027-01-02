@@ -80,62 +80,50 @@ def good_run(candidate: str, **overrides):
     return {**run, **overrides}
 
 
-# The candidate run's jobs a stable tag inherits: heavy.yml's gate (called from the job
-# `heavy`) and publish-pypi.yml's suite check.
-HEAVY_GATE_JOB = "heavy / heavy-gate"
-HEAVY_SUITES_JOB = "Heavy tier suites"
+SMOKE_RUNS_URL = re.compile(
+    r"repos/o/r/actions/workflows/release-candidate-smoke\.yml/runs\?(?P<q>.*)"
+)
 
 
-def heavy_jobs(**conclusions: str | None) -> list[dict]:
-    """The jobs of a candidate run: a build job, the heavy gate and the suite check.
-
-    ``conclusions`` maps ``gate`` or ``suites`` to that job's conclusion, or None to leave
-    the job out.
-    """
-    jobs = [{"name": "Wheels / build (x86_64)", "status": "completed", "conclusion": "success"}]
-    for key, name in (("gate", HEAVY_GATE_JOB), ("suites", HEAVY_SUITES_JOB)):
-        conclusion = conclusions.get(key, "success")
-        if conclusion is not None:
-            jobs.append({"name": name, "status": "completed", "conclusion": conclusion})
-    return jobs
-
-
-def jobs_answer(url: str, jobs: dict[int, list[dict]]) -> str:
-    """The Actions API's paged answer for ``repos/o/r/actions/runs/ID/attempts/N/jobs?...``,
-    the jobs of the attempt the run list reported, not ``filter=latest``."""
-    found = re.fullmatch(
-        r"repos/o/r/actions/runs/(?P<id>\d+)/attempts/(?P<attempt>\d+)/jobs\?(?P<q>.*)", url
-    )
-    assert found, url
-    query = dict(part.split("=") for part in found["q"].split("&"))
-    assert "filter" not in query, url
-    page, per_page = int(query["page"]), int(query["per_page"])
-    listed = [
-        {"id": n, **job}
-        for n, job in enumerate(jobs.get(int(found["id"]), heavy_jobs()), start=1)
-    ]
-    return json.dumps(
-        {"total_count": len(listed), "jobs": listed[(page - 1) * per_page : page * per_page]}
-    )
+def good_smoke(candidate: str, **overrides):
+    """A passed release-candidate-smoke.yml run that tested ``candidate``."""
+    run = {
+        "id": 100,
+        "run_attempt": 1,
+        "conclusion": "success",
+        "status": "completed",
+        "event": "workflow_dispatch",
+        "head_sha": "sha-of-main",
+        "head_branch": "main",
+        "path": ".github/workflows/release-candidate-smoke.yml",
+        "display_title": f"Release candidate smoke test {candidate}",
+    }
+    return {**run, **overrides}
 
 
-def with_jobs_endpoint(
-    runner: Callable[[list[str]], str],
-    jobs: dict[int, list[dict[str, Any]]] | None,
-    runs: list[dict[str, Any]],
+def with_smoke_endpoint(
+    runner: Callable[[list[str]], str], smoke: list[dict[str, Any]] | None
 ) -> Callable[[list[str]], str]:
-    """``runner`` with the Actions jobs endpoint answered from ``jobs`` (see jobs_answer), and
-    ``repos/o/r/actions/runs/ID`` with the run of that id in ``runs``, unchanged since the run
-    list read it."""
+    """``runner`` with the smoke workflow's run list answered from ``smoke``, page by page.
+
+    ``None`` stands for a passed smoke run of each of RC1 and RC2.
+    """
+    listed = (
+        [good_smoke(RC1, id=101), good_smoke(RC2, id=102)] if smoke is None else smoke
+    )
 
     def answer(argv):
-        if argv[:2] == ["gh", "api"] and "/jobs?" in argv[2]:
-            return jobs_answer(argv[2], jobs or {})
-        found = re.fullmatch(r"repos/o/r/actions/runs/(\d+)", argv[2]) if argv[0] == "gh" else None
-        if found:
-            (run,) = [r for r in runs if r.get("id") == int(found[1])]
-            return json.dumps(run)
-        return runner(argv)
+        found = SMOKE_RUNS_URL.fullmatch(argv[2]) if argv[:2] == ["gh", "api"] else None
+        if found is None:
+            return runner(argv)
+        query = dict(part.split("=") for part in found["q"].split("&"))
+        page, per_page = int(query["page"]), int(query["per_page"])
+        return json.dumps(
+            {
+                "total_count": len(listed),
+                "workflow_runs": listed[(page - 1) * per_page : page * per_page],
+            }
+        )
 
     return answer
 
@@ -174,11 +162,11 @@ def make_runner(
     runs: dict[str, list[dict]],
     files: dict[str, dict] | None = None,
     fail: tuple[str, ...] = (),
-    jobs: dict[int, list[dict]] | None = None,
+    smoke: list[dict] | None = None,
 ):
     """Fake git and gh. ``runs`` maps a candidate commit sha to workflow run objects.
 
-    ``jobs`` maps a run id to its jobs; a run it does not name has a passed heavy tier.
+    ``smoke`` lists the runs of the candidate smoke workflow (see with_smoke_endpoint).
 
     ``files`` maps a tree id to its files, for the diff of a candidate and a
     stable tree. A git subcommand in ``fail``, or one without data, raises the
@@ -229,7 +217,7 @@ def make_runner(
             {"workflow_runs": batch[(page - 1) * per_page : page * per_page]}
         )
 
-    return with_jobs_endpoint(runner, jobs, [run for batch in runs.values() for run in batch])
+    return with_smoke_endpoint(runner, smoke)
 
 
 STABLE_SHA = "sha-v3.0.0"
@@ -290,96 +278,64 @@ def test_a_run_must_be_the_candidate_workflow_push_run_of_that_tag_and_commit(ov
         prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
 
 
-# A stable tag runs no heavy tier of its own; it inherits the proving candidate's. A candidate
-# run that concluded success with its heavy tier or suite check skipped, failed, cancelled or
-# missing proves nothing.
-@pytest.mark.parametrize("job", ["gate", "suites"])
-@pytest.mark.parametrize("conclusion", ["skipped", "failure", "cancelled", "neutral", None])
-def test_a_candidate_run_without_a_passed_heavy_tier_does_not_prove_the_stable_tag(
-    job, conclusion
-):
-    runner = make_runner(
-        {"v3.0.0": "T1", RC1: "T1"},
-        [RC1],
-        {f"sha-{RC1}": [good_run(RC1)]},
-        jobs={1: heavy_jobs(**{job: conclusion})},
+def same_tree_runner(**kwargs):
+    """RC1 on the stable tree, with a passed publish run."""
+    return make_runner(
+        {"v3.0.0": "T1", RC1: "T1"}, [RC1], {f"sha-{RC1}": [good_run(RC1)]}, **kwargs
     )
-    name = HEAVY_GATE_JOB if job == "gate" else HEAVY_SUITES_JOB
-    with pytest.raises(ValueError, match=re.escape(f"{RC1}: run 1: {name}")):
+
+
+def test_stable_is_blocked_without_a_smoke_run_of_the_candidate():
+    with pytest.raises(ValueError, match=re.escape(f"{RC1}: no successful release-candidate")):
+        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, same_tree_runner(smoke=[]))
+
+
+# A smoke run proves a candidate only when it passed on main and its title names that tag.
+# A run from before the workflow had a run-name is titled with the workflow name alone.
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"conclusion": "failure"},
+        {"conclusion": "cancelled"},
+        {"conclusion": None, "status": "in_progress"},
+        {"event": "push"},
+        {"head_branch": "release-verify/v3.0.0"},
+        {"path": ".github/workflows/release-smoke.yml"},
+        {"display_title": f"Release candidate smoke test {RC2}"},
+        {"display_title": "Release candidate smoke test"},
+        {"display_title": f"Release candidate smoke test {RC1} "},
+    ],
+)
+def test_a_smoke_run_must_have_passed_on_main_for_that_candidate(override):
+    runner = same_tree_runner(smoke=[good_smoke(RC1, **override)])
+    with pytest.raises(ValueError, match=re.escape(f"{RC1}: no successful release-candidate")):
         prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
 
 
-def test_a_later_run_with_a_passed_heavy_tier_still_proves_the_candidate():
-    runner = make_runner(
-        {"v3.0.0": "T1", RC1: "T1"},
-        [RC1],
-        {f"sha-{RC1}": [good_run(RC1), good_run(RC1, id=2)]},
-        jobs={1: heavy_jobs(suites="skipped")},
-    )
+def test_a_passed_smoke_run_among_failed_ones_proves_the_candidate():
+    smoke = [good_smoke(RC1, id=n, conclusion="failure") for n in range(1, prov.PER_PAGE + 1)]
+    runner = same_tree_runner(smoke=[*smoke, good_smoke(RC1, id=500)])
     assert prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner) == RC1
 
 
-def test_a_candidate_run_with_two_heavy_gate_jobs_does_not_prove_the_stable_tag():
-    jobs = heavy_jobs()
-    runner = make_runner(
-        {"v3.0.0": "T1", RC1: "T1"},
-        [RC1],
-        {f"sha-{RC1}": [good_run(RC1)]},
-        jobs={1: [*jobs, jobs[1]]},
-    )
-    with pytest.raises(ValueError, match=re.escape(f"run 1: {HEAVY_GATE_JOB} is listed 2 times")):
-        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
-
-
-def test_a_candidate_job_list_shorter_than_its_total_fails_closed():
-    inner = make_runner({"v3.0.0": "T1", RC1: "T1"}, [RC1], {f"sha-{RC1}": [good_run(RC1)]})
+def test_a_smoke_run_list_shorter_than_its_total_fails_closed():
+    inner = same_tree_runner()
 
     def runner(argv):
         text = inner(argv)
-        if argv[0] != "gh" or "/jobs?" not in argv[2]:
+        if argv[0] != "gh" or SMOKE_RUNS_URL.fullmatch(argv[2]) is None:
             return text
         body = json.loads(text)
-        body["total_count"] = len(body["jobs"]) + 1
+        body["total_count"] = len(body["workflow_runs"]) + 1
         return json.dumps(body)
 
     with pytest.raises(ValueError, match="total_count"):
         prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
 
 
-# The run list reported attempt 1, completed and successful; before the jobs are read, a rerun
-# starts attempt 2. `filter=latest` would list attempt 2's jobs: the heavy jobs done and
-# green, another job still running. The gate reads attempt 1's jobs, then reads the run again.
-RERUN_STATES = {
-    "attempt 2 in progress": {"run_attempt": 2, "status": "in_progress", "conclusion": None},
-    "attempt 2 failed": {"run_attempt": 2, "conclusion": "failure"},
-    "attempt 1 no longer successful": {"conclusion": "failure"},
-}
-
-
-@pytest.mark.parametrize("current", list(RERUN_STATES.values()), ids=list(RERUN_STATES))
-def test_a_rerun_after_the_run_list_does_not_mix_two_attempts(current):
-    runs = {f"sha-{RC1}": [good_run(RC1)]}
-    inner = make_runner({"v3.0.0": "T1", RC1: "T1"}, [RC1], runs)
-    latest = [*heavy_jobs(), {"name": "Sign", "status": "in_progress", "conclusion": None}]
-
-    def runner(argv):
-        if argv[0] == "gh" and argv[2].startswith("repos/o/r/actions/runs/1/jobs?"):
-            body = {"total_count": len(latest), "jobs": [{"id": n, **j} for n, j in enumerate(latest)]}
-            return json.dumps(body)
-        if argv[0] == "gh" and argv[2] == "repos/o/r/actions/runs/1":
-            return json.dumps({**good_run(RC1), **current})
-        return inner(argv)
-
-    with pytest.raises(ValueError, match=re.escape(f"{RC1}: run 1: attempt 1 is no longer")):
-        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
-
-
-@pytest.mark.parametrize("attempt", [None, "1", True])
-def test_a_candidate_run_without_an_integer_attempt_fails_closed(attempt):
-    runner = make_runner(
-        {"v3.0.0": "T1", RC1: "T1"}, [RC1], {f"sha-{RC1}": [good_run(RC1, run_attempt=attempt)]}
-    )
-    with pytest.raises(ValueError, match="run_attempt"):
+def test_a_smoke_run_without_a_publish_run_proves_nothing():
+    runner = make_runner({"v3.0.0": "T1", RC1: "T1"}, [RC1], {})
+    with pytest.raises(ValueError, match=re.escape(f"{RC1}: no successful publish-pypi.yml")):
         prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
 
 
@@ -1176,7 +1132,7 @@ def _git_repo(path: Path, candidate: dict, stable: dict) -> Callable:
         runs = [good_run(RC2, head_sha=candidate_sha)] if page == 1 else []
         return json.dumps({"workflow_runs": runs})
 
-    return with_jobs_endpoint(runner, {}, [good_run(RC2, head_sha=candidate_sha)])
+    return with_smoke_endpoint(runner, None)
 
 
 @pytest.fixture

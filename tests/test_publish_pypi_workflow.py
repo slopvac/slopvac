@@ -5,7 +5,6 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -14,10 +13,11 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tests.workflow_expr import evaluate
+from tests.workflow_expr import evaluate, render
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "publish-pypi.yml"
+SMOKE_WORKFLOW = ROOT / ".github" / "workflows" / "release-candidate-smoke.yml"
 SCRIPT = ROOT / "scripts" / "release_provenance.py"
 SPEC = importlib.util.spec_from_file_location("release_provenance", SCRIPT)
 assert SPEC is not None and SPEC.loader is not None
@@ -205,6 +205,20 @@ def run_the_workflow_would_record(event: str = "push") -> dict:
     }
 
 
+def smoke_run_the_workflow_would_record() -> dict:
+    """The fields of the API run that a passed smoke test of the candidate tag produces."""
+    title = yaml.safe_load(SMOKE_WORKFLOW.read_text(encoding="utf-8"))["run-name"]
+    return {
+        "id": 8,
+        "event": "workflow_dispatch",
+        "status": "completed",
+        "conclusion": "success",
+        "head_branch": "main",
+        "path": SMOKE_WORKFLOW.relative_to(ROOT).as_posix(),
+        "display_title": render(title, {"inputs.tag": CANDIDATE_TAG}),
+    }
+
+
 def gate_runner(runs: list[dict]):
     def runner(argv):
         if argv[:2] == ["git", "tag"]:
@@ -212,17 +226,9 @@ def gate_runner(runs: list[dict]):
         if argv[:2] == ["git", "rev-parse"]:
             return "tree1" if argv[2].endswith("^{tree}") else SHA
         assert argv[:2] == ["gh", "api"]
-        if "/jobs?" in argv[2]:
-            # The jobs check-stable reads of a passed candidate. publish-pypi.yml passes
-            # `require-candidate: false`, so a stable tag runs no check-stable now.
-            names = ["Heavy tier suites", "heavy / heavy-gate"]
-            jobs = [{"id": n, "name": name, "conclusion": "success"} for n, name in enumerate(names)]
-            return json.dumps({"total_count": len(jobs), "jobs": jobs})
-        # The gate reads the run again after its jobs: still the attempt it listed.
-        found = re.fullmatch(r"repos/o/r/actions/runs/(\d+)", argv[2])
-        if found:
-            (run,) = [r for r in runs if r["id"] == int(found[1])]
-            return json.dumps(run)
+        if "/workflows/release-candidate-smoke.yml/runs?" in argv[2]:
+            smoke = [smoke_run_the_workflow_would_record()]
+            return json.dumps({"total_count": len(smoke), "workflow_runs": smoke})
         return json.dumps({"workflow_runs": runs})
 
     return runner

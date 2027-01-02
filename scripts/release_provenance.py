@@ -5,9 +5,9 @@ A candidate is an ``rc/vX.Y.Z-rc.N`` tag cut on demand. A stable ``vX.Y.Z`` tag
 may publish only when a passed candidate for the same version tested the tree
 being promoted: the same tree, or one that differs only in the changelog and in
 the files release-please versions, where each changed line swaps the
-candidate's version for ``X.Y.Z``. Both publish from publish-pypi.yml. A stable tag
-runs no heavy tier and inherits the candidate's: the passed run must list a successful
-``heavy / heavy-gate`` and ``Heavy tier suites`` job (CANDIDATE_JOBS).
+candidate's version for ``X.Y.Z``. A candidate has passed when its tag's push run of
+publish-pypi.yml succeeded at the tag's commit, which published it, and a run of
+release-candidate-smoke.yml on main, titled with the tag, succeeded (SMOKE_WORKFLOW).
 
 Subcommands:
   parse-tag TAG
@@ -20,8 +20,8 @@ Subcommands:
       version; exit 1 when the manifest has neither
   check-stable TAG --repo OWNER/NAME --sha SHA
       exit 0 when TAG points at SHA (the commit the workflow runs on) and a
-      passed candidate tested that tree, up to the version swap described above,
-      with its heavy tier and suite check successful, not skipped
+      passed candidate tested that tree, up to the version swap described above;
+      exit 1 for anything else, an API or git error included
   verify-tag TAG SHA
       exit 0 when TAG on the remote still resolves to SHA; run it right before
       publishing, so a tag moved after the check cannot be released
@@ -636,75 +636,47 @@ def _run_proves(run: dict, candidate: str, sha: str) -> bool:
     )
 
 
-# The jobs of the proving candidate run that must each be listed once in the attempt the run list
-# reported and have concluded success. A stable tag runs no heavy tier of its own: it inherits the
-# candidate's. `heavy / heavy-gate` is heavy.yml's gate (scope full, every shipped target),
-# called from publish-pypi.yml's job `heavy`; "Heavy tier suites" is that workflow's check
-# that each Rust suite the release gate once ran passed a test there. A run concludes success
-# with a skipped job, so the run's own conclusion does not show either.
-CANDIDATE_JOBS = ("heavy / heavy-gate", "Heavy tier suites")
+# The workflow that installs a published candidate's signed archives and wheels on every
+# distribution target. It is dispatched on main with the tag as input, so its run-name puts
+# the tag in the run's title: that title is how a run names the candidate it tested. A run
+# fails unless the tag is a candidate tag with a published prerelease. Candidate tags are
+# immutable (the pinned `tags: release tags immutable` ruleset, which the stable release also
+# checks), so the tag still names the commit that run installed.
+SMOKE_WORKFLOW = "release-candidate-smoke.yml"
+SMOKE_TITLE = "Release candidate smoke test {tag}"
 
 
-def _inherited_job_problems(
-    run: dict[str, Any], candidate: str, sha: str, repo: str, runner: Runner
-) -> list[str]:
-    """Why ``run`` lacks a successful job of each name in CANDIDATE_JOBS; empty when not.
-
-    The jobs come from the attempt the run list reported, not from `filter=latest`, which
-    would follow a rerun that started after that list was read. The run is read again after
-    its jobs, and the jobs count only while that attempt is still its current one, completed
-    with success (``_run_proves``). Raises ``ValueError`` when the run's job list cannot be
-    read in full.
-    """
-    run_id, attempt = run.get("id"), run.get("run_attempt")
-    if type(run_id) is not int:
-        raise ValueError(f"cannot read a candidate run: its id is {run_id!r}")
-    if type(attempt) is not int:
-        raise ValueError(f"cannot read candidate run {run_id}: its run_attempt is {attempt!r}")
-    jobs = _read_pages(
-        runner,
-        f"repos/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs",
-        "jobs",
-        f"the jobs of run {run_id} attempt {attempt}",
+def _smoke_proves(run: dict, candidate: str) -> bool:
+    """A smoke run proves a candidate only when it is a passed dispatch on main of that tag."""
+    return (
+        run.get("conclusion") == "success"
+        and run.get("status") == "completed"
+        and run.get("event") == "workflow_dispatch"
+        and run.get("head_branch") == "main"
+        and run.get("path") == f".github/workflows/{SMOKE_WORKFLOW}"
+        and run.get("display_title") == SMOKE_TITLE.format(tag=candidate)
     )
-    problems: list[str] = []
-    for name in CANDIDATE_JOBS:
-        found = [job for job in jobs if job.get("name") == name]
-        if len(found) != 1:
-            problems.append(f"run {run_id}: {name} is listed {len(found)} times, not once")
-        elif found[0].get("conclusion") != "success":
-            problems.append(
-                f"run {run_id}: {name} concluded {found[0].get('conclusion')}, not success"
-            )
-    current = _get(runner, f"repos/{repo}/actions/runs/{run_id}", f"run {run_id}")
-    if not (
-        isinstance(current, dict)
-        and type(current.get("run_attempt")) is int
-        and current["run_attempt"] == attempt
-        and _run_proves(current, candidate, sha)
-    ):
-        problems.append(
-            f"run {run_id}: attempt {attempt} is no longer its current completed, "
-            "successful attempt"
-        )
-    return problems
 
 
 def _candidate_run_problems(candidate: str, sha: str, repo: str, runner: Runner) -> list[str]:
-    """Why no run of the candidate workflow proves ``candidate`` at ``sha``; empty when one does.
+    """Why ``candidate`` at ``sha`` has not passed; empty when it has.
 
-    A run proves it when it is that tag's successful push run (``_run_proves``) and it lists a
-    successful job of each name in CANDIDATE_JOBS.
+    It passed when its tag's push run of the candidate workflow succeeded at ``sha``
+    (``_run_proves``) and a run of SMOKE_WORKFLOW tested it (``_smoke_proves``). Raises
+    ``ValueError`` when the smoke runs cannot be read in full.
     """
-    passed = [
-        run for run in _candidate_runs(repo, sha, runner) if _run_proves(run, candidate, sha)
-    ]
-    if not passed:
+    if not any(_run_proves(run, candidate, sha) for run in _candidate_runs(repo, sha, runner)):
         return [f"{candidate}: no successful {CANDIDATE_WORKFLOW} run of that tag at {sha}"]
-    inherited = [_inherited_job_problems(run, candidate, sha, repo, runner) for run in passed]
-    if any(not found for found in inherited):
-        return []
-    return [f"{candidate}: {found}" for found in inherited[0]]
+    smoke = _read_pages(
+        runner,
+        f"repos/{repo}/actions/workflows/{SMOKE_WORKFLOW}/runs"
+        "?event=workflow_dispatch&branch=main&status=completed",
+        "workflow_runs",
+        f"the runs of {SMOKE_WORKFLOW}",
+    )
+    if not any(_smoke_proves(run, candidate) for run in smoke):
+        return [f"{candidate}: no successful {SMOKE_WORKFLOW} run on main for that tag"]
+    return []
 
 
 def _collect_pages(fetch_page: Callable[[int], list], what: str) -> list:
