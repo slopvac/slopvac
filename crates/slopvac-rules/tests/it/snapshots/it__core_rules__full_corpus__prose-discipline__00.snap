@@ -2,7 +2,6 @@
 source: crates/slopvac-rules/tests/it/core_rules.rs
 expression: out
 ---
-32	core:prose-discipline.trailing-participle-clause	30..40	", ensuring"
 170	core:prose-discipline.trailing-participle-clause	37..46	", missing"
 217	core:prose-discipline.phrasal-verb	6..15	"dive into"
 219	core:prose-discipline.phrasal-verb	6..12	"unpack"
@@ -30,13 +29,6 @@ expression: out
 700	core:prose-discipline.frozen-verb	13..34	"performs a validation"
 702	core:prose-discipline.frozen-verb	0..17	"Do a verification"
 704	core:prose-discipline.frozen-verb	9..28	"provides protection"
-850	core:prose-discipline.trailing-participle-clause	35..46	",\u{a0}ensuring"
-851	core:prose-discipline.trailing-participle-clause	40..52	",\u{3000}ensuring"
-855	core:prose-discipline.trailing-participle-clause	42..52	", ensuring"
-856	core:prose-discipline.trailing-participle-clause	31..42	", enſuring"
-857	core:prose-discipline.trailing-participle-clause	31..41	", ensuring"
-858	core:prose-discipline.trailing-participle-clause	35..45	", ensuring"
-859	core:prose-discipline.trailing-participle-clause	40..50	", ensuring"
 1622	core:prose-discipline.phrasal-verb	6..15	"DIVE INTO"
 1623	core:prose-discipline.phrasal-verb	6..15	"Dive Into"
 1624	core:prose-discipline.phrasal-verb	6..15	"DIVE INTO"

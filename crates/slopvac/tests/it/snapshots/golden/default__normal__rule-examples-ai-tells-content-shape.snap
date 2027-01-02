@@ -166,12 +166,12 @@ expression: document
       "budget": 0.8,
       "category": "prose-discipline",
       "errors": 0,
-      "findings": 1,
+      "findings": 0,
       "gating_per_100_words": -0.0,
       "over_budget": false,
-      "per_100_words": 0.694,
-      "score": 98.3,
-      "suggestions": 1,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "suggestions": 0,
       "warnings": 0
     },
     {
@@ -438,22 +438,6 @@ expression: document
       }
     },
     {
-      "ai_signal": "none",
-      "category": "prose-discipline",
-      "column": 31,
-      "end_column": 41,
-      "end_line": 17,
-      "line": 17,
-      "matched_text": ", ensuring",
-      "message": "trailing participle clause: , ensuring -- consider a separate sentence if the clause adds a claim.",
-      "rule_id": "core:prose-discipline.trailing-participle-clause",
-      "severity": "suggestion",
-      "span": {
-        "end": 274,
-        "start": 264
-      }
-    },
-    {
       "ai_signal": "weak",
       "category": "ai-tells-content-shape",
       "column": 12,
@@ -603,23 +587,23 @@ expression: document
     "reasons": [
       "5 error(s), limit 0",
       "6.60 severity-weighted findings per 100 words, budget 3.0",
-      "score 40.3, minimum 70.0"
+      "score 42.0, minimum 70.0"
     ]
   },
   "paragraphs": 24,
   "path": "rule-examples-ai-tells-content-shape.md",
-  "per_100_words": 10.417,
+  "per_100_words": 9.722,
   "profile": "normal",
   "prose": {
     "errors": 0,
-    "findings": 3,
-    "per_100_words": 2.083,
+    "findings": 2,
+    "per_100_words": 1.389,
     "warnings": 2
   },
-  "score": 40.3,
+  "score": 42.0,
   "sentences": 25,
-  "suggestions": 1,
-  "total_findings": 15,
+  "suggestions": 0,
+  "total_findings": 14,
   "unchecked": [],
   "warnings": 9,
   "words": 144

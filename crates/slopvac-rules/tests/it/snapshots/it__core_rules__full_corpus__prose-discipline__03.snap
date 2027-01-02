@@ -3,9 +3,6 @@ source: crates/slopvac-rules/tests/it/core_rules.rs
 expression: out
 ---
 4583	core:prose-discipline.trailing-participle-clause	8..16	", naming"
-4639	core:prose-discipline.trailing-participle-clause	24..38	", highlighting"
-4641	core:prose-discipline.trailing-participle-clause	32..42	", allowing"
-4643	core:prose-discipline.trailing-participle-clause	24..39	", demonstrating"
 4910	core:prose-discipline.bidirectional-hedge	8..38	"should help, although they can"
 4912	core:prose-discipline.bidirectional-hedge	12..53	"tends to shrink files, while it sometimes"
 4914	core:prose-discipline.frozen-verb	0..15	"Make a decision"
@@ -19,13 +16,6 @@ expression: out
 4930	core:prose-discipline.phrasal-verb	17..28	"reached out"
 4932	core:prose-discipline.phrasal-verb	10..17	"unpacks"
 4934	core:prose-discipline.phrasal-verb	0..8	"Kick off"
-4999	core:prose-discipline.trailing-participle-clause	27..42	",\u{a0}highlighting"
-5000	core:prose-discipline.trailing-participle-clause	30..46	",\u{3000}highlighting"
-5004	core:prose-discipline.trailing-participle-clause	32..46	", highlighting"
-5005	core:prose-discipline.trailing-participle-clause	27..41	", highlighting"
-5006	core:prose-discipline.trailing-participle-clause	25..39	", highlighting"
-5007	core:prose-discipline.trailing-participle-clause	29..43	", highlighting"
-5008	core:prose-discipline.trailing-participle-clause	34..48	", highlighting"
 5541	core:prose-discipline.marketing-lexicon	21..31	"EFFORTLESS"
 5542	core:prose-discipline.marketing-lexicon	21..31	"Effortless"
 5543	core:prose-discipline.marketing-lexicon	21..31	"EFFORTLESS"

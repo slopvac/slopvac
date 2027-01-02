@@ -1116,6 +1116,7 @@ def test_an_added_rule_follows_the_2x_rules_with_its_what_and_why_after_the_mess
     [
         ({"id": "rule-a"}, "added rule's id"),
         ({"what": " "}, "nonblank what"),
+        ({"pattern": "x{{listed:cat.rule-a}}"}, "not a rule that lists words"),
     ],
 )
 def test_a_malformed_added_rule_fails(

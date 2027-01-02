@@ -131,10 +131,10 @@ expression: "run_record(code, &summary)"
       {
         "category": "prose-discipline",
         "errors": 10,
-        "findings": 26,
-        "per_100_words": 0.168,
+        "findings": 25,
+        "per_100_words": 0.161,
         "score": 98.0,
-        "suggestions": 3,
+        "suggestions": 2,
         "warnings": 13
       },
       {
@@ -275,17 +275,17 @@ expression: "run_record(code, &summary)"
     ],
     "documents": 47,
     "errors": 144,
-    "findings": 508,
+    "findings": 507,
     "passed": false,
-    "per_100_words": 3.277,
+    "per_100_words": 3.271,
     "prose": {
       "errors": 118,
-      "findings": 345,
-      "per_100_words": 2.226,
+      "findings": 344,
+      "per_100_words": 2.219,
       "warnings": 224
     },
-    "score": 92.0,
-    "suggestions": 16,
+    "score": 92.1,
+    "suggestions": 15,
     "warnings": 348,
     "words": 15500
   }

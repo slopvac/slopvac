@@ -1,7 +1,7 @@
 //! `core:prose-discipline.trailing-participle-clause` from the shipped core data: the decided
 //! edge cases of its tag condition, one row each, and its level. The rule flags a trailing `-ing`
 //! clause: a finite or base verb earlier in the sentence, then a comma, optional adverbs and a
-//! token the tagger reads as `VBG`.
+//! token the tagger reads as `VBG`. It skips the verbs that superficial-ing-analysis lists.
 #![allow(
     clippy::panic,
     clippy::unwrap_used,
@@ -31,19 +31,10 @@ fn findings(engine: &Engine, markdown: &str) -> Vec<(String, Severity)> {
 /// test runs them all on one engine, and the rows that fire show that the rule is loaded, so a
 /// silent row fails only on its own exclusion.
 const EDGE_CASES: &[(&str, &[&str])] = &[
-    // A present (`VBZ`), past (`VBD`), modal (`MD`) or imperative (`VB`) verb before the comma,
-    // whether or not the `-ing` word is on the list of superficial-ing-analysis.
-    (
-        "The gate reads one config file, ensuring reliability.",
-        &[", ensuring"],
-    ),
+    // A present (`VBZ`), past (`VBD`), modal (`MD`) or imperative (`VB`) verb before the comma.
     (
         "The job runs every night, keeping the cache warm.",
         &[", keeping"],
-    ),
-    (
-        "The job runs every night, showcasing the new scheduler.",
-        &[", showcasing"],
     ),
     (
         "We moved the job to a worker, freeing the main host.",
@@ -56,6 +47,22 @@ const EDGE_CASES: &[(&str, &[&str])] = &[
     (
         "Run the tests first, keeping the cache warm.",
         &[", keeping"],
+    ),
+    // A verb that superficial-ing-analysis lists is that rule's finding, so this rule is silent.
+    ("The gate reads one config file, ensuring reliability.", &[]),
+    (
+        "The job runs every night, showcasing the new scheduler.",
+        &[],
+    ),
+    (
+        "The team will ship the fix, paving the way for plugins.",
+        &[],
+    ),
+    // `making it` is on the list; `making` alone is not.
+    ("The step adds a cache, making it faster.", &[]),
+    (
+        "The step adds a cache, making the build faster.",
+        &[", making"],
     ),
     // Adverbs between the comma and the `-ing` word are part of the match.
     (
