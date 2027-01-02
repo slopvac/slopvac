@@ -34,7 +34,9 @@ prek reads the same file, so `prek run` and `pre-commit run` behave the same.
 
 The hook has no pinned tool version. The `rev` selects the hook definition, and the binary on `PATH` selects the rules. Pin the binary version in your tool manager, for example with `mise`.
 
-`--profile` is removed in 3.0, and the CLI has no per-command style option. The `slopvac-strict` hook is removed with it. To keep the 2.x strict gate for every rule but one, add both keys to `slopvac.toml`: `profile = "strict"` sets the thresholds (density 1.5, minimum score 85), and `styles = ["core:legacy-strict"]` sets the 2.x category and rule levels. The exception: `core:legacy-strict` and `core:legacy-normal` report `ai-tells-content-shape.superficial-ing-analysis` as a `warning` rather than an `error`, so a run that 2.x failed for that rule can pass. The reason is in [profiles.md](contract/profiles.md), section 1.
+`--profile` is removed in 3.0, and the CLI has no per-command style option. The `slopvac-strict` hook is removed with it. To keep the 2.x strict thresholds and the 2.x level of every rule but one, add both keys to `slopvac.toml`. `profile = "strict"` sets the thresholds (density 1.5, minimum score 85), and `styles = ["core:legacy-strict"]` sets the 2.x category and rule levels. The exception: `core:legacy-strict` and `core:legacy-normal` report `ai-tells-content-shape.superficial-ing-analysis` as a `warning` rather than an `error`, so a run that 2.x failed for that rule can pass. The reason is in [profiles.md](contract/profiles.md), section 1.
+
+The two keys keep levels and thresholds, not the 2.x verdicts. Rules that read part-of-speech tags in 3.x, such as `ste-verbs.passive-voice`, report findings that 2.x missed. Under `strict`, `The tree was struck.` gets a `passive-voice` error and exits 1, so a run that 2.x passed can fail. The [migration guide](migrate-2-to-3.md) names these rules.
 
 The style alone leaves the `normal` thresholds (density 3.0, minimum score 70). `slopvac migrate --preserve-behavior` writes both keys from the profile in your 2.x config, which is `normal` when the config sets none.
 

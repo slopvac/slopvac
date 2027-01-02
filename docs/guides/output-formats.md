@@ -5,7 +5,7 @@ order: 40
 
 # Choose an output format
 
-`slopvac lint` writes one report per run, in the format you pick. This page helps you match a format to the person or tool that reads the report. The field-level contract of the report is [lint-report.md](../contract/lint-report.md), and the [command-line reference](../reference/cli.md) lists the flags.
+`slopvac lint` writes one report per run, in the format you pick. Some runs stop before the report exists, such as on a usage error or on standard input that is not UTF-8. Such a run leaves standard output empty and prints the reason on standard error, so a script checks the exit status before it parses the output. This page helps you match a format to the person or tool that reads the report. The field-level contract of the report is [lint-report.md](../contract/lint-report.md), and the [command-line reference](../reference/cli.md) lists the flags.
 
 ## Pick a format
 

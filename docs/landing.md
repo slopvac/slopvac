@@ -77,7 +77,7 @@ When a setting is not enough, a plugin adds rules, formats or reports. Plugins s
 
 ### Plugin trust
 
-slopvac loads an external data or code plugin only after you trust it. The built-in `core` plugin needs no trust. Run `slopvac plugins trust <id>` locally, or name a portable hash in `SLOPVAC_TRUST` in CI. For a data plugin read in place, that is the `env_hash` that `slopvac plugins list --format json` prints, not the local trust hash; [Lint in CI](guides/ci.md) covers the other kinds. A code plugin and an installed data plugin are trusted by content hash, so a change needs trust again. A data plugin read in place from a project directory is trusted by its location, so an edit needs no new trust. `plugins sync` and `plugins update` never record trust.
+slopvac loads an external data or code plugin only after you trust it. The built-in `core` plugin needs no trust. Run `slopvac plugins trust <id>` locally. In CI, name the portable hash of a data plugin in `SLOPVAC_TRUST`. For a data plugin read in place, that is the `env_hash` that `slopvac plugins list --format json` prints, not the local trust hash; [Lint in CI](guides/ci.md) covers installed data plugins. A code plugin has no portable hash: its hash covers the install path and the `PATH`, and no saved hash matches a fresh runner when the plugin receives an environment value. [Code plugins in CI](ci/github-action.md#code-plugins) says which runners can approve one. A code plugin and an installed data plugin are trusted by content hash, so a change needs trust again. A data plugin read in place from a project directory is trusted by its location, so an edit needs no new trust. `plugins sync` and `plugins update` never record trust.
 
 ```toml
 # slopvac.toml

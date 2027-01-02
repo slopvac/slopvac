@@ -280,16 +280,25 @@ slopvac prime review   # at hand-off
 ```
 
 `prime write` prints the documentation contract and the writing rules. `prime configure --level full`
-prints the genre table. `prime review` prints the review
-workflow. The agent lints first, answers the judgment checklist for the genre, and checks factual
-claims against the source. The agent's own model runs that review. `prime` prints the workflow and
-does not call a model. Set `[guidance] level` in `slopvac.toml` to change the detail of each topic. A
-`.slopvac/PRIME.md` file adds project notes after a topic, labeled as data.
+prints the genre table. `prime review` prints the review workflow: lint first, answer the judgment
+checklist for the genre, and check factual claims against the source. The workflow asks for a
+reviewer other than the author, such as a subagent on a model that differs from the author's.
+`[guidance] review_depth = "self"` in `slopvac.toml` is the explicit exception: the author reviews its
+own change. `prime` only prints instructions and calls no model. Set `[guidance] level` to change the
+detail of each topic. A `.slopvac/PRIME.md` file adds project notes after a topic, labeled as data.
 
-`slopvac review` is a separate command. It sends a revision and its original to a second model, the
-reviewer, through the provider plugin that `[review] provider` names. `--type` picks the review
-type (`auto`, `mechanical`, `update` or `rewrite`), and `--reviewer-model` names a model that should
-differ from the author's. Preview the exact payload with `--dry-run`, which calls no provider:
+`slopvac review` is a separate command. It plans the review of a revision and, for a type that needs
+one, calls the reviewer model through the provider plugin that `[review] provider` names. What the
+provider receives depends on `--type` (`auto` picks the least type that covers the change):
+
+- `mechanical` has an empty payload: lint and the claims diff are the whole review.
+- `update` sends each changed passage with its original, each added sentence and each deleted
+  sentence.
+- `rewrite` sends the original and the revised documents whole.
+
+No provider is called for `mechanical`, for a payload with no items, or under `--dry-run`.
+`--reviewer-model` names a model that should differ from the author's. Preview the exact payload
+with `--dry-run`:
 
 ```sh
 slopvac review --original before.md after.md --dry-run
@@ -415,8 +424,16 @@ Only `plugins trust` records trust. What a record covers depends on the plugin:
   A later edit to its files needs no new trust, so the record does not vouch for the contents.
 
 In CI, a `SLOPVAC_TRUST` variable that a person wrote into the CI configuration authorizes the run
-that reads it and stores no record. For a project folder it names the plugin id and the path, and it
-authorizes whatever folder stands at that path in the checkout. `plugins sync` and `plugins update`
+that reads it and stores no record. What the hash covers depends on the plugin:
+
+- For an in-place **data** plugin in a project folder, the hash names the plugin id and the path. It
+  authorizes whatever folder stands at that path in the checkout.
+- A **code** plugin gets no path-only pin. Its hash covers its files, its install path and its
+  `PATH`, so the run refuses it until a hash for that exact tree and runner matches. On a fresh
+  runner no hash matches a code plugin that receives an environment value; see
+  [Code plugins](docs/ci/github-action.md#code-plugins).
+
+`plugins sync` and `plugins update`
 record no trust, and an agent records none on your behalf. `plugins new`, `validate`, `test`, and
 `publish` build and release your own plugins.
 
