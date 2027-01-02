@@ -119,6 +119,13 @@ MINTED_WRITERS = [
         (("Publish the draft release", "env", "GH_TOKEN"),),
     ),
     Writer(
+        "publish-ts-sdk.yml",
+        "release",
+        "release-token",
+        ("contents",),
+        (("Publish the draft release", "env", "GH_TOKEN"),),
+    ),
+    Writer(
         "release-please.yml",
         "release-please",
         "app-token",

@@ -1144,6 +1144,21 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - Revisit when crates.io accepts a trusted publisher before the crate exists; then drop the input.
 - Source: [`publish-crates.yml`](../.github/workflows/publish-crates.yml), [maintainer setup](release/maintainer-setup.md#the-crates-io-environment)
 
+### Short-lived npm token for the first publish
+
+- Departure: A short-lived npm access token, the `NPM_TOKEN` secret of the `npm` environment, given only to the first publish of each TypeScript SDK package
+- Standard: Standing credentials for CI writes: the token rule in the [Supply chain](#supply-chain-and-documentation) section, and Trusted Publishing (OIDC) as the standing path
+- Reason:
+  - npm configures a trusted publisher in the settings of a package that exists, so the first publish of a package needs a token ([npm/cli#8544](https://github.com/npm/cli/issues/8544)).
+  - GitHub App tokens do not apply to npm.
+  - Alternatives considered: a manual `npm publish` from a laptop (rejected: it skips the verified build, the tag check and the approval), and a standing token (rejected: it outlives the need).
+  - Conditions: the token has the shortest expiry npm offers, lives only in the protected environment, and the owner revokes it and deletes the secret after the first publish.
+  - After that every publish authenticates through trusted publishing, and `scripts/publish.mjs` strips every token from the environment of a publish of an existing package.
+  - Residual risk: until revoked, an approved run on a release tag can make a first publish with the token.
+  - Scope: the `npm` job of `publish-ts-sdk.yml`.
+  - Revisit when npm accepts a trusted publisher before the package exists.
+- Source: [`publish-ts-sdk.yml`](../.github/workflows/publish-ts-sdk.yml), [`publish.mjs`](../packages/slopvac-plugin-ts/scripts/publish.mjs), [maintainer setup](release/maintainer-setup.md#npm-trusted-publishing)
+
 ### GITHUB_TOKEN packages: write for GHCR pushes
 
 - Departure: `GITHUB_TOKEN` with job-scoped `packages: write` for GHCR pushes

@@ -383,6 +383,7 @@
       ],
       "exclude-paths": [
         "packages/slopvac-plugin",
+        "packages/slopvac-plugin-ts",
         "plugins/terms"
       ]
     },
@@ -401,6 +402,40 @@
           "type": "toml",
           "path": "/uv.lock",
           "jsonpath": "$.package[?(@.name.value=='slopvac-plugin')].version"
+        }
+      ]
+    },
+    "packages/slopvac-plugin-ts": {
+      "release-type": "node",
+      "package-name": "@slopvac/plugin",
+      "component": "slopvac-plugin-ts",
+      "include-component-in-tag": true,
+      "changelog-path": "CHANGELOG.md",
+      "draft": true,
+      "force-tag-creation": true,
+      "make-latest": false,
+      "pull-request-title-pattern": "chore: release${component} ${version}",
+      "initial-version": "0.1.0",
+      "extra-files": [
+        {
+          "type": "json",
+          "path": "npm/darwin-arm64/package.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "npm/linux-arm64-gnu/package.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "npm/linux-x64-gnu/package.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "npm/linux-x64-musl/package.json",
+          "jsonpath": "$.version"
         }
       ]
     },
