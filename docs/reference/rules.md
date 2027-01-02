@@ -2494,7 +2494,7 @@ Use simple tenses only
 - **Ships as.** off (error when enabled)
 - **Scope.** sentence
 - **What.** Flags a perfect, progressive or future-perfect verb construction.
-- **Why.** Perfect and progressive tenses stack helper verbs in front of the main verb. They are hard for non-native readers and translators, and a simple tense carries the same fact.
+- **Why.** Perfect and progressive tenses stack helper verbs in front of the main verb, which is hard for non-native readers and translators. A simple tense often carries the same fact. When the tense also carries a time, such as a deadline, keep that time in the rewrite.
 - **Fix.** Rewrite the verb in the simple present, past or future tense.
 - **Suppressible with.** `quotation`, `code-span`, `changelog-entry`, `status-report`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 3.2

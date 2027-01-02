@@ -70,7 +70,7 @@
       "name": "Use simple tenses only",
       "message": "complex verb construction \"{match}\" -- stacked tenses are hard to parse and translate. Use the simple present, past or future",
       "what": "Flags a perfect, progressive or future-perfect verb construction.",
-      "why": "Perfect and progressive tenses stack helper verbs in front of the main verb. They are hard for non-native readers and translators, and a simple tense carries the same fact.",
+      "why": "Perfect and progressive tenses stack helper verbs in front of the main verb, which is hard for non-native readers and translators. A simple tense often carries the same fact. When the tense also carries a time, such as a deadline, keep that time in the rewrite.",
       "severity": "error",
       "scope": "sentence",
       "match": {
@@ -196,7 +196,8 @@
         },
         {
           "bad": "By the next release, the flag will have been removed.",
-          "good": "Version 4.0 removes the flag."
+          "good": "The flag goes away by the next release.",
+          "note": "The rewrite keeps the deadline: the flag is gone at the next release or earlier."
         }
       ],
       "fix": "Rewrite the verb in the simple present, past or future tense.",
