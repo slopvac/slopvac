@@ -10,22 +10,10 @@
 
 use crate::common;
 
-use slopvac_engine::{Engine, Input};
+use slopvac_engine::Engine;
 use slopvac_model::Severity;
 
 const RULE: &str = "core:ai-tells-content-shape.superficial-ing-analysis";
-
-/// The matches of the rule on `markdown`, with their levels.
-fn findings(engine: &Engine, markdown: &str) -> Vec<(String, Severity)> {
-    engine
-        .lint(&Input::markdown("a.md", markdown))
-        .unwrap()
-        .findings
-        .iter()
-        .filter(|f| f.rule_id().as_str() == RULE)
-        .map(|f| (f.matched_text().to_owned(), f.severity()))
-        .collect()
-}
 
 /// Each input and the texts it must match. The rows that fire show that the rule is loaded, so
 /// a silent row fails only on its own exclusion.
@@ -77,7 +65,7 @@ fn matches_the_listed_verbs_after_a_comma_at_error() {
     let failures: Vec<String> = CASES
         .iter()
         .filter_map(|(input, want)| {
-            let got = findings(&engine, input);
+            let got = common::rule_matches(&engine, RULE, input);
             let want: Vec<(String, Severity)> = want
                 .iter()
                 .map(|m| ((*m).to_owned(), Severity::Error))

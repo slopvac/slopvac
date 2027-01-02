@@ -19,7 +19,7 @@ use std::sync::{PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use serde_json::{Value, json};
 use slopvac_engine::rst::RstOptions;
-use slopvac_engine::{CategoryDials, Engine, Level, Settings};
+use slopvac_engine::{CategoryDials, Engine, Input, Level, Settings};
 use slopvac_model::{
     CategoryName, Document, GenreRef, GenreResult, GenreSource, NonEmptyString, PluginId, RuleId,
     Severity,
@@ -230,6 +230,18 @@ pub fn core_set() -> RuleSet {
         },
     )
     .unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// The matched text and level of each finding of the rule `rule` on `markdown`.
+pub fn rule_matches(engine: &Engine, rule: &str, markdown: &str) -> Vec<(String, Severity)> {
+    engine
+        .lint(&Input::markdown("a.md", markdown))
+        .unwrap()
+        .findings
+        .iter()
+        .filter(|f| f.rule_id().as_str() == rule)
+        .map(|f| (f.matched_text().to_owned(), f.severity()))
+        .collect()
 }
 
 /// The shipped core category `category` with only the rule `id` left in it, compiled as the

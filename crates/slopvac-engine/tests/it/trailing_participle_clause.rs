@@ -10,22 +10,10 @@
 
 use crate::common;
 
-use slopvac_engine::{Engine, Input};
+use slopvac_engine::Engine;
 use slopvac_model::Severity;
 
 const RULE: &str = "core:prose-discipline.trailing-participle-clause";
-
-/// The matches of the rule on `markdown`, with their levels.
-fn findings(engine: &Engine, markdown: &str) -> Vec<(String, Severity)> {
-    engine
-        .lint(&Input::markdown("a.md", markdown))
-        .unwrap()
-        .findings
-        .iter()
-        .filter(|f| f.rule_id().as_str() == RULE)
-        .map(|f| (f.matched_text().to_owned(), f.severity()))
-        .collect()
-}
 
 /// The decided edge cases: each input and the texts it must match, each at `suggestion`. One
 /// test runs them all on one engine, and the rows that fire show that the rule is loaded, so a
