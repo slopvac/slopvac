@@ -222,3 +222,4 @@ mod validate_walk_parity;
 mod validation_plugins;
 mod version_schema;
 mod workflow_stderr;
+mod writing_plugins_walkthrough;

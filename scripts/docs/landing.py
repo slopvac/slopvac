@@ -77,7 +77,11 @@ API_ROUTES = frozenset({"api/slopvac_plugin/", "api/python/", "llms.txt", "llms-
 EXTERNAL = frozenset({"https://github.com/slopvac/slopvac"})
 # Repository files the copy links at the release the site describes, as
 # ``https://github.com/slopvac/slopvac/blob/{{release}}/<path>``.
-RELEASE_FILES = ("docs/hooks.md", "docs/ci/megalinter-trunk.md")
+RELEASE_FILES = (
+    "docs/hooks.md",
+    "docs/ci/github-action.md",
+    "docs/ci/megalinter-trunk.md",
+)
 # Repository directories the copy links at that release, as
 # ``https://github.com/slopvac/slopvac/tree/{{release}}/<path>``.
 RELEASE_TREES = ("packages/slopvac-plugin-ts",)

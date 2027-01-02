@@ -88,9 +88,11 @@ Whatever the kind, the files of a plugin must follow these rules:
 
 ## Try it in a project
 
-To see the plugin at work, add it to a project by its path, trust it and lint a file. The project needs a `slopvac.toml`, and `slopvac init` writes one. Read the plugin's files before you trust it, then run these commands from the project directory:
+To see the plugin at work, add it to a project by its path, trust it and lint a file. Run these commands from the directory that holds `acme-style`, where the project starts with no `slopvac.toml`. `slopvac init --skip-agents` writes the config, and the `printf` line creates the `acme-style-sample.md` that the last command lints. The `&&` chain stops at the first command that fails, and the `test` line stops it when `acme-style-sample.md` already exists, so the commands overwrite no document. Read the plugin's files before you trust it:
 
 <!-- embed: file/try-plugin -->
+
+The run exits 0 and reports `acme-style:words.utilize` on line 1, with the message `Use "use" instead of utilize.`, next to the findings of the built-in rules. The plugin's rule is a warning, so the gate passes.
 
 `plugins add` writes a `[[plugins]]` entry to `slopvac.toml`, locks the plugin in `.slopvac/plugins.lock` and installs it. It records no trust, and until `plugins trust` does, `lint` refuses the plugin with `plugin-untrusted`.
 

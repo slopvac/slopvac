@@ -8,3 +8,4 @@ expression: out
 6245	core:ai-tells-structure.only-verb-restriction	5331..5339	"only its"
 6245	core:ai-tells-structure.only-verb-restriction	5417..5425	"only its"
 6247	core:ai-tells-structure.only-verb-restriction	9947..9956	"only ones"
+6250	core:ai-tells-structure.only-verb-restriction	512..523	"only prints"
