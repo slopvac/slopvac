@@ -461,7 +461,7 @@ expression: document
       "end_line": 13,
       "line": 13,
       "matched_text": "The operator must",
-      "message": "step isn't in the imperative: The operator must -- if this is a step the reader takes, write it as a command",
+      "message": "modal or obligation wording: The operator must -- if this is a step the reader takes, write it as a command",
       "rule_id": "core:ste-procedural.instruction-not-imperative",
       "severity": "warning",
       "span": {
@@ -493,7 +493,7 @@ expression: document
       "end_line": 17,
       "line": 17,
       "matched_text": "It is necessary to",
-      "message": "step isn't in the imperative: It is necessary to -- if this is a step the reader takes, write it as a command",
+      "message": "modal or obligation wording: It is necessary to -- if this is a step the reader takes, write it as a command",
       "rule_id": "core:ste-procedural.instruction-not-imperative",
       "severity": "warning",
       "span": {
@@ -509,7 +509,7 @@ expression: document
       "end_line": 21,
       "line": 21,
       "matched_text": "The token should",
-      "message": "step isn't in the imperative: The token should -- if this is a step the reader takes, write it as a command",
+      "message": "modal or obligation wording: The token should -- if this is a step the reader takes, write it as a command",
       "rule_id": "core:ste-procedural.instruction-not-imperative",
       "severity": "warning",
       "span": {

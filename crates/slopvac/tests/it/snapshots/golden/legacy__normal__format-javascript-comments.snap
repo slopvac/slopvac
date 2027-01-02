@@ -413,7 +413,7 @@ expression: document
       "end_line": 2,
       "line": 2,
       "matched_text": "This can",
-      "message": "unclear antecedent: This can -- the reader may have to guess what it points at. If so, add the noun after it.",
+      "message": "demonstrative before a verb: This can -- the reader may have to guess what it points at. If so, add the noun after it.",
       "rule_id": "core:prose-craft.unclear-antecedent",
       "severity": "suggestion",
       "span": {

@@ -728,7 +728,7 @@ expression: document
       "end_line": 69,
       "line": 69,
       "matched_text": "You can verify",
-      "message": "step isn't in the imperative: You can verify -- if this is a step the reader takes, write it as a command",
+      "message": "modal or obligation wording: You can verify -- if this is a step the reader takes, write it as a command",
       "rule_id": "core:ste-procedural.instruction-not-imperative",
       "severity": "warning",
       "span": {
