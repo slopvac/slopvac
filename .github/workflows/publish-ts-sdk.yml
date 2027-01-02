@@ -18,13 +18,13 @@ name: Publish the TypeScript SDK
 # whose required reviewer approves it, and authenticates through npm trusted publishing (OIDC),
 # which binds each package to this file name and that environment. npm cannot trust a publisher
 # for a package that does not exist yet (npm/cli#8544), so the first publish of a package takes
-# the environment secret NPM_TOKEN instead, and only that publish sees it
+# the environment secret NPM_TOKEN instead, and only the npm child of that publish sees it
 # (packages/slopvac-plugin-ts/scripts/publish.mjs). docs/release/maintainer-setup.md lists the
 # one-time setup.
 #
-# TRIGGER. `workflow_dispatch` is a dry run by default: it fetches the verified build of the
-# commit it runs on, checks it against the tag you name, and stops. It publishes only when
-# dry-run is false and the run starts on that tag.
+# TRIGGER. `workflow_dispatch` is a dry run by default: it checks that the tag you name points at
+# the commit it runs on, fetches the verified build of that commit, checks the build against the
+# tag, and stops. It publishes only when dry-run is false and the run starts on that tag.
 
 on:
   push:
@@ -45,6 +45,9 @@ on:
 # Every job declares its own permissions; the default grants none.
 permissions: {}
 
+# One run per tag. Runs of two tags can overlap: a package's `latest` decides the dist-tag of each
+# publish (publish.mjs), and if a later version lands between that lookup and the publish, npm
+# refuses the publish and a rerun uses the `backfill` dist-tag.
 concurrency:
   group: publish-ts-sdk-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
@@ -85,6 +88,14 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # A dry run too: the tag must exist and point at the commit whose verified build the run
+      # fetches. The npm job checks it again after the approval.
+      - name: Require the tag to point at this commit
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: python3 scripts/release_provenance.py verify-tag "$TAG" "$SHA"
 
       - name: Decide whether this run may publish
         id: mode
@@ -248,8 +259,10 @@ jobs:
 
       # Checks the tarballs again, then publishes each platform package and then
       # @slopvac/plugin. A version the registry already holds with the same bytes is skipped,
-      # so a rerun finishes a partial publish. NPM_TOKEN is empty unless the owner stored the
-      # one-time bootstrap token for a package's first publish.
+      # so a rerun finishes a partial publish, and a version below a package's `latest` publishes
+      # under the `backfill` dist-tag. NPM_TOKEN is empty unless the owner stored the one-time
+      # bootstrap token for a package's first publish; the script strips it from every child
+      # process except the npm publish of a package the registry does not have yet.
       - name: Publish
         env:
           VERSION: ${{ needs.validate.outputs.version }}

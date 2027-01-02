@@ -15,10 +15,13 @@
 // `publish` checks first, then looks every package up on the registry before it publishes any:
 // a version the registry holds with the same bytes is skipped (a rerun), and one it holds with
 // other bytes stops the run. Then it publishes the rest with `npm publish --provenance --access
-// public`, each platform package before the main package that depends on them. A package the
-// registry does not have yet is a first publish, which npm's trusted publishing cannot do
-// (npm/cli#8544): only that publish gets the NPM_TOKEN secret, and without it nothing is
-// published. Every other publish authenticates through trusted publishing (OIDC) alone.
+// public`, each platform package before the main package that depends on them. A version below
+// the package's `latest` (an earlier release rerun after a later one) publishes under the
+// `backfill` dist-tag, so `latest` stays on the highest. A package the registry does not have yet
+// is a first publish, which npm's trusted publishing cannot do (npm/cli#8544): only that npm
+// publish child gets the NPM_TOKEN secret, and without it nothing is published. No tar child and
+// no other npm child gets it; every other publish authenticates through trusted publishing
+// (OIDC) alone.
 //
 // Exit 0 on success, 1 on a failed check or publish, 2 on a usage error.
 
@@ -39,6 +42,9 @@ const ADDON = "package/slopvac-plugin.node";
 // The first npm that publishes through trusted publishing (docs.npmjs.com/trusted-publishers).
 const MIN_NPM = [11, 5, 1];
 const SEMVER = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
+// The dist-tag of a version published after a higher one; npm refuses a dist-tag that parses as
+// a version range.
+const BACKFILL_TAG = "backfill";
 
 /** A failed check or publish; `problems` lists each failed check as {file, kind}. */
 export class ReleaseError extends Error {
@@ -61,7 +67,7 @@ function releasePackages(version) {
 // Extract only the named members into an empty directory, so no other path of the tarball is
 // written; a missing member fails the extraction. null when tar fails or a member is not a file.
 function extract(path, members, into) {
-  const done = spawnSync("tar", ["-xzf", path, "-C", into, ...members], { encoding: "utf8" });
+  const done = spawnSync("tar", ["-xzf", path, "-C", into, ...members], { encoding: "utf8", env: childEnv() });
   if (done.status !== 0) return null;
   const files = members.map((member) => join(into, member));
   return files.every((file) => lstatSync(file, { throwIfNoEntry: false })?.isFile()) ? files : null;
@@ -145,12 +151,25 @@ function registryState(npm, name, version) {
   // The package, not the version: npm answers E404 for a missing version of a package as well.
   const versions = view(npm, [name, "versions"]);
   if (versions === E404) return { state: "new" };
-  if (!(Array.isArray(versions) ? versions : [versions]).includes(version)) return { state: "absent" };
+  if (!(Array.isArray(versions) ? versions : [versions]).includes(version)) {
+    return { state: "absent", latest: view(npm, [name, "dist-tags.latest"]) };
+  }
   const integrity = view(npm, [`${name}@${version}`, "dist.integrity"]);
   if (typeof integrity !== "string") {
     throw new ReleaseError(`the registry lists ${name}@${version} without an integrity`);
   }
   return { state: "published", registryIntegrity: integrity };
+}
+
+// True when `version` is below the registry's `latest`. A `latest` that is not
+// X.Y.Z, with an optional pre-release or build suffix, stops the run.
+function belowLatest(name, latest, version) {
+  const core = typeof latest === "string" ? /^(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/.exec(latest) : null;
+  if (core === null) throw new ReleaseError(`the registry's latest of ${name} is not a version: ${JSON.stringify(latest)}`);
+  const ours = version.split(".").map(Number);
+  const theirs = core.slice(1).map(Number);
+  const differs = theirs.findIndex((part, i) => part !== ours[i]);
+  return differs !== -1 && theirs[differs] > ours[differs];
 }
 
 function requireNpm(npm) {
@@ -163,10 +182,18 @@ function requireNpm(npm) {
   }
 }
 
-/** Publish `packages`, the result of `check`, at `version`; `token` reaches only a first publish. */
-export function publish(packages, version, { npm, token }) {
-  requireNpm(npm);
-  const plan = packages.map((pkg) => ({ ...pkg, ...registryState(npm, pkg.name, version) }));
+/**
+ * Look every package up on the registry before any write: each gets its registry state and
+ * whether `version` is below its `latest`. A version the registry holds with other bytes, or a
+ * first publish without `token`, stops the run here.
+ */
+function publishPlan(packages, version, { npm, token }) {
+  const plan = packages.map((pkg) => {
+    const found = registryState(npm, pkg.name, version);
+    // npm refuses to move `latest` back to an earlier version, so a rerun of an earlier release
+    // after a later one publishes under BACKFILL_TAG and leaves `latest` on the highest.
+    return { ...pkg, ...found, belowLatest: found.state === "absent" && belowLatest(pkg.name, found.latest, version) };
+  });
   const problems = [];
   for (const pkg of plan) {
     if (pkg.state === "published" && pkg.registryIntegrity !== pkg.integrity) {
@@ -177,6 +204,13 @@ export function publish(packages, version, { npm, token }) {
     }
   }
   if (problems.length > 0) throw new ReleaseError(problems.join("\n"));
+  return plan;
+}
+
+/** Publish `packages`, the result of `check`, at `version`; `token` reaches only a first publish. */
+export function publish(packages, version, { npm, token }) {
+  requireNpm(npm);
+  const plan = publishPlan(packages, version, { npm, token });
 
   const config = mkdtempSync(join(tmpdir(), "slopvac-plugin-npmrc-"));
   try {
@@ -192,7 +226,8 @@ export function publish(packages, version, { npm, token }) {
       }
       const first = pkg.state === "new";
       const env = first ? { NPM_CONFIG_USERCONFIG: bootstrap, NPM_TOKEN: token } : { NPM_CONFIG_USERCONFIG: oidc };
-      const done = npm(["publish", pkg.path, "--provenance", "--access", "public", "--registry", REGISTRY], env);
+      const args = ["publish", pkg.path, "--provenance", "--access", "public", "--registry", REGISTRY];
+      const done = npm(pkg.belowLatest ? [...args, "--tag", BACKFILL_TAG] : args, env);
       if (done.status !== 0) {
         throw new ReleaseError(`npm publish ${pkg.file} failed (exit ${done.status}): ${done.stderr.trim()}`);
       }
@@ -203,14 +238,19 @@ export function publish(packages, version, { npm, token }) {
   return plan;
 }
 
-// npm with the job's environment minus every token; `env` adds the one a publish may use.
-function runNpm(args, env = {}) {
+// The job's environment minus every npm credential: the environment of each tar and npm child.
+// `extra` adds the one credential a publish may use.
+function childEnv(extra = {}) {
   const base = Object.fromEntries(
     Object.entries(process.env).filter(
       ([key]) => key !== "NPM_TOKEN" && key !== "NODE_AUTH_TOKEN" && !/_authtoken/i.test(key),
     ),
   );
-  const done = spawnSync(process.env.NPM ?? "npm", args, { encoding: "utf8", env: { ...base, ...env } });
+  return { ...base, ...extra };
+}
+
+function runNpm(args, env = {}) {
+  const done = spawnSync(process.env.NPM ?? "npm", args, { encoding: "utf8", env: childEnv(env) });
   if (args[0] === "publish") process.stderr.write(done.stdout + done.stderr);
   return { status: done.status ?? 1, stdout: done.stdout ?? "", stderr: done.stderr ?? String(done.error ?? "") };
 }
