@@ -427,6 +427,25 @@ def test_wired_hook_kinds_come_from_code_outside_the_plugin_api(tmp_path: Path) 
     assert not capabilities.unwired_kind_patterns(tmp_path / "shipped")
 
 
+@pytest.mark.parametrize(
+    ("page", "measured"),
+    [
+        # A base rate per 10k words, a count "N of M", reviewed hits and a percent precision.
+        ("rules/prose-inflation/vague-quantifier.md", True),
+        ("rules/ai-tells-formatting/title-case-heading.md", True),
+        ("rules/prose-agency/agentless-passive.md", True),
+        ("rules/ai-tells-register/corporate-analytic-filler-core.md", True),
+        # A threshold that nobody measured.
+        ("rules/ai-tells-formatting/inline-header-list.md", False),
+    ],
+)
+def test_a_rule_note_with_a_measured_figure_says_where_it_comes_from(
+    site: dict[str, str], page: str, measured: bool
+) -> None:
+    disclaimer = "The measured figures in this note come from development runs"
+    assert (disclaimer in site[page]) == measured
+
+
 def test_starlight_writes_txt_files_to_public(tmp_path: Path) -> None:
     out = llms.generate_llms(_pages(), "https://x.org/base/", "v3")
     starlight.write_site({**_pages(), **out}, tmp_path, "v3", "https://x.org", "/base/")
@@ -474,6 +493,32 @@ def test_the_all_enabled_build_reaches_every_sdk_section_from_the_home_page(
 
     assert "sdk/index.md" in targets("index.md")
     assert targets("sdk/index.md") >= {f"sdk/{lang}.md" for lang in sdk_pages.LANGUAGES}
+
+
+def _guide_sdk_links(pages: dict[str, str]) -> set[str]:
+    """The SDK pages that the plugin guide links to."""
+    links = mdlinks.find_links(pages["guides/writing-plugins.md"])
+    return {link.target for link in links if link.target.startswith("../sdk/")}
+
+
+@pytest.mark.parametrize(
+    "published",
+    [NO_SDK, frozenset({"python"}), frozenset(sdk_pages.LANGUAGES)],
+    ids=["none", "python-only", "all"],
+)
+def test_the_plugin_guide_links_exactly_the_published_sdks(
+    published: frozenset[str], request: pytest.FixtureRequest
+) -> None:
+    if published == NO_SDK:
+        pages = request.getfixturevalue("site")
+    elif published == frozenset(sdk_pages.LANGUAGES):
+        pages = request.getfixturevalue("all_enabled_site")
+    else:
+        pages = build_site.build(
+            dataclasses.replace(build_site.load_site(), sdk_published=published)
+        )
+    assert _guide_sdk_links(pages) == {f"../sdk/{lang}.md" for lang in published}
+    assert build_site.broken_links(pages) == []
 
 
 def test_the_configured_sdk_flags_agree_with_the_real_inventory(

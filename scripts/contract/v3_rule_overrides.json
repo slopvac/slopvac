@@ -2479,7 +2479,7 @@
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Flags `install`, `uninstall`, `deploy`, `rerun`, `resend`, `reboot`, `ask`, `spend` or `solve` used as a noun after `a`, `an`, `the`, `each`, `every`, `no` or the determiner `that`."
+        "value": "Flags `install`, `uninstall`, `deploy`, `rerun`, `resend`, `reboot`, `ask`, `spend` or `solve` used as a noun after `a`, `an`, `the`, `each`, `every`, `no`, `any` or the determiner `that`."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -2806,7 +2806,7 @@
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Flags a perfect, progressive or future-perfect verb construction. The finding quotes the helper and the verb after it, so in `has been deleted` it quotes `has been`."
+        "value": "Flags a perfect, progressive or future-perfect verb construction. The finding quotes the first helper through the verb after it, with any adverbs between them: `has been` in `has been deleted`. A future perfect quotes `will`, `have` and the participle, as in `will have finished`."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -3645,7 +3645,7 @@
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Flags \"this\", \"that\", \"these\" or \"those\" with no noun after it, at the start of a line, after `.`, `!` or `?`, or after an opening parenthesis, as in `Those are expensive.` It often reports at the same place as `core:prose-craft.unclear-antecedent`."
+        "value": "Flags \"this\", \"that\", \"these\" or \"those\" when a verb follows it instead of a noun: a listed verb such as `is`, `can` or `causes`, or a word the tagger reads as a finite verb that agrees with it, also after one or two adverbs. It looks at the start of a sentence, after `.`, `!` or `?`, and after an opening parenthesis, as in `Those are expensive.` It often reports at the same place as `core:prose-craft.unclear-antecedent`."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",

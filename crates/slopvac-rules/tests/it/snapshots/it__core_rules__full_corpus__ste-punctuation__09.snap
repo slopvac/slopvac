@@ -66,3 +66,4 @@ expression: out
 6333	core:ste-punctuation.semicolon-used	3141..3142	";"
 6333	core:ste-punctuation.semicolon-used	3746..3747	";"
 6333	core:ste-punctuation.hyphen-group-too-long	5679..5711	"config-rule-threshold-not-metric"
+6351	core:ste-punctuation.hyphen-group-too-long	284..303	"report-do-not-track"

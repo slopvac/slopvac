@@ -369,17 +369,27 @@ def _vocabulary_setup(rule: dict[str, Any]) -> list[str]:
     ]
 
 
-_CORPUS_COUNTS = re.compile(r"per 1,000|per 100 words|eval corpus|accuracy corpus")
+# A note that quotes a measured count, rate or precision figure. A threshold that a catalog or a
+# person chose is not one.
+_MEASURED_FIGURES = re.compile(
+    r"\bper (?:10k|1,000|1000 words|100 words|21k|README)\b"
+    r"|\b(?:eval|accuracy|source|external) corpus\b"
+    r"|\b\d[\d,]*k? (?:(?:parsed|human-reviewed|duplicate) )?(?:hits|matches|findings|words of|uses)\b"
+    r"|\b\d+ of (?:the )?\d[\d,]*\b"
+    r"|\breviewed hits?\b|\bfired (?:twice|(?:three|five) times)\b"
+    r"|\bmeasured (?:on|base|over|once|reason|bold|`)|\bMeasured (?:in|on)\b|\bMEASURE"
+    r"|\bpercent precision\b|\bPrecision on\b"
+)
 
 
 def _development_counts(note: str) -> list[str]:
-    """Under a note that quotes corpus counts: which runs they come from."""
-    if not _CORPUS_COUNTS.search(note):
+    """Under a note that quotes measured figures: which runs they come from."""
+    if not _MEASURED_FIGURES.search(note):
         return []
     return [
         "",
-        "The counts in this note come from development runs made when the rule changed, on "
-        "the eval corpus of that time. They are not a measurement of the shipped rules.",
+        "The measured figures in this note come from development runs on the text sampled at "
+        "that time. They are not a measurement of the shipped rules.",
     ]
 
 

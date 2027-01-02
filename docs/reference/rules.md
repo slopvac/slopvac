@@ -2226,7 +2226,7 @@ Give the referent for a bare demonstrative
 - **Part of speech.** The `verb` group is tagged `MD`, `VBD`, `VBP` or `VBZ`; the token after the `sg` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `MD`, `VBD` or `VBZ`; the token after the `pl` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `MD`, `VBD` or `VBP`; the token after the `verb` group, past tokens tagged `RB`, `RBR` or `RBS`, is not tagged `MD`, `VBD`, `VBP` or `VBZ`. Where the prose block has no such token before or after a group, a condition that the token is tagged fails, and one that it is not tagged passes. An entry whose group takes no part in the match passes.
 - **Ships as.** off (suggestion when enabled)
 - **Scope.** sentence
-- **What.** Flags "this", "that", "these" or "those" with no noun after it, at the start of a line, after `.`, `!` or `?`, or after an opening parenthesis, as in `Those are expensive.` It often reports at the same place as `core:prose-craft.unclear-antecedent`.
+- **What.** Flags "this", "that", "these" or "those" when a verb follows it instead of a noun: a listed verb such as `is`, `can` or `causes`, or a word the tagger reads as a finite verb that agrees with it, also after one or two adverbs. It looks at the start of a sentence, after `.`, `!` or `?`, and after an opening parenthesis, as in `Those are expensive.` It often reports at the same place as `core:prose-craft.unclear-antecedent`.
 - **Why.** A bare "this" can point at the last noun, the last sentence or the whole paragraph, and the reader has to guess which.
 - **Fix.** Replace the demonstrative with the noun phrase it refers to, or add the noun after it.
 - **Suppressible with.** `quotation`, `code-span`. Any other reason is reported, not honoured.
@@ -2506,7 +2506,7 @@ Use simple tenses only
 - **Part of speech.** The `fvbn` group is tagged `VBN`; the token before the `fvbn` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `VB`; the token after the `will` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `VB`; the `vbn` group is tagged `VBN`; the token after the `have` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `VBN`; the `vbg` group is tagged `VBG`; the token after the `be` group, past tokens tagged `RB`, `RBR` or `RBS`, is tagged `VBG`; the token after the `fperm` group is tagged `NN`, `NNS`, `NNP` or `NNPS`; the token after the `perm` group is tagged `NN`, `NNS`, `NNP` or `NNPS`. Where the prose block has no such token before or after a group, a condition that the token is tagged fails, and one that it is not tagged passes. An entry whose group takes no part in the match passes.
 - **Ships as.** off (error when enabled)
 - **Scope.** sentence
-- **What.** Flags a perfect, progressive or future-perfect verb construction. The finding quotes the helper and the verb after it, so in `has been deleted` it quotes `has been`.
+- **What.** Flags a perfect, progressive or future-perfect verb construction. The finding quotes the first helper through the verb after it, with any adverbs between them: `has been` in `has been deleted`. A future perfect quotes `will`, `have` and the participle, as in `will have finished`.
 - **Why.** Perfect and progressive tenses stack helper verbs in front of the main verb, which is hard for non-native readers and translators. A simple tense often carries the same fact. When the tense also carries a time, such as a deadline, keep that time in the rewrite.
 - **Fix.** Rewrite the verb in the simple present, past or future tense.
 - **Suppressible with.** `quotation`, `code-span`, `changelog-entry`, `status-report`. Any other reason is reported, not honoured.
@@ -2634,7 +2634,7 @@ Do not use a domain verb as a noun
 - **Part of speech.** The `that` group is tagged `DT`. An entry whose group takes no part in the match passes.
 - **Ships as.** off (warning when enabled)
 - **Scope.** sentence
-- **What.** Flags `install`, `uninstall`, `deploy`, `rerun`, `resend`, `reboot`, `ask`, `spend` or `solve` used as a noun after `a`, `an`, `the`, `each`, `every`, `no` or the determiner `that`.
+- **What.** Flags `install`, `uninstall`, `deploy`, `rerun`, `resend`, `reboot`, `ask`, `spend` or `solve` used as a noun after `a`, `an`, `the`, `each`, `every`, `no`, `any` or the determiner `that`.
 - **Why.** A verb used as a noun reads as an action, and a non-native reader or a translator can parse the sentence wrongly.
 - **Fix.** Replace the word with its noun form, or rewrite the sentence around the verb.
 - **Suppressible with.** `identifier-fidelity`, `code-span`, `quotation`, `api-name`. Any other reason is reported, not honoured.
