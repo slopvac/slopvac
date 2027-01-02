@@ -729,15 +729,15 @@ expression: document
       "ai_signal": "none",
       "category": "ste-verbs",
       "column": 16,
-      "end_column": 33,
+      "end_column": 25,
       "end_line": 29,
       "line": 29,
-      "matched_text": "have been cleared",
-      "message": "complex verb construction \"have been cleared\" -- stacked tenses are hard to parse and translate. Use the simple present, past or future",
+      "matched_text": "have been",
+      "message": "complex verb construction \"have been\" -- stacked tenses are hard to parse and translate. Use the simple present, past or future",
       "rule_id": "core:ste-verbs.complex-tense",
       "severity": "suggestion",
       "span": {
-        "end": 722,
+        "end": 714,
         "start": 705
       }
     },

@@ -286,12 +286,12 @@ expression: document
       "budget": 1.5,
       "category": "ste-punctuation",
       "errors": 0,
-      "findings": 35,
+      "findings": 34,
       "gating_per_100_words": -0.0,
       "over_budget": false,
-      "per_100_words": 0.967,
-      "score": 97.6,
-      "suggestions": 35,
+      "per_100_words": 0.939,
+      "score": 97.7,
+      "suggestions": 34,
       "warnings": 0
     },
     {
@@ -322,12 +322,12 @@ expression: document
       "budget": 1.0,
       "category": "ste-verbs",
       "errors": 0,
-      "findings": 24,
+      "findings": 30,
       "gating_per_100_words": -0.0,
       "over_budget": false,
-      "per_100_words": 0.663,
-      "score": 98.3,
-      "suggestions": 24,
+      "per_100_words": 0.829,
+      "score": 97.9,
+      "suggestions": 30,
       "warnings": 0
     },
     {
@@ -414,22 +414,6 @@ expression: document
       "span": {
         "end": 676,
         "start": 669
-      }
-    },
-    {
-      "ai_signal": "none",
-      "category": "ste-punctuation",
-      "column": 10,
-      "end_column": 24,
-      "end_line": 28,
-      "line": 28,
-      "matched_text": "server hosted ",
-      "message": "hyphenate the compound modifier \"server hosted\" -- without the hyphen, the words can parse apart",
-      "rule_id": "core:ste-punctuation.hyphen-missing-in-compound-modifier",
-      "severity": "suggestion",
-      "span": {
-        "end": 1010,
-        "start": 996
       }
     },
     {
@@ -786,6 +770,22 @@ expression: document
     },
     {
       "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 61,
+      "end_column": 8,
+      "end_line": 129,
+      "line": 128,
+      "matched_text": "has already started",
+      "message": "complex verb construction \"has already started\" -- stacked tenses are hard to parse and translate. Use the simple present, past or future",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "suggestion",
+      "span": {
+        "end": 5815,
+        "start": 5796
+      }
+    },
+    {
+      "ai_signal": "none",
       "category": "prose-craft",
       "column": 1,
       "end_column": 74,
@@ -962,6 +962,22 @@ expression: document
     },
     {
       "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 46,
+      "end_column": 62,
+      "end_line": 167,
+      "line": 167,
+      "matched_text": "is not enforcing",
+      "message": "complex verb construction \"is not enforcing\" -- stacked tenses are hard to parse and translate. Use the simple present, past or future",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "suggestion",
+      "span": {
+        "end": 7756,
+        "start": 7740
+      }
+    },
+    {
+      "ai_signal": "none",
       "category": "ste-sentences",
       "column": 1,
       "end_column": 51,
@@ -1123,6 +1139,22 @@ expression: document
     {
       "ai_signal": "none",
       "category": "ste-verbs",
+      "column": 13,
+      "end_column": 29,
+      "end_line": 210,
+      "line": 210,
+      "matched_text": "are not reviewed",
+      "message": "passive voice \"are not reviewed\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 10119,
+        "start": 10103
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
       "column": 73,
       "end_column": 10,
       "end_line": 211,
@@ -1134,6 +1166,22 @@ expression: document
       "span": {
         "end": 10176,
         "start": 10163
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 30,
+      "end_column": 46,
+      "end_line": 211,
+      "line": 211,
+      "matched_text": "are not reported",
+      "message": "passive voice \"are not reported\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 10212,
+        "start": 10196
       }
     },
     {
@@ -1150,6 +1198,22 @@ expression: document
       "span": {
         "end": 10359,
         "start": 10301
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 74,
+      "end_column": 9,
+      "end_line": 220,
+      "line": 219,
+      "matched_text": "are withheld",
+      "message": "passive voice \"are withheld\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 10667,
+        "start": 10655
       }
     },
     {
@@ -2197,6 +2261,22 @@ expression: document
         "end": 25878,
         "start": 25862
       }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 69,
+      "end_column": 11,
+      "end_line": 531,
+      "line": 530,
+      "matched_text": "have not reviewed",
+      "message": "complex verb construction \"have not reviewed\" -- stacked tenses are hard to parse and translate. Use the simple present, past or future",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "suggestion",
+      "span": {
+        "end": 26009,
+        "start": 25990
+      }
     }
   ],
   "gate": {
@@ -2205,18 +2285,18 @@ expression: document
   },
   "paragraphs": 68,
   "path": "stacklok-before.md",
-  "per_100_words": 3.121,
+  "per_100_words": 3.259,
   "profile": "normal",
   "prose": {
     "errors": 0,
-    "findings": 107,
-    "per_100_words": 2.955,
+    "findings": 112,
+    "per_100_words": 3.093,
     "warnings": 39
   },
-  "score": 89.2,
+  "score": 88.9,
   "sentences": 312,
-  "suggestions": 70,
-  "total_findings": 113,
+  "suggestions": 75,
+  "total_findings": 118,
   "unchecked": [],
   "warnings": 43,
   "words": 3621

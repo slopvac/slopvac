@@ -81,7 +81,7 @@ lists the properties.
 
 `lsp_wire` reads the bytes that `slopvac lsp` reads on standard input: `Content-Length`
 frames of JSON-RPC. `slopvac_lsp::frame::read_message` decodes them while a counting global
-allocator (`LargestAlloc` in `src/lsp_wire.rs`, wrapping `std::alloc::System`) records the
+allocator (`LargestAlloc` in `src/lsp_wire.rs`, a wrapper of `std::alloc::System`) records the
 largest single allocation of each read. The target asserts that it is at most the 64 MiB
 document cap plus 64 KiB of slack, whatever way the reader allocates. The allocator needs one
 `unsafe impl`, a departure that `docs/engineering.md` lists. The reader refuses a claim over

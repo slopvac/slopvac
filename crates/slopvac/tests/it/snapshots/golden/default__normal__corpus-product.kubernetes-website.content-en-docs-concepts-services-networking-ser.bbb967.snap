@@ -154,13 +154,13 @@ expression: document
       "budget": null,
       "category": "prose-craft",
       "errors": 0,
-      "findings": 0,
-      "gating_per_100_words": -0.0,
+      "findings": 2,
+      "gating_per_100_words": 0.481,
       "over_budget": false,
-      "per_100_words": 0.0,
-      "score": 100.0,
+      "per_100_words": 0.962,
+      "score": 95.2,
       "suggestions": 0,
-      "warnings": 0
+      "warnings": 2
     },
     {
       "budget": 0.8,
@@ -359,6 +359,22 @@ expression: document
   "findings": [
     {
       "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 10,
+      "end_column": 18,
+      "end_line": 22,
+      "line": 22,
+      "matched_text": "This can",
+      "message": "unclear antecedent: This can -- the reader must guess what it points at. Add the noun after it.",
+      "rule_id": "core:prose-craft.unclear-antecedent",
+      "severity": "warning",
+      "span": {
+        "end": 776,
+        "start": 768
+      }
+    },
+    {
+      "ai_signal": "none",
       "category": "prose-inflation",
       "column": 15,
       "end_column": 26,
@@ -388,6 +404,22 @@ expression: document
         "end": 879,
         "start": 842
       }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 1,
+      "end_column": 11,
+      "end_line": 33,
+      "line": 33,
+      "matched_text": "This tells",
+      "message": "unclear antecedent: This tells -- the reader must guess what it points at. Add the noun after it.",
+      "rule_id": "core:prose-craft.unclear-antecedent",
+      "severity": "warning",
+      "span": {
+        "end": 1243,
+        "start": 1233
+      }
     }
   ],
   "gate": {
@@ -398,19 +430,19 @@ expression: document
   },
   "paragraphs": 6,
   "path": "corpus-product.kubernetes-website.content-en-docs-concepts-services-networking-ser.bbb967.md",
-  "per_100_words": 0.962,
+  "per_100_words": 1.923,
   "profile": "normal",
   "prose": {
     "errors": 1,
-    "findings": 1,
-    "per_100_words": 0.481,
-    "warnings": 0
+    "findings": 3,
+    "per_100_words": 1.442,
+    "warnings": 2
   },
-  "score": 92.8,
+  "score": 88.0,
   "sentences": 19,
   "suggestions": 0,
-  "total_findings": 2,
+  "total_findings": 4,
   "unchecked": [],
-  "warnings": 1,
+  "warnings": 3,
   "words": 208
 }

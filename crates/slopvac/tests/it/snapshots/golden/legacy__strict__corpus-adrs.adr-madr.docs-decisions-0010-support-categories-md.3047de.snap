@@ -321,11 +321,11 @@ expression: document
     {
       "budget": 0.4,
       "category": "ste-verbs",
-      "errors": 9,
-      "findings": 9,
-      "gating_per_100_words": 2.687,
+      "errors": 10,
+      "findings": 10,
+      "gating_per_100_words": 2.985,
       "over_budget": true,
-      "per_100_words": 2.687,
+      "per_100_words": 2.985,
       "score": 0.0,
       "suggestions": 0,
       "warnings": 0
@@ -355,7 +355,7 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 18,
+  "errors": 19,
   "findings": [
     {
       "ai_signal": "weak",
@@ -620,6 +620,22 @@ expression: document
     },
     {
       "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 26,
+      "end_column": 33,
+      "end_line": 93,
+      "line": 93,
+      "matched_text": "is done",
+      "message": "passive voice \"is done\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 2670,
+        "start": 2663
+      }
+    },
+    {
+      "ai_signal": "none",
       "category": "prose-inflation",
       "column": 27,
       "end_column": 33,
@@ -766,28 +782,28 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "18 error(s), limit 0",
-      "5.52 severity-weighted findings per 100 words, budget 1.5",
-      "score 3.0, minimum 85.0",
+      "19 error(s), limit 0",
+      "5.82 severity-weighted findings per 100 words, budget 1.5",
+      "score 0.0, minimum 85.0",
       "ai-tells-content-shape at 0.30 severity-weighted findings per 100 words, budget 0.2",
       "docs-discipline at 1.79 severity-weighted findings per 100 words, budget 0.2",
-      "ste-verbs at 2.69 severity-weighted findings per 100 words, budget 0.4"
+      "ste-verbs at 2.98 severity-weighted findings per 100 words, budget 0.4"
     ]
   },
   "paragraphs": 9,
   "path": "corpus-adrs.adr-madr.docs-decisions-0010-support-categories-md.3047de.md",
-  "per_100_words": 7.463,
+  "per_100_words": 7.761,
   "profile": "strict",
   "prose": {
-    "errors": 17,
-    "findings": 18,
-    "per_100_words": 5.373,
+    "errors": 18,
+    "findings": 19,
+    "per_100_words": 5.672,
     "warnings": 1
   },
-  "score": 3.0,
+  "score": 0.0,
   "sentences": 61,
   "suggestions": 6,
-  "total_findings": 25,
+  "total_findings": 26,
   "unchecked": [],
   "warnings": 1,
   "words": 335

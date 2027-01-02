@@ -77,7 +77,7 @@ The inline Base64 encoding sets a hard ceiling. A 12 MiB file encodes to exactly
 
 Matching, contexts, exclusions and fingerprints use segment-local coordinates. Each segment is a small text document with its own line 1, column 1. The container byte range stays on the segment as provenance and is never used for matching.
 
-This replaces an earlier rule that put every finding on line 1, with the column set to the container byte offset plus one and the span set to the whole entry. That rule made fingerprints depend on archive layout and made columns meaningless.
+The position rule replaces an earlier rule that put every finding on line 1, with the column set to the container byte offset plus one and the span set to the whole entry. That rule made fingerprints depend on archive layout and made columns meaningless.
 
 Consequences:
 

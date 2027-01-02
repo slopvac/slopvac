@@ -122,11 +122,11 @@ expression: "run_record(code, &summary)"
       {
         "category": "prose-craft",
         "errors": 1,
-        "findings": 71,
-        "per_100_words": 1.445,
-        "score": 94.1,
+        "findings": 79,
+        "per_100_words": 1.608,
+        "score": 93.5,
         "suggestions": 0,
-        "warnings": 70
+        "warnings": 78
       },
       {
         "category": "prose-discipline",
@@ -275,18 +275,18 @@ expression: "run_record(code, &summary)"
     ],
     "documents": 26,
     "errors": 114,
-    "findings": 327,
+    "findings": 335,
     "passed": false,
-    "per_100_words": 6.654,
+    "per_100_words": 6.817,
     "prose": {
       "errors": 91,
-      "findings": 205,
-      "per_100_words": 4.172,
-      "warnings": 114
+      "findings": 213,
+      "per_100_words": 4.335,
+      "warnings": 122
     },
-    "score": 83.2,
+    "score": 82.9,
     "suggestions": 11,
-    "warnings": 202,
+    "warnings": 210,
     "words": 4914
   }
 }

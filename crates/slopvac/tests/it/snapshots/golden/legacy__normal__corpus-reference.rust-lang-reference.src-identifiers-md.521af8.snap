@@ -322,12 +322,12 @@ expression: document
       "budget": 1.0,
       "category": "ste-verbs",
       "errors": 0,
-      "findings": 3,
+      "findings": 5,
       "gating_per_100_words": -0.0,
       "over_budget": false,
-      "per_100_words": 1.154,
-      "score": 97.1,
-      "suggestions": 3,
+      "per_100_words": 1.923,
+      "score": 95.2,
+      "suggestions": 5,
       "warnings": 0
     },
     {
@@ -456,6 +456,22 @@ expression: document
     {
       "ai_signal": "none",
       "category": "ste-verbs",
+      "column": 83,
+      "end_column": 98,
+      "end_line": 36,
+      "line": 36,
+      "matched_text": "are not allowed",
+      "message": "passive voice \"are not allowed\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 1388,
+        "start": 1373
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
       "column": 13,
       "end_column": 27,
       "end_line": 38,
@@ -483,6 +499,22 @@ expression: document
       "span": {
         "end": 1784,
         "start": 1770
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 17,
+      "end_column": 32,
+      "end_line": 55,
+      "line": 55,
+      "matched_text": "is not included",
+      "message": "passive voice \"is not included\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 2159,
+        "start": 2144
       }
     },
     {
@@ -553,18 +585,18 @@ expression: document
   },
   "paragraphs": 9,
   "path": "corpus-reference.rust-lang-reference.src-identifiers-md.521af8.md",
-  "per_100_words": 4.231,
+  "per_100_words": 5.0,
   "profile": "normal",
   "prose": {
     "errors": 0,
-    "findings": 10,
-    "per_100_words": 3.846,
+    "findings": 12,
+    "per_100_words": 4.615,
     "warnings": 1
   },
-  "score": 85.6,
+  "score": 83.7,
   "sentences": 28,
-  "suggestions": 9,
-  "total_findings": 11,
+  "suggestions": 11,
+  "total_findings": 13,
   "unchecked": [],
   "warnings": 1,
   "words": 260

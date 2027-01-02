@@ -322,12 +322,12 @@ expression: document
       "budget": 1.0,
       "category": "ste-verbs",
       "errors": 0,
-      "findings": 9,
+      "findings": 10,
       "gating_per_100_words": -0.0,
       "over_budget": false,
-      "per_100_words": 2.687,
-      "score": 93.3,
-      "suggestions": 9,
+      "per_100_words": 2.985,
+      "score": 92.5,
+      "suggestions": 10,
       "warnings": 0
     },
     {
@@ -620,6 +620,22 @@ expression: document
     },
     {
       "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 26,
+      "end_column": 33,
+      "end_line": 93,
+      "line": 93,
+      "matched_text": "is done",
+      "message": "passive voice \"is done\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "suggestion",
+      "span": {
+        "end": 2670,
+        "start": 2663
+      }
+    },
+    {
+      "ai_signal": "none",
       "category": "prose-inflation",
       "column": 27,
       "end_column": 33,
@@ -771,18 +787,18 @@ expression: document
   },
   "paragraphs": 9,
   "path": "corpus-adrs.adr-madr.docs-decisions-0010-support-categories-md.3047de.md",
-  "per_100_words": 7.463,
+  "per_100_words": 7.761,
   "profile": "normal",
   "prose": {
     "errors": 0,
-    "findings": 18,
-    "per_100_words": 5.373,
+    "findings": 19,
+    "per_100_words": 5.672,
     "warnings": 6
   },
-  "score": 76.9,
+  "score": 76.1,
   "sentences": 61,
-  "suggestions": 19,
-  "total_findings": 25,
+  "suggestions": 20,
+  "total_findings": 26,
   "unchecked": [],
   "warnings": 6,
   "words": 335

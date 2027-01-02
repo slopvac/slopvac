@@ -221,11 +221,11 @@ expression: "run_record(code, &summary)"
       {
         "category": "ste-punctuation",
         "errors": 0,
-        "findings": 54,
-        "per_100_words": 0.757,
-        "score": 77.4,
+        "findings": 52,
+        "per_100_words": 0.729,
+        "score": 78.2,
         "suggestions": 0,
-        "warnings": 54
+        "warnings": 52
       },
       {
         "category": "ste-safety",
@@ -247,10 +247,10 @@ expression: "run_record(code, &summary)"
       },
       {
         "category": "ste-verbs",
-        "errors": 37,
-        "findings": 37,
-        "per_100_words": 0.519,
-        "score": 63.5,
+        "errors": 47,
+        "findings": 47,
+        "per_100_words": 0.659,
+        "score": 55.0,
         "suggestions": 0,
         "warnings": 0
       },
@@ -274,19 +274,19 @@ expression: "run_record(code, &summary)"
       }
     ],
     "documents": 2,
-    "errors": 97,
-    "findings": 174,
+    "errors": 107,
+    "findings": 182,
     "passed": false,
-    "per_100_words": 2.439,
+    "per_100_words": 2.551,
     "prose": {
-      "errors": 95,
-      "findings": 164,
-      "per_100_words": 2.299,
-      "warnings": 66
+      "errors": 105,
+      "findings": 172,
+      "per_100_words": 2.411,
+      "warnings": 64
     },
-    "score": 64.4,
+    "score": 62.2,
     "suggestions": 3,
-    "warnings": 74,
+    "warnings": 72,
     "words": 7135
   }
 }

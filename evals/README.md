@@ -180,7 +180,7 @@ The exit codes:
 
 - 0: every check holds.
 - 1: a check failed, and the run is complete.
-- 2: the run is incomplete. This wins over 1.
+- 2: the run is incomplete. Exit 2 wins over 1.
 
 Exit 2 has these causes:
 
@@ -291,7 +291,7 @@ python -m evals score results.json --labels evals/labels/labels.jsonl
 
 `label judge` also takes these options:
 
-- `--timeout` is the number of seconds one provider call may run. It must be finite and above zero, and the default is 900, the harness limit that `evals.procs.OUTER_TIMEOUT` sets. That leaves room for the model adapter's credential refresh, which can wait up to 330 s. A call past it is killed with everything it started, and counts as a failed call.
+- `--timeout` is the number of seconds one provider call may run. It must be finite and above zero, and the default is 900, the harness limit that `evals.procs.OUTER_TIMEOUT` sets. The default leaves room for the model adapter's credential refresh, which can wait up to 330 s. A call past it is killed with everything it started, and counts as a failed call.
 - `--workers` is the number of provider calls that run at once, from 1 to 32. The default is 1. One thread writes the judgments file, and the ceiling in `--max-invocations` still holds. After a hard error no new call starts, and the calls already running finish and are recorded.
 
 A provider call that exits non-zero or times out is written as a row with `"status": "failed"` and `"error"` set to `timeout`, `provider-exit` or `credential`. The row has no verdict and no message text. A pair gets 3 calls in all, counted across runs from its failed rows. After the third failure the pair is skipped: `judge` lists it on stderr and exits 0, and `merge` and `worksheet` see the pair as missing. A `credential` failure is a provider command that exits 77 (`evals.procs.CREDENTIAL_EXIT`); `evals.opencode_model` does so when it cannot resolve credentials or they stay short-lived after its wait. It is recorded and stops the run with exit 2, and no worker reserves a call after it. Each failed call is written before the pair is retried, and Ctrl-C kills the running provider groups and stops all retries, so a resumed run repeats no charged call. Any other error stops the run with exit 2 too. Each call, including a failed one, is charged to the ledger first.
@@ -312,7 +312,7 @@ For each of the four old ids it takes the repeats of one text on the archived do
 
 `resampled.jsonl` is evals data, kept in Python with the rest of this tool. It does not use the Rust message registry or a TypeSpec schema, which cover product output only. It has one line per old id, `{"old": <old id>, "new": [<new ids>]}`, and is append only: a rerun validates the recorded lines, writes nothing when they match, and exits 2 rather than remap a recorded old id.
 
-It also exits 2, writing nothing, when a recorded row is not an object with a string `old` and a list of string ids `new`, even under `--dry-run`. `label resample` also exits 2, writing nothing, when `--dir` lacks `id-map.jsonl` or `archive/labels.jsonl`, when an unresolved old id has no archived label, or when two repeats share one column.
+It also exits 2 and writes nothing when a recorded row is not an object with a string `old` and a list of string ids `new`, even under `--dry-run`. `label resample` also exits 2 and writes nothing when `--dir` lacks `id-map.jsonl` or `archive/labels.jsonl`, when an unresolved old id has no archived label, or when two repeats share one column.
 
 It writes `items.jsonl` and `resampled.jsonl` to temporary files and renames both only when both are complete. Each temporary file and each backup has a unique name that the command creates exclusively beside its target. The command deletes only the files it created, so an existing `items.jsonl.bak` or `.tmp` file stays.
 
@@ -324,7 +324,7 @@ The old labels, revisions and disputes of the ambiguous ids (48 labels, 48 revis
 
 `label worksheet` writes both review queues to one CSV, without needing a clean `label merge`. Disputes come first, then rows sort by rule and document, and items with a human verdict are left out.
 
-Fill the `verdict` column with `tp` or `fp` and give a `reason`. `label import-worksheet` records the filled rows in `human.jsonl`, skips blank verdicts, and exits 2 with the row number on a bad row, writing nothing. Importing a file again adds no duplicates. Cells that start with `=`, `+`, `-`, `@`, a tab or a carriage return get a leading quote so a spreadsheet does not run them as formulas. The import removes that quote.
+Fill the `verdict` column with `tp` or `fp` and give a `reason`. `label import-worksheet` records the filled rows in `human.jsonl` and skips blank verdicts. On a bad row it writes nothing and exits 2 with the row number. Importing a file again adds no duplicates. Cells that start with `=`, `+`, `-`, `@`, a tab or a carriage return get a leading quote so a spreadsheet does not run them as formulas. The import removes that quote.
 
 `label worksheet` takes the merge options `--tiebreak`, `--primary`, `--spot-cap` and `--rules-dir`. Pass the values you gave `label merge`, so both draw the same queues. With `--tiebreak`, the worksheet holds no disputes.
 
@@ -533,7 +533,7 @@ The scorer version (`15.24`) names this engine and the fact oracle below. Two 3.
 
 `models recommend` writes the file that `slopvac-agents` embeds. It takes one or more results files. Files of one task set are joined as `summarize` joins them, and each review type takes its rows from the newest reviewer runs of that type. Only reviewer jobs (task, model, repeat) count, so a file of author runs alone changes no type. The files of one task set are read newest first, and each job is taken only from the newest file that ran it. A file that a newer one partly reran still gives its other jobs, and none of its jobs return from an older file. Two files of one date that ran the same job are refused. The file records each type's own `dates`, and `rescored` (from `--rescored DATE`) when every file behind the type was rescored. `--separated TYPE:HIGHER>LOWER` (repeatable) records a reviewer pair whose gap a paired resample put outside noise; the generator checks it against the rows, and the page and prime name only those gaps as evidence. The header date is the newest of all. Without `--publish` the file has status `pending-reevaluation` and no rows, so a results file whose scorer is under review publishes no ranking. With `--publish` it writes the reviewer rows with status `published` (schema version 3). A row's success rate, tasks and runs are matched: per review type, they count only the candidates that every reviewer of that type reviewed, with repeats of a task averaged first. A candidate that only some reviewers saw, such as a rewrite only other families may review, counts for none of them. An easy candidate of one reviewer's own pool therefore cannot lift that reviewer above another. When the reviewers of a type share no candidate, each of its rows has `comparable: false` and a null `success_rate`, and `slopvac-agents` ranks none of them. Regenerate `docs/model-recommendations.md` afterwards with `SLOPVAC_BLESS=1 cargo nextest run -p slopvac-agents --test models`. A test in `tests/test_evals_models.py` fails when the embedded file differs from the generator output.
 
-To add one model to an earlier run, append it to `models.json` and pass `--only-model <name>` and `--candidates-from <earlier journal>` to `plan` and `run`, with a fresh `--out`. The run makes only the calls that model adds: its answers, the other models' reviews of its rewrites, and its reviews of their rewrites. Earlier results keep only output hashes, so the other models' rewrites come from the earlier run's journal. That keeps the reviewed pool the same one the earlier reviewers saw. The harness only reads that journal, and a missing candidate stops the run before any call.
+To add one model to an earlier run, append it to `models.json` and pass `--only-model <name>` and `--candidates-from <earlier journal>` to `plan` and `run`, with a fresh `--out`. The run makes only the calls that model adds: its answers, the other models' reviews of its rewrites, and its reviews of their rewrites. Earlier results keep only output hashes, so the other models' rewrites come from the earlier run's journal. The journal keeps the reviewed pool the same one the earlier reviewers saw. The harness only reads that journal, and a missing candidate stops the run before any call.
 
 The earlier journal must carry the same scorer version and engine fingerprint as this run, so build the same engine binary first. A journal of another scorer version or fingerprint, or one without a `kind: "scorer"` line, stops the run before any call, because its results could not be summarized with the new ones. `summarize` takes more than one results file of one task set, such as the earlier run and the new one, and ranks all models together.
 
@@ -588,7 +588,7 @@ From a valid JSON object, the parser keeps each of `input`, `output`, `reasoning
 
 Cost counts executions, not score rows. Each journal line is one execution. A Ctrl-C keeps the ledger reservations but writes no journal line, so the cost report adds every reservation that no journal line covers as an invocation with no usage. Such an invocation makes the report incomplete. `models cost` on a journal reads the sibling `.ledger.jsonl` for this, and a results file carries the same entries in `executions`. A resumed or superseded job has more than one line. Examples are a failed job that ran again, a call cut off by the ceiling between retries, and a review of a candidate that the author later replaced.
 
-Two tasks that share a prompt share one execution, so it backs two rows. The results file therefore embeds an `executions` section copied from the journal, and `models cost` reads that section, so the results file and the journal give the same numbers. A results file written before that section existed falls back to one execution per row. That undercounts superseded work, so use the journal for such a run.
+Two tasks that share a prompt share one execution, so it backs two rows. The results file therefore embeds an `executions` section copied from the journal, and `models cost` reads that section, so the results file and the journal give the same numbers. A results file written before that section existed falls back to one execution per row. The fallback undercounts superseded work, so use the journal for such a run.
 
 Tasks come from the corpus:
 
@@ -659,7 +659,7 @@ The documents a task set reads must be in the cache: at that commit, run `python
 
 ### Rewrite reviewer results, rescored 2026-12-21
 
-The 2026-11-14 run and the 2026-11-17 `gpt-6-luna` run were rescored with scorer `15.24` and engine `slopvac 3.0.0-rc.8`, asking no model. The raw answers came from their archived journals (`2026-11-14.journal.jsonl`, sha256 `96476d30...`, and `2026-11-17-luna.journal.jsonl`, sha256 `0bbc24ae...`), which the results files record under `rescored_from` and which stay out of this repository. The task set was rebuilt at 359a644c and hashes to the runs' `tasks_sha256`, `6c1f5cd2...`.
+The 2026-11-14 run and the 2026-11-17 `gpt-6-luna` run were rescored with scorer `15.24` and engine `slopvac 3.0.0-rc.8`. The rescore asked no model. The raw answers came from their archived journals (`2026-11-14.journal.jsonl`, sha256 `96476d30...`, and `2026-11-17-luna.journal.jsonl`, sha256 `0bbc24ae...`), which the results files record under `rescored_from` and which stay out of this repository. The task set was rebuilt at 359a644c and hashes to the runs' `tasks_sha256`, `6c1f5cd2...`.
 
 ```sh
 python -m evals models rescore <dir>/2026-11-14.json --tasks <tasks>.json --out evals/results/models/2026-12-21-rewrite-rescore.json

@@ -154,12 +154,12 @@ expression: document
       "budget": 1.5,
       "category": "prose-craft",
       "errors": 0,
-      "findings": 15,
+      "findings": 16,
       "gating_per_100_words": 0.361,
       "over_budget": false,
-      "per_100_words": 3.606,
-      "score": 85.6,
-      "suggestions": 12,
+      "per_100_words": 3.846,
+      "score": 85.0,
+      "suggestions": 13,
       "warnings": 3
     },
     {
@@ -578,6 +578,22 @@ expression: document
     },
     {
       "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 4,
+      "end_column": 23,
+      "end_line": 19,
+      "line": 19,
+      "matched_text": "are currently using",
+      "message": "complex verb construction \"are currently using\" -- stacked tenses are hard to parse and translate. Use the simple present, past or future",
+      "rule_id": "core:ste-verbs.complex-tense",
+      "severity": "suggestion",
+      "span": {
+        "end": 1088,
+        "start": 1069
+      }
+    },
+    {
+      "ai_signal": "none",
       "category": "docs-discipline",
       "column": 8,
       "end_column": 17,
@@ -797,22 +813,6 @@ expression: document
     },
     {
       "ai_signal": "none",
-      "category": "ste-verbs",
-      "column": 4,
-      "end_column": 15,
-      "end_line": 33,
-      "line": 33,
-      "matched_text": "will have a",
-      "message": "complex verb construction \"will have a\" -- stacked tenses are hard to parse and translate. Use the simple present, past or future",
-      "rule_id": "core:ste-verbs.complex-tense",
-      "severity": "suggestion",
-      "span": {
-        "end": 2589,
-        "start": 2578
-      }
-    },
-    {
-      "ai_signal": "none",
       "category": "prose-craft",
       "column": 134,
       "end_column": 396,
@@ -824,6 +824,22 @@ expression: document
       "severity": "warning",
       "span": {
         "end": 2970,
+        "start": 2708
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 134,
+      "end_column": 143,
+      "end_line": 33,
+      "line": 33,
+      "matched_text": "This will",
+      "message": "unclear antecedent: This will -- the reader must guess what it points at. Add the noun after it.",
+      "rule_id": "core:prose-craft.unclear-antecedent",
+      "severity": "suggestion",
+      "span": {
+        "end": 2717,
         "start": 2708
       }
     },
@@ -1025,23 +1041,23 @@ expression: document
     "passed": false,
     "reasons": [
       "3 error(s), limit 0",
-      "score 62.7, minimum 70.0"
+      "score 62.1, minimum 70.0"
     ]
   },
   "paragraphs": 14,
   "path": "corpus-adrs.alphagov-govuk-infrastructure.docs-architecture-decisions-0010-use-dex-idp-for.b1d18e.md",
-  "per_100_words": 9.135,
+  "per_100_words": 9.375,
   "profile": "normal",
   "prose": {
     "errors": 2,
-    "findings": 37,
-    "per_100_words": 8.894,
+    "findings": 38,
+    "per_100_words": 9.135,
     "warnings": 15
   },
-  "score": 62.7,
+  "score": 62.1,
   "sentences": 26,
-  "suggestions": 20,
-  "total_findings": 38,
+  "suggestions": 21,
+  "total_findings": 39,
   "unchecked": [],
   "warnings": 15,
   "words": 416

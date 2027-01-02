@@ -55,7 +55,7 @@ No 2.18.x or 2.19 release ships. The epic "Fixes rolled into 3.0" holds the fixe
 - Triage the open PRs. Close #245, #246, and #191 without merging: 3.0 removes Vale and ships a Rust binary.
 - Adopt reviewdog in this repository, with a read-only lint job and a separate reporting job. Until 3.0 adds rdjsonl, reviewdog reads the 2.x SARIF output.
 
-Python-only work is closed as not needed. That covers the standard-library swaps, Vale 3.27 support, and Python 3.15 classifiers.
+Python-only work is closed as not needed. The closed work covers the standard-library swaps, Vale 3.27 support, and Python 3.15 classifiers.
 
 When 3.0 ships, a bead tracks the replies on #252 to #257 and the Slack thread.
 
@@ -154,7 +154,7 @@ From lowest priority to highest: core defaults, styles, the genre chain, `extend
 
 - cargo-dist builds release archives and a Homebrew tap (`slopvac/homebrew-tap`). Decided 2026-12-31: 3.0.0 ships no shell installer. The channels are uv (the default), pip, Homebrew, the signed release archives, which `cargo binstall` reads, and mise.
 - maturin wheels keep `uvx slopvac` as the documented default.
-- Platforms: macOS (arm64, x86_64) and Linux (arm64 and x86_64 glibc, x86_64 musl). Decided 2026-11-16: 3.0 has no native Windows build. Windows users run the Linux build under WSL, and native Windows is a 3.x feature (decision 26 of the architecture record). This supersedes the earlier Windows target and PowerShell installer.
+- Platforms: macOS (arm64, x86_64) and Linux (arm64 and x86_64 glibc, x86_64 musl). Decided 2026-11-16: 3.0 has no native Windows build. Windows users run the Linux build under WSL, and native Windows is a 3.x feature (decision 26 of the architecture record). The decision supersedes the earlier Windows target and PowerShell installer.
 - Release candidates are `rc/vX.Y.Z-rc.N` tags cut on demand, with a provenance gate before stable. In 2.x, candidates build from each update to the release PR branch, wait for approval in the `pypi` environment, and get no tag or changelog entry.
 - Releases carry minisign signatures. GitHub attestations, an SBOM, and an auditable binary come with each release.
 - `slopvac self update` prints the upgrade command of the channel that installed slopvac, or the releases page URL for an archive or `cargo binstall` install.

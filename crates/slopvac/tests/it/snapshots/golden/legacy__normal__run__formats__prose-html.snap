@@ -122,10 +122,10 @@ expression: "run_record(code, &summary)"
       {
         "category": "prose-craft",
         "errors": 0,
-        "findings": 2,
-        "per_100_words": 5.263,
-        "score": 95.0,
-        "suggestions": 2,
+        "findings": 3,
+        "per_100_words": 7.895,
+        "score": 92.5,
+        "suggestions": 3,
         "warnings": 0
       },
       {
@@ -275,17 +275,17 @@ expression: "run_record(code, &summary)"
     ],
     "documents": 1,
     "errors": 9,
-    "findings": 12,
+    "findings": 13,
     "passed": false,
-    "per_100_words": 31.579,
+    "per_100_words": 34.211,
     "prose": {
       "errors": 9,
-      "findings": 12,
-      "per_100_words": 31.579,
+      "findings": 13,
+      "per_100_words": 34.211,
       "warnings": 0
     },
     "score": 0.0,
-    "suggestions": 3,
+    "suggestions": 4,
     "warnings": 0,
     "words": 38
   }

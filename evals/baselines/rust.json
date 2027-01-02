@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "commit": "d3542d02a538422f784d52f6ab745409bc381418",
+  "commit": "1c5881bc92baf05c3320c2936691c9c9e48b9939",
   "manifest_sha256": "0546711beca9aa4386c2dfedd841064d22ca535ce90f8871cf7aa4f3379dbd07",
   "human_words": 395045,
   "rules": {
@@ -739,7 +739,7 @@
       "human_findings": 238
     },
     "core:prose-craft.unclear-antecedent": {
-      "human_findings": 238
+      "human_findings": 450
     },
     "core:prose-craft.versions": {
       "human_findings": 12
@@ -1100,7 +1100,7 @@
       "human_findings": 26
     },
     "core:ste-practices.unclear-demonstrative-this": {
-      "human_findings": 313
+      "human_findings": 485
     },
     "core:ste-practices.unclear-pronoun": {
       "human_findings": 151
@@ -1148,7 +1148,7 @@
         "hits": 0,
         "n": 2
       },
-      "human_findings": 104
+      "human_findings": 63
     },
     "core:ste-punctuation.semicolon-used": {
       "recall": {
@@ -1177,10 +1177,10 @@
       "human_findings": 11
     },
     "core:ste-verbs.complex-tense": {
-      "human_findings": 827
+      "human_findings": 906
     },
     "core:ste-verbs.passive-voice": {
-      "human_findings": 3370
+      "human_findings": 3637
     },
     "core:ste-verbs.verb-form-not-listed": {
       "recall": {

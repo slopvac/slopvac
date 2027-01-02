@@ -154,13 +154,13 @@ expression: document
       "budget": null,
       "category": "prose-craft",
       "errors": 0,
-      "findings": 4,
-      "gating_per_100_words": 0.743,
+      "findings": 6,
+      "gating_per_100_words": 1.115,
       "over_budget": false,
-      "per_100_words": 1.487,
-      "score": 92.6,
+      "per_100_words": 2.23,
+      "score": 88.8,
       "suggestions": 0,
-      "warnings": 4
+      "warnings": 6
     },
     {
       "budget": 0.4,
@@ -759,6 +759,22 @@ expression: document
     },
     {
       "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 1,
+      "end_column": 11,
+      "end_line": 49,
+      "line": 49,
+      "matched_text": "This could",
+      "message": "unclear antecedent: This could -- the reader must guess what it points at. Add the noun after it.",
+      "rule_id": "core:prose-craft.unclear-antecedent",
+      "severity": "warning",
+      "span": {
+        "end": 1452,
+        "start": 1442
+      }
+    },
+    {
+      "ai_signal": "none",
       "category": "prose-discipline",
       "column": 6,
       "end_column": 53,
@@ -807,6 +823,22 @@ expression: document
     },
     {
       "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 1,
+      "end_column": 13,
+      "end_line": 51,
+      "line": 51,
+      "matched_text": "This removes",
+      "message": "unclear antecedent: This removes -- the reader must guess what it points at. Add the noun after it.",
+      "rule_id": "core:prose-craft.unclear-antecedent",
+      "severity": "warning",
+      "span": {
+        "end": 1526,
+        "start": 1514
+      }
+    },
+    {
+      "ai_signal": "none",
       "category": "prose-discipline",
       "column": 10,
       "end_column": 41,
@@ -826,26 +858,26 @@ expression: document
     "passed": false,
     "reasons": [
       "14 error(s), limit 0",
-      "7.99 severity-weighted findings per 100 words, budget 1.5",
+      "8.36 severity-weighted findings per 100 words, budget 1.5",
       "score 0.0, minimum 85.0",
       "prose-discipline at 3.90 severity-weighted findings per 100 words, budget 0.4"
     ]
   },
   "paragraphs": 28,
   "path": "rule-examples-prose-discipline.md",
-  "per_100_words": 10.781,
+  "per_100_words": 11.524,
   "profile": "strict",
   "prose": {
     "errors": 14,
-    "findings": 29,
-    "per_100_words": 10.781,
-    "warnings": 15
+    "findings": 31,
+    "per_100_words": 11.524,
+    "warnings": 17
   },
   "score": 0.0,
   "sentences": 30,
   "suggestions": 0,
-  "total_findings": 29,
+  "total_findings": 31,
   "unchecked": [],
-  "warnings": 15,
+  "warnings": 17,
   "words": 269
 }

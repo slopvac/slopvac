@@ -1666,9 +1666,36 @@
     }
   },
   "ste-verbs.passive-voice": {
-    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern skips the adjectives green, keen and brown after a form of be (\"the build is green\", slopvac-sc49.8, rule 133). The owner's rule review (2026-12-24, rule 30) sets the rule text.",
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern skips the adjectives green, keen and brown after a form of be (\"the build is green\", slopvac-sc49.8, rule 133). The owner's rule review (2026-12-24, rule 30) sets the rule text. The 3.x pattern reads part-of-speech tags through `pos`, and the note gives what that changed on the eval corpus.",
     "source_pattern_sha256": "a1821b455bce0ee3621e067a668ed6332c2f653830195975584d2c71e2b3f22c",
-    "pattern": "\\b(?:am|is|are|was|were|be|been|being)\\s+(?:(?:\\w+ly|often|also|always|never|still|then|now|already)\\s+)?(?:(?:\\w{3,}(?:ed|en|wn)|set|put|cut|run|read|sent|built|rebuilt|made|remade|held|kept|left|lost|told|shut|split|spread|hit|let|found|bound|meant|dealt|felt)\\s+by\\b|(?!(?:unlimited|unbounded|unordered|unchanged|undefined|untracked|tired|dedicated|detailed|complicated|interested|involved|related|advanced|limited|fixed|mixed|varied|skilled|aged|red|used|decorrelated|deprecated|often|open|even|seven|eleven|then|when|between|golden|green|keen|brown|wooden|sudden|kitchen|garden|token|oxygen|linen)\\b)(\\w{3,}(?:ed|en|wn)|set|put|cut|run|read|sent|built|rebuilt|made|remade|held|kept|left|lost|told|shut|split|spread|hit|let|found|bound|meant|dealt|felt)\\b)",
+    "pattern": "(?:\\b(?:am|is|are|was|were|be|been|being)\\s+(?:(?:\\w+ly|often|also|always|never|still|then|now|already)\\s+)?(?:(?:\\w{3,}(?:ed|en|wn)|set|put|cut|run|read|sent|built|rebuilt|made|remade|held|kept|left|lost|told|shut|split|spread|hit|let|found|bound|meant|dealt|felt)\\s+by\\b|(?!(?:unlimited|unbounded|unordered|unchanged|undefined|untracked|tired|dedicated|detailed|complicated|interested|involved|related|advanced|limited|fixed|mixed|varied|skilled|aged|red|used|decorrelated|deprecated|often|open|even|seven|eleven|then|when|between|golden|green|keen|brown|wooden|sudden|kitchen|garden|token|oxygen|linen)\\b)(\\w{3,}(?:ed|en|wn)|set|put|cut|run|read|sent|built|rebuilt|made|remade|held|kept|left|lost|told|shut|split|spread|hit|let|found|bound|meant|dealt|felt)\\b))|\\b(?:(?<be>am|is|are|was|were|be|been|being)|(?:am|is|are|was|were|be|been|being)n['’]t)\\s+(?:(?:not|never|(?!\\w*(?:ply|fly)\\b|rely\\b)\\w+ly|also|always|still|then|now|already|often|just|even|ever|yet|again|sometimes|seldom|usually)\\s+){0,2}(?!(?:unlimited|unbounded|unordered|unchanged|undefined|untracked|tired|dedicated|detailed|complicated|interested|involved|related|advanced|limited|fixed|mixed|varied|skilled|aged|red|used|decorrelated|deprecated|often|open|even|seven|eleven|then|when|between|golden|green|keen|brown|wooden|sudden|kitchen|garden|token|oxygen|linen|required|based|intended|supported|expected|am|is|are|was|were|be|been|being)\\b)(?<vbn>[a-z]+)\\b",
+    "match_fields": {
+      "pos": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": [
+          {
+            "group": "vbn",
+            "tags": [
+              "VBN"
+            ]
+          },
+          {
+            "group": "be",
+            "token": "next",
+            "skip": [
+              "RB",
+              "RBR",
+              "RBS"
+            ],
+            "tags": [
+              "VBN"
+            ]
+          }
+        ]
+      }
+    },
+    "source_note_sha256": "3a9b1c1efc204929d07649601bd9207c7a8b3a3627647ac0fd48a702c693f415",
+    "note": "Issue 9 permits the passive in descriptive text only when the actor is genuinely unknown, which is the unknown-agent exception. Tested: the bad examples match and the good examples do not. The allowlist is the false-positive control and it matters: adjectival predicates share the surface shape of a passive (\"is deprecated\" is a state, not an action by a hidden actor), and without the allowlist this rule is the single noisiest in the set. Confidence is highest when the match ends in \"by\", so a runtime should raise severity on that branch and lower it otherwise. The 2026-09-12 audit added the `-en` non-participles (`often`, `open`, `even`, `seven`, ...) to the guard after \"is often useful\" was reported as a passive, and demoted the rule to advisory at normal: it was the largest single finding source on pre-2022 human prose (11.3 per 1,000 words against 4.9 in model prose), every sampled hit was a real passive, and the active-voice contract belongs to the strict profile that STE is for. A second branch reads part-of-speech tags: a form of `be`, then `not`, `n't` or up to two listed adverbs, then a word the tagger reads as `VBN`, outside the same guard and the participles of the allowlist. It finds the negated and irregular passives that the participle list misses (`is not checked`, `was not run`, `is done`, `is paid`). The list stays, because the tagger reads some passives as adjectives (`is emitted`, `is bound`). On the committed eval corpus the findings go from 8.53 to 9.21 per 1,000 words in 483 human documents and from 4.21 to 4.70 in 72 stated-LLM documents. Every match of the list is still reported, and 30 of 32 sampled added matches in those documents were passives.",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -2650,7 +2677,104 @@
     }
   },
   "ste-verbs.complex-tense": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 26) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 26) sets the rule text, which the frozen 2.x YAML does not carry. The 3.x pattern reads part-of-speech tags through `pos`, and the note gives what that changed on the eval corpus.",
+    "source_pattern_sha256": "471127433dc6fcf3631c500b5036fa1f3c4a5d88488b836276d0590e513c93bc",
+    "pattern": "\\b(?:have|has|had|having)(?:n['’]t)?\\s+(?:(?:not|never|(?!\\w*(?:ply|fly)\\b|rely\\b)\\w+ly|also|always|still|then|now|already|often|just|even|ever|yet|again|sometimes|seldom|usually)\\s+){0,2}undergone\\b|\\b(?:(?<will>will|would|shall)|(?:will|would|shall)n['’]t)\\s+(?:(?:not|never|(?!\\w*(?:ply|fly)\\b|rely\\b)\\w+ly|also|always|still|then|now|already|often|just|even|ever|yet|again|sometimes|seldom|usually)\\s+){0,2}have\\s+(?:(?:not|never|(?!\\w*(?:ply|fly)\\b|rely\\b)\\w+ly|also|always|still|then|now|already|often|just|even|ever|yet|again|sometimes|seldom|usually)\\s+){0,2}(?!(?:often|open|even|seven|eleven|then|when|between|golden|green|keen|brown|wooden|sudden|kitchen|garden|token|oxygen|linen)\\b)(?:(?!read\\s+(?:access|permissions?|rights)\\b)|(?=read\\s+(?<fperm>access|permissions?|rights)\\b))(?<fvbn>[a-z]+)\\b|\\b(?:(?<have>have|has|had|having)|(?:have|has|had|having)n['’]t)\\s+(?:(?:not|never|(?!\\w*(?:ply|fly)\\b|rely\\b)\\w+ly|also|always|still|then|now|already|often|just|even|ever|yet|again|sometimes|seldom|usually)\\s+){0,2}(?!(?:often|open|even|seven|eleven|then|when|between|golden|green|keen|brown|wooden|sudden|kitchen|garden|token|oxygen|linen)\\b)(?:(?!read\\s+(?:access|permissions?|rights)\\b)|(?=read\\s+(?<perm>access|permissions?|rights)\\b))(?<vbn>[a-z]+)\\b|\\b(?:(?<be>am|is|are|was|were|be|been|being)|(?:am|is|are|was|were|be|been|being)n['’]t)\\s+(?:(?:not|never|(?!\\w*(?:ply|fly)\\b|rely\\b)\\w+ly|also|always|still|then|now|already|often|just|even|ever|yet|again|sometimes|seldom|usually)\\s+){0,2}(?<vbg>[a-z]+ing)\\b",
+    "match_fields": {
+      "pos": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": [
+          {
+            "group": "fvbn",
+            "tags": [
+              "VBN"
+            ]
+          },
+          {
+            "group": "fvbn",
+            "token": "previous",
+            "skip": [
+              "RB",
+              "RBR",
+              "RBS"
+            ],
+            "tags": [
+              "VB"
+            ]
+          },
+          {
+            "group": "will",
+            "token": "next",
+            "skip": [
+              "RB",
+              "RBR",
+              "RBS"
+            ],
+            "tags": [
+              "VB"
+            ]
+          },
+          {
+            "group": "vbn",
+            "tags": [
+              "VBN"
+            ]
+          },
+          {
+            "group": "have",
+            "token": "next",
+            "skip": [
+              "RB",
+              "RBR",
+              "RBS"
+            ],
+            "tags": [
+              "VBN"
+            ]
+          },
+          {
+            "group": "vbg",
+            "tags": [
+              "VBG"
+            ]
+          },
+          {
+            "group": "be",
+            "token": "next",
+            "skip": [
+              "RB",
+              "RBR",
+              "RBS"
+            ],
+            "tags": [
+              "VBG"
+            ]
+          },
+          {
+            "group": "fperm",
+            "token": "next",
+            "tags": [
+              "NN",
+              "NNS",
+              "NNP",
+              "NNPS"
+            ]
+          },
+          {
+            "group": "perm",
+            "token": "next",
+            "tags": [
+              "NN",
+              "NNS",
+              "NNP",
+              "NNPS"
+            ]
+          }
+        ]
+      }
+    },
+    "source_note_sha256": "0660068149735045010b919e2bd6be53f9d86a14c49a7450684518f3534f3549",
+    "note": "Three alternates, each read by part-of-speech tags: a form of `have` before a word the tagger reads as `VBN` (a perfect tense), a form of `be` before a word in `-ing` that it reads as `VBG` (a progressive tense), and `will`, `would` or `shall` with `have` before a `VBN` (the future perfect). `not`, `n't` and up to two listed adverbs may stand between the helper and the verb (`has already read`, `was not running`). The tags replace a participle suffix list, which matched `has one`, `is missing` and `would have to` and missed irregular participles such as `read` and `run`. Words in `-en` that are no participle (`eleven`, `often`, `open`) stay excluded, because the tagger reads some of them as `VBN`. A match of `has been` ends at `been`. The participle `undergone`, which the tagger reads as an adjective, is listed after a form of `have`. `read` before `access`, `permission`, `permissions` or `rights` is excluded when no noun follows that word, because there `has` means possession (`has read access`). Before a noun (`has read access logs`), that word belongs to the object and `read` is the participle. On the committed eval corpus the findings go from 2.09 to 2.29 per 1,000 words in 483 human documents and from 3.89 to 4.42 in 72 stated-LLM documents. Of the matches the suffix list found, 84 in those documents are no longer reported. Of 26 sampled dropped matches, 2 were complex tenses: `has undergone`, which the listed participle now keeps, and `are facing`. Of 38 sampled added matches, 36 were. The changelog-entry exception exists because release notes conventionally use the present perfect for shipped changes. status-report covers completion and status statements that use the same tense legitimately.",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -2854,7 +2978,51 @@
     }
   },
   "ste-punctuation.hyphen-missing-in-compound-modifier": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 33) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 33) sets the rule text, which the frozen 2.x YAML does not carry. The 3.x pattern reads part-of-speech tags through `pos`, and the note gives what that changed on the eval corpus.",
+    "source_pattern_sha256": "60a4b299f43ca6edad686ee33468d8ebbefb24ed7a5b305b267999782d2f3cfe",
+    "pattern": "\\b(?:read|write|command|line|end|user|client|server|side|open|closed|long|short|high|low|first|second|third|multi|single|cross|zero|non|self|pre|post|re|semi|well|fully|partially)\\s+(?<second>only|line|side|term|level|latency|throughput|source|party|region|account|tenant|downtime|running|facing|driven|based|aware|safe|ready|bound|scoped|hosted|managed|generated|defined)\\s+(?=(?:more|most|less|least)\\s+(?<adj>[a-z]+)\\s+[a-z]+\\b|[a-z]+\\b)",
+    "match_fields": {
+      "pos": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": [
+          {
+            "group": "second",
+            "token": "next",
+            "skip": [
+              "RBR",
+              "RBS"
+            ],
+            "tags": [
+              "JJ",
+              "JJR",
+              "JJS",
+              "NN",
+              "NNP",
+              "NNPS",
+              "NNS"
+            ]
+          },
+          {
+            "group": "adj",
+            "tags": [
+              "JJ"
+            ]
+          },
+          {
+            "group": "adj",
+            "token": "next",
+            "tags": [
+              "NN",
+              "NNP",
+              "NNPS",
+              "NNS"
+            ]
+          }
+        ]
+      }
+    },
+    "source_note_sha256": "a91f3691c83e22cc0a4c6adcc06d6714040d3b5aaf71dc8203448e1796e5807c",
+    "note": "The specification enumerates five hyphenation cases; only the first (a multi-word adjective before a noun) recurs in software prose, and it is open-ended, which is why we implement it as a closed two-part word list rather than as a general rule. Phase-1 analysis flagged this open-endedness as a false-positive driver, and the closed list is the mitigation. Advisory at normal tier and excluded at relaxed: a missing hyphen rarely blocks comprehension. Tested: both bad examples match, both good examples do not (the hyphen breaks the whitespace requirement), and \"read the config file\" does not match, because \"the\" is not in the second list. Part-of-speech tags filter the list: the word after the pair must be one the tagger reads as a noun or an adjective (`NN`, `NNS`, `NNP`, `NNPS`, `JJ`, `JJR` or `JJS`). After `more`, `most`, `less` or `least`, an adjective and a noun must follow (`long term more robust strategy`). The filter drops the matches where the pair is no modifier (`the first line that`, `you're ready to`, `on the command line and`). On the committed eval corpus the findings go from 0.26 to 0.16 per 1,000 words in 483 human documents; the 72 stated-LLM documents have none before or after. 19 of 20 sampled kept matches were compound modifiers before a noun, and none of 20 sampled dropped ones was.",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -3381,7 +3549,70 @@
     }
   },
   "ste-practices.unclear-demonstrative-this": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 48) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 48) sets the rule text, which the frozen 2.x YAML does not carry. The 3.x pattern reads part-of-speech tags through `pos`, and the note gives what that changed on the eval corpus.",
+    "source_pattern_sha256": "379678bd6e0e4a26d986360c1dff2b2a9c6ca10690aed7a36e836949cfda9955",
+    "pattern": "(?:^|[.!?]\\s+|\\(\\s*)(?:(?:This|These|That|Those)\\s+(?:can|could|will|would|may|might|is|are|was|were|causes?|means?|makes?|prevents?|breaks?|fails?|happens?|occurs?)\\b|(?:(?<sg>This|That)|(?<pl>These|Those))\\s+(?:(?:not|never|(?!\\w*(?:ply|fly)\\b|rely\\b)\\w+ly|also|always|still|then|now|already|often|just|even|ever|yet|again|sometimes|seldom|usually)\\s+){0,2}(?<verb>[a-z]+)\\b)",
+    "match_fields": {
+      "pos": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": [
+          {
+            "group": "verb",
+            "tags": [
+              "MD",
+              "VBD",
+              "VBP",
+              "VBZ"
+            ]
+          },
+          {
+            "group": "sg",
+            "token": "next",
+            "skip": [
+              "RB",
+              "RBR",
+              "RBS"
+            ],
+            "tags": [
+              "MD",
+              "VBD",
+              "VBZ"
+            ]
+          },
+          {
+            "group": "pl",
+            "token": "next",
+            "skip": [
+              "RB",
+              "RBR",
+              "RBS"
+            ],
+            "tags": [
+              "MD",
+              "VBD",
+              "VBP"
+            ]
+          },
+          {
+            "group": "verb",
+            "token": "next",
+            "skip": [
+              "RB",
+              "RBR",
+              "RBS"
+            ],
+            "not_tags": [
+              "MD",
+              "VBD",
+              "VBP",
+              "VBZ"
+            ]
+          }
+        ]
+      }
+    },
+    "source_note_sha256": "3f05f5b0973d423b42696c72ddf11fb63605a9b028ed06e4ee6830561db5d036",
+    "note": "A bare demonstrative subject followed by a verb is a mechanizable proxy for \"the reader cannot tell what this refers to\", and it is the highest-value item among the eight recommendations for software prose, where it is endemic. Enforced at normal tier for that reason, unlike the other recommendations. Tested: both bad examples match, both good examples do not, and \"This document tells you how to deploy\" does not match, because \"document\" is a noun rather than a verb. Case folding is required: the first draft ran case-sensitively and missed the lowercase demonstrative inside parentheses, which is where the construction appears most often. Also tested against \"Set this value in the config\" (no match) and \"Use the flag that is required\" (no match, because the demonstrative is not sentence- or parenthesis-initial). A second branch reads part-of-speech tags: the demonstrative, up to two listed adverbs, then a word the tagger reads as a finite verb (`VBZ`, `VBP`, `VBD` or `MD`) that agrees with it (`This` and `That` take `VBZ`, `These` and `Those` take `VBP`), with no finite verb after that word and any adverbs that follow it. It finds the bare demonstratives before verbs that the list does not name (`This increases`, `That keeps`). The agreement and the test of the next word keep out nouns that the tagger reads as verbs (`That run builds the tag`, `That step runs`, `That read usually takes a second`). The tagger reads some plural verbs as base forms, so `These rarely change` is missed. On the committed eval corpus the findings go from 0.79 to 1.23 per 1,000 words in 483 human documents and from 0.89 to 1.34 in 72 stated-LLM documents. Every match of the list is still reported, and 31 of 31 sampled added matches in those documents were bare demonstratives.",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -7898,7 +8129,70 @@
     }
   },
   "prose-craft.unclear-antecedent": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 187) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 187) sets the rule text, which the frozen 2.x YAML does not carry. The 3.x pattern reads part-of-speech tags through `pos`, and the note gives what that changed on the eval corpus.",
+    "source_pattern_sha256": "59dfc96feb7b8a3ea2d6be75ba613a65f1c027e145400c14e3c85833f71f57a4",
+    "pattern": "(?m)(?:^\\s*|(?<=[.!?;]\\s)|(?<=^[-*]\\s)|(?<=^>\\s))(?:(?:This|That|These|Those)\\s+(?:is|are|was|were|means?|makes?|gives?|lets?|causes?|happens?|works?|matters?|helps?)\\b|(?:(?<sg>This|That)|(?<pl>These|Those))\\s+(?:(?:not|never|(?!\\w*(?:ply|fly)\\b|rely\\b)\\w+ly|also|always|still|then|now|already|often|just|even|ever|yet|again|sometimes|seldom|usually)\\s+){0,2}(?<verb>[a-z]+)\\b)",
+    "match_fields": {
+      "pos": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": [
+          {
+            "group": "verb",
+            "tags": [
+              "MD",
+              "VBD",
+              "VBP",
+              "VBZ"
+            ]
+          },
+          {
+            "group": "sg",
+            "token": "next",
+            "skip": [
+              "RB",
+              "RBR",
+              "RBS"
+            ],
+            "tags": [
+              "MD",
+              "VBD",
+              "VBZ"
+            ]
+          },
+          {
+            "group": "pl",
+            "token": "next",
+            "skip": [
+              "RB",
+              "RBR",
+              "RBS"
+            ],
+            "tags": [
+              "MD",
+              "VBD",
+              "VBP"
+            ]
+          },
+          {
+            "group": "verb",
+            "token": "next",
+            "skip": [
+              "RB",
+              "RBR",
+              "RBS"
+            ],
+            "not_tags": [
+              "MD",
+              "VBD",
+              "VBP",
+              "VBZ"
+            ]
+          }
+        ]
+      }
+    },
+    "source_note_sha256": "7a57140d6cdfc06c290e43eda7440949fc43c35b46861ded53f8c3e2de5c090a",
+    "note": "From Openly's UnclearAntecedent, tightened. Openly matches only `This is|are`; `That`, `These`, and `Those` have the same failure, and requiring a copula or a light verb keeps \"This flag controls retries\" -- a demonstrative WITH its noun -- clean. Advisory at relaxed: an essay carries a referent forward across sentences by design. GO->PYTHON REGEX NOTE: three lookbehinds, unsupported by Go RE2. A second branch reads part-of-speech tags: the demonstrative, up to two listed adverbs, then a word the tagger reads as a finite verb (`VBZ`, `VBP`, `VBD` or `MD`) that agrees with it (`This` and `That` take `VBZ`, `These` and `Those` take `VBP`), with no finite verb after that word and any adverbs that follow it. It finds the bare demonstratives before verbs that the list does not name (`This increases`, `That keeps`). The agreement and the test of the next word keep out nouns that the tagger reads as verbs (`That run builds the tag`, `That step runs`, `That read usually takes a second`). The tagger reads some plural verbs as base forms, so `These rarely change` is missed. On the committed eval corpus the findings go from 0.60 to 1.14 per 1,000 words in 483 human documents and from 0.49 to 1.34 in 72 stated-LLM documents. Every match of the list is still reported, and 40 of 40 sampled added matches in those documents were bare demonstratives.",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",

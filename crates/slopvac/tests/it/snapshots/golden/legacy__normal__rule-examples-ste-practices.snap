@@ -154,12 +154,12 @@ expression: document
       "budget": 1.5,
       "category": "prose-craft",
       "errors": 0,
-      "findings": 2,
+      "findings": 3,
       "gating_per_100_words": 0.142,
       "over_budget": false,
-      "per_100_words": 0.568,
-      "score": 96.4,
-      "suggestions": 1,
+      "per_100_words": 0.852,
+      "score": 95.7,
+      "suggestions": 2,
       "warnings": 1
     },
     {
@@ -599,6 +599,22 @@ expression: document
     },
     {
       "ai_signal": "none",
+      "category": "prose-craft",
+      "column": 54,
+      "end_column": 62,
+      "end_line": 43,
+      "line": 43,
+      "matched_text": "This can",
+      "message": "unclear antecedent: This can -- the reader must guess what it points at. Add the noun after it.",
+      "rule_id": "core:prose-craft.unclear-antecedent",
+      "severity": "suggestion",
+      "span": {
+        "end": 1163,
+        "start": 1155
+      }
+    },
+    {
+      "ai_signal": "none",
       "category": "ste-practices",
       "column": 23,
       "end_column": 31,
@@ -724,18 +740,18 @@ expression: document
   },
   "paragraphs": 36,
   "path": "rule-examples-ste-practices.md",
-  "per_100_words": 5.966,
+  "per_100_words": 6.25,
   "profile": "normal",
   "prose": {
     "errors": 1,
-    "findings": 21,
-    "per_100_words": 5.966,
+    "findings": 22,
+    "per_100_words": 6.25,
     "warnings": 1
   },
-  "score": 82.2,
+  "score": 81.5,
   "sentences": 46,
-  "suggestions": 19,
-  "total_findings": 21,
+  "suggestions": 20,
+  "total_findings": 22,
   "unchecked": [],
   "warnings": 1,
   "words": 352

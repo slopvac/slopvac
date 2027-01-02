@@ -50,6 +50,7 @@ mod plugin_categories;
 mod pos_condition;
 mod pos_metrics;
 mod pos_movers;
+mod pos_word_list_movers;
 mod preparsed;
 mod private_dir;
 mod restatement_skip_work;

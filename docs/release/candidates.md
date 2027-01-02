@@ -136,7 +136,7 @@ To promote `X.Y.Z`:
    uv run --no-sync python scripts/release_gate.py --candidate rc/vX.Y.Z-rc.N
    ```
 
-   The gate hands `--candidate` to the error-code comparison (V6) as the release identity when it has no `--tag`, so the comparison reads the lock of the tag before the candidate. That needs the earlier `rc/v3.*` and `v3.*` tags in the clone: run `git fetch --tags` first. Without a tag before it, the gate fails the comparison; it never falls back to the checked-out candidate.
+   The gate hands `--candidate` to the error-code comparison (V6) as the release identity when it has no `--tag`, so the comparison reads the lock of the tag before the candidate. The comparison needs the earlier `rc/v3.*` and `v3.*` tags in the clone: run `git fetch --tags` first. Without a tag before it, the gate fails the comparison; it never falls back to the checked-out candidate.
 
    Then squash-merge the release PR through the merge queue. Its queue entry runs the release build (`release-build.yml`). Release-please creates no tag. On the push of the merge, the `stable-release` job of `release-stable.yml` creates the branch `release-verify/vX.Y.Z` at the merge commit. It dispatches `release.yml` on that branch with `tag=vX.Y.Z`, so later merges to `main` do not change what it releases. Watch that run. It builds and tests nothing: it fetches the queue entry's release build of that commit, and creates the tag only after the fetch, dist's builds and every signature passed. Its last job dispatches `publish-pypi.yml` on the tag; approve its `pypi` deployment.
 

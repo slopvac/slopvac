@@ -321,12 +321,12 @@ expression: document
     {
       "budget": 0.4,
       "category": "ste-verbs",
-      "errors": 8,
-      "findings": 8,
-      "gating_per_100_words": 0.978,
+      "errors": 11,
+      "findings": 11,
+      "gating_per_100_words": 1.345,
       "over_budget": true,
-      "per_100_words": 0.978,
-      "score": 36.3,
+      "per_100_words": 1.345,
+      "score": 14.9,
       "suggestions": 0,
       "warnings": 0
     },
@@ -355,7 +355,7 @@ expression: document
       "warnings": 0
     }
   ],
-  "errors": 43,
+  "errors": 46,
   "findings": [
     {
       "ai_signal": "strong",
@@ -643,6 +643,22 @@ expression: document
       "span": {
         "end": 1113,
         "start": 1061
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 12,
+      "end_column": 25,
+      "end_line": 41,
+      "line": 41,
+      "matched_text": "is not loaded",
+      "message": "passive voice \"is not loaded\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 1085,
+        "start": 1072
       }
     },
     {
@@ -1143,6 +1159,22 @@ expression: document
     },
     {
       "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 16,
+      "end_column": 27,
+      "end_line": 119,
+      "line": 119,
+      "matched_text": "are not run",
+      "message": "passive voice \"are not run\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 2988,
+        "start": 2977
+      }
+    },
+    {
+      "ai_signal": "none",
       "category": "ste-punctuation",
       "column": 27,
       "end_column": 28,
@@ -1203,6 +1235,22 @@ expression: document
       "span": {
         "end": 3146,
         "start": 3145
+      }
+    },
+    {
+      "ai_signal": "none",
+      "category": "ste-verbs",
+      "column": 62,
+      "end_column": 72,
+      "end_line": 125,
+      "line": 125,
+      "matched_text": "is not run",
+      "message": "passive voice \"is not run\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "rule_id": "core:ste-verbs.passive-voice",
+      "severity": "error",
+      "span": {
+        "end": 3174,
+        "start": 3164
       }
     },
     {
@@ -1689,28 +1737,28 @@ expression: document
   "gate": {
     "passed": false,
     "reasons": [
-      "43 error(s), limit 0",
-      "7.46 severity-weighted findings per 100 words, budget 1.5",
+      "46 error(s), limit 0",
+      "7.82 severity-weighted findings per 100 words, budget 1.5",
       "score 0.0, minimum 85.0",
       "ai-tells-structure at 4.58 severity-weighted findings per 100 words, budget 0.3",
       "ste-punctuation at 0.67 severity-weighted findings per 100 words, budget 0.5",
-      "ste-verbs at 0.98 severity-weighted findings per 100 words, budget 0.4"
+      "ste-verbs at 1.34 severity-weighted findings per 100 words, budget 0.4"
     ]
   },
   "paragraphs": 90,
   "path": "rule-examples-ai-tells-structure.md",
-  "per_100_words": 10.147,
+  "per_100_words": 10.513,
   "profile": "strict",
   "prose": {
-    "errors": 16,
-    "findings": 32,
-    "per_100_words": 3.912,
+    "errors": 19,
+    "findings": 35,
+    "per_100_words": 4.279,
     "warnings": 15
   },
   "score": 0.0,
   "sentences": 111,
   "suggestions": 4,
-  "total_findings": 83,
+  "total_findings": 86,
   "unchecked": [],
   "warnings": 36,
   "words": 818

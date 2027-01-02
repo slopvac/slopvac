@@ -76,8 +76,43 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "\\b(?:read|write|command|line|end|user|client|server|side|open|closed|long|short|high|low|first|second|third|multi|single|cross|zero|non|self|pre|post|re|semi|well|fully|partially)\\s+(?:only|line|side|term|level|latency|throughput|source|party|region|account|tenant|downtime|running|facing|driven|based|aware|safe|ready|bound|scoped|hosted|managed|generated|defined)\\s+(?=[a-z]+\\b)",
-        "ignore_case": true
+        "pattern": "\\b(?:read|write|command|line|end|user|client|server|side|open|closed|long|short|high|low|first|second|third|multi|single|cross|zero|non|self|pre|post|re|semi|well|fully|partially)\\s+(?<second>only|line|side|term|level|latency|throughput|source|party|region|account|tenant|downtime|running|facing|driven|based|aware|safe|ready|bound|scoped|hosted|managed|generated|defined)\\s+(?=(?:more|most|less|least)\\s+(?<adj>[a-z]+)\\s+[a-z]+\\b|[a-z]+\\b)",
+        "ignore_case": true,
+        "pos": [
+          {
+            "group": "second",
+            "token": "next",
+            "skip": [
+              "RBR",
+              "RBS"
+            ],
+            "tags": [
+              "JJ",
+              "JJR",
+              "JJS",
+              "NN",
+              "NNP",
+              "NNPS",
+              "NNS"
+            ]
+          },
+          {
+            "group": "adj",
+            "tags": [
+              "JJ"
+            ]
+          },
+          {
+            "group": "adj",
+            "token": "next",
+            "tags": [
+              "NN",
+              "NNP",
+              "NNPS",
+              "NNS"
+            ]
+          }
+        ]
       },
       "exceptions": [
         {
@@ -114,7 +149,7 @@
       "citation": {
         "source": "ASD-STE100",
         "ste_ref": "9:8.2",
-        "note": "The specification enumerates five hyphenation cases; only the first (a multi-word adjective before a noun) recurs in software prose, and it is open-ended, which is why we implement it as a closed two-part word list rather than as a general rule. Phase-1 analysis flagged this open-endedness as a false-positive driver, and the closed list is the mitigation. Advisory at normal tier and excluded at relaxed: a missing hyphen rarely blocks comprehension. Tested: both bad examples match, both good examples do not (the hyphen breaks the whitespace requirement), and \"read the config file\" does not match, because \"the\" is not in the second list."
+        "note": "The specification enumerates five hyphenation cases; only the first (a multi-word adjective before a noun) recurs in software prose, and it is open-ended, which is why we implement it as a closed two-part word list rather than as a general rule. Phase-1 analysis flagged this open-endedness as a false-positive driver, and the closed list is the mitigation. Advisory at normal tier and excluded at relaxed: a missing hyphen rarely blocks comprehension. Tested: both bad examples match, both good examples do not (the hyphen breaks the whitespace requirement), and \"read the config file\" does not match, because \"the\" is not in the second list. Part-of-speech tags filter the list: the word after the pair must be one the tagger reads as a noun or an adjective (`NN`, `NNS`, `NNP`, `NNPS`, `JJ`, `JJR` or `JJS`). After `more`, `most`, `less` or `least`, an adjective and a noun must follow (`long term more robust strategy`). The filter drops the matches where the pair is no modifier (`the first line that`, `you're ready to`, `on the command line and`). On the committed eval corpus the findings go from 0.26 to 0.16 per 1,000 words in 483 human documents; the 72 stated-LLM documents have none before or after. 19 of 20 sampled kept matches were compound modifiers before a noun, and none of 20 sampled dropped ones was."
       }
     },
     {

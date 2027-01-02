@@ -1,0 +1,5 @@
+---
+source: crates/slopvac-rules/tests/it/core_rules.rs
+expression: out
+---
+6235	core:ai-tells-content-shape.superficial-ing-analysis	3121..3132	", following"
