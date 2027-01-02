@@ -102,7 +102,7 @@ A stable release follows cargo-dist's documented flow ([distribution](distributi
 3. `release-after.yml` dispatches `publish-pypi.yml` on the tag, starts the release smoke test and the docs deploy, and relabels the release PR.
 4. After those jobs succeed, it deletes the `release-verify/vX.Y.Z` branch.
 
-No candidate carries the stable version. The tree sets the version of the wheels and archives, and a tag publishes only the merge queue's build of the tagged commit. The unmerged stable release PR has no such build, so you cannot tag it as a candidate. The final candidate is therefore the last one that release-please cuts. Testers verify its code, and the merge-queue entry of the stable release PR builds and tests the stable tree. Between the two, only the promotion pull request and the version bump may change `main`. No workflow checks this, and `publish-pypi.yml` requires no candidate for a stable tag, so the checks below are yours.
+No candidate carries the stable version. The tree sets the version of the wheels and archives, and a tag publishes only the merge queue's build of the tagged commit. The unmerged stable release PR has no such build, so you cannot tag it as a candidate. The final candidate is therefore the last one that release-please cuts. Testers verify its code, and the merge-queue entry of the stable release PR builds and tests the stable tree. Between the two, only the promotion pull request and the version bump may change `main`. The passed-candidate check of `publish-pypi.yml` enforces part of this, but only after the tag and the GitHub Release exist (see the end of this section), so the checks below are yours.
 
 To promote `3.0.0`, the release notes must warn users of unpinned 2.x Actions. Old Action tags cannot warn their users, and a 2.x root Action with an empty `version` and `source` can resolve to 3.0.0. A `BREAKING CHANGE:` footer puts the warning under breaking changes in the 3.0.0 release notes only. Add the text of `docs/release/3.0.0-unpinned-action-footer.txt` to the squash commit message of the step 4 pull request, after its `Release-As` footer, so the footer lands in the release range without a direct push to `main`. Print the text to paste with:
 
@@ -136,9 +136,18 @@ To promote `X.Y.Z`:
    - Set `prerelease` to `false`. Keep `versioning: prerelease`: it then drops the suffix, so `3.0.0-rc.4` becomes `3.0.0`.
    - Set `skip-github-release` to `true`, so the merge of the stable release PR creates no tag and no release. `release.yml` creates both, after it has signed the assets. A candidate needs release-please's tag, so this key must not be set in candidate mode.
    - Remove `component`, `tag-separator` and `include-component-in-tag`, so the tag is a plain `vX.Y.Z` again and the release PR returns to the branch `release-please--branches--main`.
-   - In the same pull request, change `test_the_candidate_tag_keeps_the_rc_prefix` in `tests/test_release_please_config.py` to check for the tag `vX.Y.Z`, with `tag_kind` equal to `stable`. Otherwise CI fails on this pull request and on the stable release PR.
+   - In the same pull request, change `test_the_candidate_tag_keeps_the_rc_prefix` in `tests/test_release_please_config.py` to check for a stable tag. Otherwise CI fails on this pull request and on the stable release PR. Replace the five statements under its comment with these three, exactly as written, with `3.0.0` for every release:
+
+     ```python
+         tag = _tag(ROOT_PACKAGE, "3.0.0")
+         assert tag == "v3.0.0"
+         assert provenance.tag_kind(tag) == "stable"
+     ```
+
    - In the same pull request, set `RELEASE_MODE = "stable"` in `scripts/ci/check_release_guards.py`. The guard then accepts `X.Y.Z` at rest as well as the last `X.Y.Z-rc.N`, which the manifest holds until the stable release PR writes `X.Y.Z`. The release guards check that resting version on every other pull request. So does the required tooling pytest lane (`tests/test_release_please_config.py`), on every pull request and merge queue entry except a release-please pull request from this repository. In the default `candidate` mode a stable manifest fails both, so the stable release PR's merge queue entry would fail.
    - Give the squash commit of the pull request a `Release-As: X.Y.Z` footer. Without the `rc` component, release-please can read earlier commits again, and a `Release-As: X.Y.Z-rc.N` footer among them comes back into range. The newest footer in range wins over the computed bump, so without the new footer the stable release PR can propose a candidate version.
+   The stable PyPI upload accepts only these edits: [the passed-candidate check](#promote-to-stable) refuses any other change to the three files.
+
 5. Close the open candidate release PR on `release-please--branches--main--components--rc`, if there is one.
 6. Wait for release-please to open `chore: release main` for `X.Y.Z` on `release-please--branches--main`, and do not edit it.
 7. Check that `main` and the release PR hold the final candidate's code. Run the block in bash, with the final candidate and the stable version. It stops at the first check that fails:
@@ -177,6 +186,8 @@ To promote `X.Y.Z`:
    echo "promotion diffs ok: $head"
    )
    ```
+
+   The [passed-candidate check](#promote-to-stable) of `publish-pypi.yml` enforces part of this step again. It compares the tree of the stable tag with the candidate's tree and allows only the edits of step 4, the version change, the README `rev:` pin and the changelog. It runs after the tag and the GitHub Release exist, and it does not check the commits between them, so it does not replace this block.
 
    Go on only when the last line starts with `promotion diffs ok`, and the two diffs above it pass your reading. The test diff may change only `test_the_candidate_tag_keeps_the_rc_prefix`, and the changelog diff may only add the `X.Y.Z` entry. Otherwise stop, and do not merge.
 8. Add the release PR to the merge queue, for a squash merge. Before its queue run finishes, check that the queue entry holds the tree that step 7 checked. Run the block in bash, with the PR number and the commit that step 7 printed:
@@ -225,7 +236,9 @@ What stops a stable release, in `release.yml`:
 - A failed signature, signature verification or tap job stops the `tag` job and `announce`.
 - The `tag` job of `release-sign.yml` creates the tag with the release App's token after the signatures and the tap pull request. It refuses unless the fetch of the verified build, dist's global build, the signatures and the tap job each succeeded. So a stable tag exists only once all of the above passed, and `announce` then creates the release on it.
 
-`release.yml` dispatches `publish-pypi.yml` on the tag. There, the `verified` job fetches the wheels of the merge queue's release build for the tag's commit. `provenance` runs the tag ruleset check, and `release-signatures` requires the release's signature of every wheel, which `release-sign.yml` made before `announce`. A failure in any of them uploads nothing to PyPI. The upload does not skip an existing version, so a repeated run fails. The PyPI upload attaches PEP 740 attestations through Trusted Publishing, which `pypa/gh-action-pypi-publish` does by default.
+`release-after.yml` dispatches `publish-pypi.yml` on the tag after `announce`. There, the `verified` job fetches the wheels of the merge queue's release build for the tag's commit. `provenance` runs the passed-candidate check and the tag ruleset check, and `release-signatures` requires the release's signature of every wheel, which `release-sign.yml` made before `announce`. A failure in any of them uploads nothing to PyPI. The upload does not skip an existing version, so a repeated run fails. The PyPI upload attaches PEP 740 attestations through Trusted Publishing, which `pypa/gh-action-pypi-publish` does by default.
+
+The passed-candidate check (`release_provenance.py check-stable`) fails closed. It needs an `rc/vX.Y.Z-rc.N` tag of the same version whose tree is the stable tree. The two trees may differ only in the version change, the changelog, the README `rev:` pin and the edits of step 4 of [Promote to stable](#promote-to-stable). That candidate's `publish-pypi.yml` push run must have succeeded at the tag's commit. A `release-candidate-smoke.yml` run on `main` for the tag must have succeeded, and its evidence job, whose name holds the commit the tag pointed at when the run began, must name that same commit (step 2 of [Promote to stable](#promote-to-stable)). A smoke run from before the evidence job named the commit does not count, so the final candidate needs a new one.
 
 ## Planning slices
 

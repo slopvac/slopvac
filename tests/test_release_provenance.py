@@ -12,7 +12,8 @@ from typing import Any
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "release_provenance.py"
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts" / "release_provenance.py"
 SPEC = importlib.util.spec_from_file_location("release_provenance", SCRIPT)
 assert SPEC is not None and SPEC.loader is not None
 prov = importlib.util.module_from_spec(SPEC)
@@ -80,61 +81,80 @@ def good_run(candidate: str, **overrides):
     return {**run, **overrides}
 
 
-# The candidate run's jobs a stable tag inherits: heavy.yml's gate (called from the job
-# `heavy`) and publish-pypi.yml's suite check.
-HEAVY_GATE_JOB = "heavy / heavy-gate"
-HEAVY_SUITES_JOB = "Heavy tier suites"
+SMOKE_RUNS_URL = re.compile(
+    r"repos/o/r/actions/workflows/release-candidate-smoke\.yml/runs\?(?P<q>.*)"
+)
+SMOKE_JOBS_URL = re.compile(
+    r"repos/o/r/actions/runs/(?P<id>[0-9]+)/attempts/(?P<attempt>[0-9]+)/jobs\?(?P<q>.*)"
+)
+SMOKE_TITLE_PREFIX = "Release candidate smoke test "
 
 
-def heavy_jobs(**conclusions: str | None) -> list[dict]:
-    """The jobs of a candidate run: a build job, the heavy gate and the suite check.
+def good_smoke(candidate: str, **overrides):
+    """A passed release-candidate-smoke.yml run that tested ``candidate``."""
+    run = {
+        "id": 100,
+        "run_attempt": 1,
+        "conclusion": "success",
+        "status": "completed",
+        "event": "workflow_dispatch",
+        "head_sha": "sha-of-main",
+        "head_branch": "main",
+        "path": ".github/workflows/release-candidate-smoke.yml",
+        "display_title": f"{SMOKE_TITLE_PREFIX}{candidate}",
+    }
+    return {**run, **overrides}
 
-    ``conclusions`` maps ``gate`` or ``suites`` to that job's conclusion, or None to leave
-    the job out.
-    """
-    jobs = [{"name": "Wheels / build (x86_64)", "status": "completed", "conclusion": "success"}]
-    for key, name in (("gate", HEAVY_GATE_JOB), ("suites", HEAVY_SUITES_JOB)):
-        conclusion = conclusions.get(key, "success")
-        if conclusion is not None:
-            jobs.append({"name": name, "status": "completed", "conclusion": conclusion})
-    return jobs
+
+def evidence_job(commit: str, **overrides):
+    """The smoke run's passed evidence job, named with the commit the tag peeled to."""
+    job = {
+        "id": 900,
+        "name": f"Record the signed-artifact evidence for {commit}",
+        "status": "completed",
+        "conclusion": "success",
+    }
+    return {**job, **overrides}
 
 
-def jobs_answer(url: str, jobs: dict[int, list[dict]]) -> str:
-    """The Actions API's paged answer for ``repos/o/r/actions/runs/ID/attempts/N/jobs?...``,
-    the jobs of the attempt the run list reported, not ``filter=latest``."""
-    found = re.fullmatch(
-        r"repos/o/r/actions/runs/(?P<id>\d+)/attempts/(?P<attempt>\d+)/jobs\?(?P<q>.*)", url
-    )
-    assert found, url
-    query = dict(part.split("=") for part in found["q"].split("&"))
-    assert "filter" not in query, url
+def _page(url: re.Match[str], key: str, items: list) -> str:
+    query = dict(part.split("=") for part in url["q"].split("&"))
     page, per_page = int(query["page"]), int(query["per_page"])
-    listed = [
-        {"id": n, **job}
-        for n, job in enumerate(jobs.get(int(found["id"]), heavy_jobs()), start=1)
-    ]
     return json.dumps(
-        {"total_count": len(listed), "jobs": listed[(page - 1) * per_page : page * per_page]}
+        {"total_count": len(items), key: items[(page - 1) * per_page : page * per_page]}
     )
 
 
-def with_jobs_endpoint(
+def with_smoke_endpoint(
     runner: Callable[[list[str]], str],
-    jobs: dict[int, list[dict[str, Any]]] | None,
-    runs: list[dict[str, Any]],
+    smoke: list[dict[str, Any]] | None,
+    smoke_jobs: dict[int, list[dict[str, Any]]] | None = None,
 ) -> Callable[[list[str]], str]:
-    """``runner`` with the Actions jobs endpoint answered from ``jobs`` (see jobs_answer), and
-    ``repos/o/r/actions/runs/ID`` with the run of that id in ``runs``, unchanged since the run
-    list read it."""
+    """``runner`` with the smoke workflow's runs and their jobs answered, page by page.
+
+    ``None`` stands for a passed smoke run of each of RC1 and RC2. ``smoke_jobs`` maps a
+    run id to its jobs; a run without an entry has the evidence job of the commit that the
+    fake git gives the tag in its title. The jobs are answered only for the attempt that
+    the run list reported.
+    """
+    listed = (
+        [good_smoke(RC1, id=101), good_smoke(RC2, id=102)] if smoke is None else smoke
+    )
+
+    def jobs_of(run: dict) -> list[dict]:
+        if smoke_jobs is not None and run["id"] in smoke_jobs:
+            return smoke_jobs[run["id"]]
+        return [evidence_job(f"sha-{run['display_title'].removeprefix(SMOKE_TITLE_PREFIX)}")]
 
     def answer(argv):
-        if argv[:2] == ["gh", "api"] and "/jobs?" in argv[2]:
-            return jobs_answer(argv[2], jobs or {})
-        found = re.fullmatch(r"repos/o/r/actions/runs/(\d+)", argv[2]) if argv[0] == "gh" else None
-        if found:
-            (run,) = [r for r in runs if r.get("id") == int(found[1])]
-            return json.dumps(run)
+        if argv[:2] != ["gh", "api"]:
+            return runner(argv)
+        if (found := SMOKE_RUNS_URL.fullmatch(argv[2])) is not None:
+            return _page(found, "workflow_runs", listed)
+        if (found := SMOKE_JOBS_URL.fullmatch(argv[2])) is not None:
+            run = next(run for run in listed if run["id"] == int(found["id"]))
+            assert int(found["attempt"]) == run["run_attempt"]
+            return _page(found, "jobs", jobs_of(run))
         return runner(argv)
 
     return answer
@@ -174,11 +194,13 @@ def make_runner(
     runs: dict[str, list[dict]],
     files: dict[str, dict] | None = None,
     fail: tuple[str, ...] = (),
-    jobs: dict[int, list[dict]] | None = None,
+    smoke: list[dict] | None = None,
+    smoke_jobs: dict[int, list[dict]] | None = None,
 ):
     """Fake git and gh. ``runs`` maps a candidate commit sha to workflow run objects.
 
-    ``jobs`` maps a run id to its jobs; a run it does not name has a passed heavy tier.
+    ``smoke`` and ``smoke_jobs`` give the runs of the candidate smoke workflow and their
+    jobs (see with_smoke_endpoint).
 
     ``files`` maps a tree id to its files, for the diff of a candidate and a
     stable tree. A git subcommand in ``fail``, or one without data, raises the
@@ -229,7 +251,7 @@ def make_runner(
             {"workflow_runs": batch[(page - 1) * per_page : page * per_page]}
         )
 
-    return with_jobs_endpoint(runner, jobs, [run for batch in runs.values() for run in batch])
+    return with_smoke_endpoint(runner, smoke, smoke_jobs)
 
 
 STABLE_SHA = "sha-v3.0.0"
@@ -290,96 +312,107 @@ def test_a_run_must_be_the_candidate_workflow_push_run_of_that_tag_and_commit(ov
         prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
 
 
-# A stable tag runs no heavy tier of its own; it inherits the proving candidate's. A candidate
-# run that concluded success with its heavy tier or suite check skipped, failed, cancelled or
-# missing proves nothing.
-@pytest.mark.parametrize("job", ["gate", "suites"])
-@pytest.mark.parametrize("conclusion", ["skipped", "failure", "cancelled", "neutral", None])
-def test_a_candidate_run_without_a_passed_heavy_tier_does_not_prove_the_stable_tag(
-    job, conclusion
-):
-    runner = make_runner(
-        {"v3.0.0": "T1", RC1: "T1"},
-        [RC1],
-        {f"sha-{RC1}": [good_run(RC1)]},
-        jobs={1: heavy_jobs(**{job: conclusion})},
+def same_tree_runner(**kwargs):
+    """RC1 on the stable tree, with a passed publish run."""
+    return make_runner(
+        {"v3.0.0": "T1", RC1: "T1"}, [RC1], {f"sha-{RC1}": [good_run(RC1)]}, **kwargs
     )
-    name = HEAVY_GATE_JOB if job == "gate" else HEAVY_SUITES_JOB
-    with pytest.raises(ValueError, match=re.escape(f"{RC1}: run 1: {name}")):
+
+
+def test_stable_is_blocked_without_a_smoke_run_of_the_candidate():
+    with pytest.raises(ValueError, match=re.escape(f"{RC1}: no successful release-candidate")):
+        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, same_tree_runner(smoke=[]))
+
+
+# A smoke run proves a candidate only when it passed on main and its title names that tag.
+# A run from before the workflow had a run-name is titled with the workflow name alone.
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"conclusion": "failure"},
+        {"conclusion": "cancelled"},
+        {"conclusion": None, "status": "in_progress"},
+        {"event": "push"},
+        {"head_branch": "release-verify/v3.0.0"},
+        {"path": ".github/workflows/release-smoke.yml"},
+        {"display_title": f"Release candidate smoke test {RC2}"},
+        {"display_title": "Release candidate smoke test"},
+        {"display_title": f"Release candidate smoke test {RC1} "},
+    ],
+)
+def test_a_smoke_run_must_have_passed_on_main_for_that_candidate(override):
+    runner = same_tree_runner(smoke=[good_smoke(RC1, **override)])
+    with pytest.raises(ValueError, match=re.escape(f"{RC1}: no successful release-candidate")):
         prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
 
 
-def test_a_later_run_with_a_passed_heavy_tier_still_proves_the_candidate():
-    runner = make_runner(
-        {"v3.0.0": "T1", RC1: "T1"},
-        [RC1],
-        {f"sha-{RC1}": [good_run(RC1), good_run(RC1, id=2)]},
-        jobs={1: heavy_jobs(suites="skipped")},
-    )
+def test_a_passed_smoke_run_among_failed_ones_proves_the_candidate(monkeypatch):
+    monkeypatch.setattr(prov, "PER_PAGE", 2)
+    failed = [good_smoke(RC1, id=n, conclusion="failure") for n in (1, 2)]
+    runner = same_tree_runner(smoke=[*failed, good_smoke(RC1, id=3)])
     assert prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner) == RC1
 
 
-def test_a_candidate_run_with_two_heavy_gate_jobs_does_not_prove_the_stable_tag():
-    jobs = heavy_jobs()
-    runner = make_runner(
-        {"v3.0.0": "T1", RC1: "T1"},
-        [RC1],
-        {f"sha-{RC1}": [good_run(RC1)]},
-        jobs={1: [*jobs, jobs[1]]},
+# The smoke run's title names the tag, and its evidence job names the commit the tag peeled
+# to when it ran. A candidate published at one commit is not tested by a smoke run of the
+# same tag at another commit.
+@pytest.mark.parametrize(
+    ("commit", "passes"), [("sha-other", False), (f"sha-{RC1}", True)], ids=["other", "same"]
+)
+def test_the_smoke_evidence_must_name_the_published_candidate_commit(commit, passes):
+    runner = same_tree_runner(
+        smoke=[good_smoke(RC1, id=101)], smoke_jobs={101: [evidence_job(commit)]}
     )
-    with pytest.raises(ValueError, match=re.escape(f"run 1: {HEAVY_GATE_JOB} is listed 2 times")):
+    if passes:
+        assert prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner) == RC1
+        return
+    with pytest.raises(ValueError, match=re.escape(f"{RC1}: no successful release-candidate")):
         prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
 
 
-def test_a_candidate_job_list_shorter_than_its_total_fails_closed():
-    inner = make_runner({"v3.0.0": "T1", RC1: "T1"}, [RC1], {f"sha-{RC1}": [good_run(RC1)]})
+# A run from before the evidence job named the commit has the bare job name.
+@pytest.mark.parametrize(
+    "jobs",
+    [
+        [],
+        [evidence_job(f"sha-{RC1}", conclusion="failure")],
+        [evidence_job(f"sha-{RC1}", conclusion="skipped")],
+        [evidence_job(f"sha-{RC1}", name="Record the signed-artifact evidence")],
+        [evidence_job(f"sha-{RC1}", name=f"Install on sha-{RC1}")],
+    ],
+    ids=["no-jobs", "failed", "skipped", "no-commit", "other-job"],
+)
+def test_a_smoke_run_without_a_passed_evidence_job_for_the_commit_proves_nothing(jobs):
+    runner = same_tree_runner(smoke=[good_smoke(RC1, id=101)], smoke_jobs={101: jobs})
+    with pytest.raises(ValueError, match=re.escape(f"{RC1}: no successful release-candidate")):
+        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
+
+
+def test_the_evidence_job_is_read_from_the_attempt_the_run_list_reported():
+    # The fake answers the jobs of attempt 3 only, so a read of another attempt fails.
+    runner = same_tree_runner(smoke=[good_smoke(RC1, id=101, run_attempt=3)])
+    assert prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner) == RC1
+
+
+@pytest.mark.parametrize("url", [SMOKE_RUNS_URL, SMOKE_JOBS_URL], ids=["runs", "jobs"])
+def test_a_smoke_list_shorter_than_its_total_fails_closed(url):
+    inner = same_tree_runner()
 
     def runner(argv):
         text = inner(argv)
-        if argv[0] != "gh" or "/jobs?" not in argv[2]:
+        if argv[0] != "gh" or url.fullmatch(argv[2]) is None:
             return text
         body = json.loads(text)
-        body["total_count"] = len(body["jobs"]) + 1
+        body["total_count"] += 1
         return json.dumps(body)
 
     with pytest.raises(ValueError, match="total_count"):
         prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
 
 
-# The run list reported attempt 1, completed and successful; before the jobs are read, a rerun
-# starts attempt 2. `filter=latest` would list attempt 2's jobs: the heavy jobs done and
-# green, another job still running. The gate reads attempt 1's jobs, then reads the run again.
-RERUN_STATES = {
-    "attempt 2 in progress": {"run_attempt": 2, "status": "in_progress", "conclusion": None},
-    "attempt 2 failed": {"run_attempt": 2, "conclusion": "failure"},
-    "attempt 1 no longer successful": {"conclusion": "failure"},
-}
-
-
-@pytest.mark.parametrize("current", list(RERUN_STATES.values()), ids=list(RERUN_STATES))
-def test_a_rerun_after_the_run_list_does_not_mix_two_attempts(current):
-    runs = {f"sha-{RC1}": [good_run(RC1)]}
-    inner = make_runner({"v3.0.0": "T1", RC1: "T1"}, [RC1], runs)
-    latest = [*heavy_jobs(), {"name": "Sign", "status": "in_progress", "conclusion": None}]
-
-    def runner(argv):
-        if argv[0] == "gh" and argv[2].startswith("repos/o/r/actions/runs/1/jobs?"):
-            body = {"total_count": len(latest), "jobs": [{"id": n, **j} for n, j in enumerate(latest)]}
-            return json.dumps(body)
-        if argv[0] == "gh" and argv[2] == "repos/o/r/actions/runs/1":
-            return json.dumps({**good_run(RC1), **current})
-        return inner(argv)
-
-    with pytest.raises(ValueError, match=re.escape(f"{RC1}: run 1: attempt 1 is no longer")):
-        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
-
-
-@pytest.mark.parametrize("attempt", [None, "1", True])
-def test_a_candidate_run_without_an_integer_attempt_fails_closed(attempt):
-    runner = make_runner(
-        {"v3.0.0": "T1", RC1: "T1"}, [RC1], {f"sha-{RC1}": [good_run(RC1, run_attempt=attempt)]}
-    )
-    with pytest.raises(ValueError, match="run_attempt"):
+def test_a_smoke_run_without_a_publish_run_proves_nothing():
+    runner = make_runner({"v3.0.0": "T1", RC1: "T1"}, [RC1], {})
+    with pytest.raises(ValueError, match=re.escape(f"{RC1}: no successful publish-pypi.yml")):
         prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
 
 
@@ -792,19 +825,14 @@ def candidate_config() -> dict:
     )
 
 
-def going_stable_config(
-    readme: object = "README.md", prerelease: bool | None = False
-) -> dict:
-    """The candidate config after the going-stable pull request."""
+def going_stable_config() -> dict:
+    """The candidate config after the promotion pull request of step 4."""
     config = candidate_config()
     root = config["packages"]["."]
-    if prerelease is None:
-        del root["prerelease"]
-    else:
-        root["prerelease"] = prerelease
+    root["prerelease"] = False
+    root["skip-github-release"] = True
     for key in ("component", "include-component-in-tag", "tag-separator"):
         del root[key]
-    root["extra-files"] = [readme, *copy.deepcopy(RC_EXTRA_FILES)]
     return config
 
 
@@ -841,17 +869,8 @@ def going_stable_runner(
     return promotion_runner(stable, candidate)
 
 
-@pytest.mark.parametrize(
-    "stable_config",
-    [
-        going_stable_config(),
-        going_stable_config(prerelease=None),
-        going_stable_config(readme={"type": "generic", "path": "README.md"}),
-    ],
-    ids=["prerelease-false", "prerelease-removed", "readme-object"],
-)
-def test_the_going_stable_config_and_readme_pin_pass(stable_config):
-    runner = going_stable_runner(stable_config)
+def test_the_going_stable_config_and_readme_pin_pass():
+    runner = going_stable_runner(going_stable_config())
     assert prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner) == RC2
 
 
@@ -870,6 +889,12 @@ def _set_root(key: str, value: object) -> Callable[[dict], object]:
     return lambda config: config["packages"]["."].__setitem__(key, value)
 
 
+def _drop_root(key: str) -> Callable[[dict], object]:
+    return lambda config: config["packages"]["."].pop(key)
+
+
+# Step 4 sets two keys and removes three. Keeping a key with another value, dropping
+# a key that step 4 sets, and adding a README.md entry are other changes.
 @pytest.mark.parametrize(
     ("change", "where"),
     [
@@ -911,6 +936,24 @@ def _set_root(key: str, value: object) -> Callable[[dict], object]:
             ),
             '["packages"]["."]["extra-files"]',
         ),
+        (_drop_root("prerelease"), '["packages"]["."]["prerelease"]'),
+        (_drop_root("skip-github-release"), '["packages"]["."]["skip-github-release"]'),
+        (_set_root("component", "slopvac"), '["packages"]["."]["component"]'),
+        (_set_root("tag-separator", "-"), '["packages"]["."]["tag-separator"]'),
+        (
+            _set_root("include-component-in-tag", False),
+            '["packages"]["."]["include-component-in-tag"]',
+        ),
+        (
+            lambda config: config["packages"]["."]["extra-files"].insert(0, "README.md"),
+            '["packages"]["."]["extra-files"]',
+        ),
+        (
+            lambda config: config["packages"]["."]["extra-files"].append(
+                {"type": "generic", "path": "README.md"}
+            ),
+            '["packages"]["."]["extra-files"]',
+        ),
     ],
     ids=[
         "draft",
@@ -925,6 +968,13 @@ def _set_root(key: str, value: object) -> Callable[[dict], object]:
         "extra-file-removed",
         "extra-files-reordered",
         "extra-file-changed",
+        "prerelease-removed",
+        "skip-github-release-missing",
+        "component-replaced",
+        "tag-separator-replaced",
+        "include-component-in-tag-replaced",
+        "readme-inserted",
+        "readme-object-appended",
     ],
 )
 def test_a_config_change_beyond_going_stable_fails(change, where):
@@ -978,12 +1028,24 @@ def _promotion_with_configs(candidate: dict, stable: dict):
 
 @pytest.mark.parametrize(
     ("candidate_files", "stable_files"),
-    [([], None), (None, []), (None, ["src/main.rs"]), (None, ["README.md", "x.toml"])],
-    ids=["removed", "added-empty", "added-other", "added-readme-and-other"],
+    [
+        ([], None),
+        (None, []),
+        (None, ["src/main.rs"]),
+        (None, ["README.md", "x.toml"]),
+        (None, ["README.md"]),
+        (None, [{"type": "generic", "path": "README.md"}]),
+    ],
+    ids=[
+        "removed",
+        "added-empty",
+        "added-other",
+        "added-readme-and-other",
+        "added-readme",
+        "added-readme-object",
+    ],
 )
-def test_extra_files_presence_changes_only_by_a_readme_insertion(
-    candidate_files, stable_files
-):
+def test_the_extra_files_key_neither_appears_nor_goes_away(candidate_files, stable_files):
     candidate = _without_extra_files(candidate_config())
     stable = _without_extra_files(going_stable_config())
     for config, files in ((candidate, candidate_files), (stable, stable_files)):
@@ -996,19 +1058,6 @@ def test_extra_files_presence_changes_only_by_a_readme_insertion(
         prov.check_stable(
             "v3.0.0", "o/r", STABLE_SHA, _promotion_with_configs(candidate, stable)
         )
-
-
-@pytest.mark.parametrize(
-    "stable_files",
-    [["README.md"], [{"type": "generic", "path": "README.md"}]],
-    ids=["string", "object"],
-)
-def test_extra_files_may_appear_with_only_readme_entries(stable_files):
-    candidate = _without_extra_files(candidate_config())
-    stable = _without_extra_files(going_stable_config())
-    stable["packages"]["."]["extra-files"] = stable_files
-    runner = _promotion_with_configs(candidate, stable)
-    assert prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner) == RC2
 
 
 @pytest.mark.parametrize(
@@ -1144,6 +1193,281 @@ def test_a_binary_changelog_blocks_the_promotion(side):
         )
 
 
+GUARDS_PATH = "scripts/ci/check_release_guards.py"
+CONFIG_TEST_PATH = "tests/test_release_please_config.py"
+RUNBOOK = ROOT / "docs" / "release" / "candidates.md"
+# Step 7 of "Promote to stable" checks the config of step 4 with this jq filter.
+RUNBOOK_CONFIG_FILTER = (
+    '.packages["."] |= (.prerelease = false | ."skip-github-release" = true'
+    ' | del(.component, ."tag-separator", ."include-component-in-tag"))'
+)
+CANDIDATE_TEST_DEF = "def test_the_candidate_tag_keeps_the_rc_prefix():\n"
+# The root package keys that step 4 removes, so the tag is a plain vX.Y.Z again.
+CANDIDATE_CONFIG_KEYS = ("component", "tag-separator", "include-component-in-tag")
+CANDIDATE_GUARD_LINE = 'RELEASE_MODE = "candidate"'
+STABLE_GUARD_LINE = 'RELEASE_MODE = "stable"'
+
+
+def _missing_target(path: str, what: str) -> AssertionError:
+    return AssertionError(f"{path}: step 4 has no target: {what}")
+
+
+def _config_release_mode(config_text: str) -> str:
+    """``candidate`` or ``stable``, as the root package of the release config sets it.
+
+    A candidate root sets ``prerelease`` and keeps the rc tag keys; step 4 makes it stable. A
+    root in neither state fails, so no drift turns the runbook control off.
+    """
+    root = json.loads(config_text)["packages"]["."]
+    tag_keys = [key for key in CANDIDATE_CONFIG_KEYS if key in root]
+    if root.get("prerelease") is True and len(tag_keys) == 3 and "skip-github-release" not in root:
+        return "candidate"
+    if root.get("prerelease") is False and not tag_keys and root.get("skip-github-release") is True:
+        return "stable"
+    raise AssertionError(
+        f"{prov.RELEASE_PLEASE_CONFIG}: the root package is neither a candidate nor a stable one"
+    )
+
+
+def _runbook_test_statements() -> list[str]:
+    """The lines that step 4 writes into the candidate tag test, as the runbook gives them."""
+    found = re.search(
+        r"Replace the five statements under its comment with these three[^\n]*\n\n"
+        r"( *)```python\n(.*?)\n\1```",
+        RUNBOOK.read_text(encoding="utf-8"),
+        re.DOTALL,
+    )
+    assert found is not None, "step 4 of the runbook no longer gives the test lines"
+    indent = len(found[1])
+    return [line[indent:] + "\n" for line in found[2].split("\n")]
+
+
+def _candidate_test_body(text: str) -> tuple[list[str], int]:
+    """The lines of the candidate tag test file, and where the statements under its comment start."""
+    lines = text.splitlines(keepends=True)
+    if CANDIDATE_TEST_DEF not in lines:
+        raise _missing_target(CONFIG_TEST_PATH, f"no {CANDIDATE_TEST_DEF.strip()}")
+    start = lines.index(CANDIDATE_TEST_DEF) + 1
+    while start < len(lines) and lines[start].lstrip().startswith("#"):
+        start += 1
+    return lines, start
+
+
+def _runbook_step_4(files: dict[str, str]) -> dict[str, str]:
+    """``files`` after step 4 of "Promote to stable", applied as the runbook writes it.
+
+    In the next cycle's transition (docs/release/candidates.md, "To cut candidates of a later
+    version") the config and the test are candidate ones but the guard keeps ``stable`` until
+    the first candidate lands; there the guard edit is already made. Any other missing target
+    fails.
+    """
+    assert RUNBOOK_CONFIG_FILTER in RUNBOOK.read_text(encoding="utf-8")
+    config = json.loads(files[prov.RELEASE_PLEASE_CONFIG])
+    root = config["packages"]["."]
+    root["prerelease"] = False
+    root["skip-github-release"] = True
+    for key in CANDIDATE_CONFIG_KEYS:
+        root.pop(key, None)
+    guards, count = re.subn(
+        f"^{re.escape(CANDIDATE_GUARD_LINE)}$",
+        STABLE_GUARD_LINE,
+        files[GUARDS_PATH],
+        flags=re.MULTILINE,
+    )
+    stable_lines = re.findall(f"^{re.escape(STABLE_GUARD_LINE)}$", files[GUARDS_PATH], re.M)
+    if count + len(stable_lines) != 1:
+        raise _missing_target(
+            GUARDS_PATH, f"no RELEASE_MODE line, or more than one ({count} candidate)"
+        )
+    lines, start = _candidate_test_body(files[CONFIG_TEST_PATH])
+    # The function holds exactly the five statements that step 4 replaces.
+    body = lines[start : start + 6]
+    if len(body) != 6 or not all(line.strip() for line in body[:5]) or body[5].strip():
+        raise _missing_target(
+            CONFIG_TEST_PATH, "the candidate tag test does not hold the five statements"
+        )
+    tests = lines[:start] + _runbook_test_statements() + lines[start + 5 :]
+    return {
+        prov.RELEASE_PLEASE_CONFIG: json.dumps(config, indent=2) + "\n",
+        GUARDS_PATH: guards,
+        CONFIG_TEST_PATH: "".join(tests),
+    }
+
+
+def _checkout_files(checkout: Path) -> dict[str, str]:
+    """The checkout's files that step 4 changes."""
+    return {
+        path: (checkout / path).read_text(encoding="utf-8")
+        for path in (prov.RELEASE_PLEASE_CONFIG, GUARDS_PATH, CONFIG_TEST_PATH)
+    }
+
+
+def _assert_promoted(files: dict[str, str]) -> None:
+    """A stable checkout holds step 4's guard line and the runbook's test statements."""
+    if not re.search(f"^{re.escape(STABLE_GUARD_LINE)}$", files[GUARDS_PATH], re.M):
+        raise _missing_target(GUARDS_PATH, f"the stable config needs {STABLE_GUARD_LINE}")
+    lines, start = _candidate_test_body(files[CONFIG_TEST_PATH])
+    statements = _runbook_test_statements()
+    if lines[start : start + len(statements)] != statements:
+        raise _missing_target(
+            CONFIG_TEST_PATH, "the stable config needs the runbook's three statements"
+        )
+
+
+def runbook_promotion(
+    spoil: tuple[str, Callable[[str], str]] | None = None, checkout: Path = ROOT
+):
+    """The checkout's step 4 files as a candidate, and the tree step 4 makes of them.
+
+    ``spoil`` is a path and a further change to its stable text. The checkout's release
+    config must be a candidate one.
+    """
+    files = _checkout_files(checkout)
+    assert _config_release_mode(files[prov.RELEASE_PLEASE_CONFIG]) == "candidate"
+    promoted = _runbook_step_4(files)
+    if spoil is not None:
+        path, change = spoil
+        promoted[path] = change(promoted[path])
+    cargo = '[workspace.package]\nversion = "{}"\n'
+    candidate = {**files, "Cargo.toml": cargo.format("3.0.0-rc.2"), "CHANGELOG.md": ""}
+    stable = {**promoted, "Cargo.toml": cargo.format("3.0.0"), "CHANGELOG.md": "## 3.0.0\n"}
+    return promotion_runner(stable, candidate)
+
+
+def check_runbook_control(checkout: Path = ROOT) -> None:
+    """Step 4 of the runbook applies to the checkout, or the checkout already holds it.
+
+    The release config decides which: a candidate checkout must promote through
+    ``check_stable``, and a stable one must hold the promoted files.
+    """
+    files = _checkout_files(checkout)
+    if _config_release_mode(files[prov.RELEASE_PLEASE_CONFIG]) == "stable":
+        _assert_promoted(files)
+        return
+    runner = runbook_promotion(checkout=checkout)
+    assert prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner) == RC2
+
+
+def test_the_runbook_promotion_of_the_checkout_passes():
+    check_runbook_control()
+
+
+def _write_checkout(path: Path, files: dict[str, str]) -> Path:
+    for name, text in files.items():
+        (path / name).parent.mkdir(parents=True, exist_ok=True)
+        (path / name).write_text(text, encoding="utf-8")
+    return path
+
+
+def _drifted_candidate(path: str, change: Callable[[str], str]) -> dict[str, str]:
+    """The checkout's candidate files, with ``change`` applied to ``path``."""
+    files = _checkout_files(ROOT)
+    files[path] = change(files[path])
+    return files
+
+
+def _stable_root(config_text: str) -> str:
+    config = json.loads(config_text)
+    root = config["packages"]["."]
+    root.update({"prerelease": False, "skip-github-release": True})
+    for key in CANDIDATE_CONFIG_KEYS:
+        root.pop(key)
+    return json.dumps(config)
+
+
+@pytest.mark.parametrize(
+    ("path", "change", "message"),
+    [
+        # The five tag statements move out of the named test into separate checks.
+        (
+            CONFIG_TEST_PATH,
+            lambda text: text.replace(
+                CANDIDATE_TEST_DEF, "def test_the_rc_tag_checks():\n"
+            ),
+            f"{CONFIG_TEST_PATH}: step 4 has no target: no {CANDIDATE_TEST_DEF.strip()}",
+        ),
+        (
+            CONFIG_TEST_PATH,
+            lambda text: text.replace(
+                '    assert tag == "rc/v3.0.0-rc.4"\n', "", 1
+            ),
+            f"{CONFIG_TEST_PATH}: step 4 has no target: the candidate tag test",
+        ),
+        (
+            GUARDS_PATH,
+            lambda text: text.replace(
+                f"\n{CANDIDATE_GUARD_LINE}\n", '\nRELEASE_MODE: str = "candidate"\n'
+            ),
+            f"{GUARDS_PATH}: step 4 has no target: no RELEASE_MODE line",
+        ),
+        # Some candidate keys go, but the config is not stable either.
+        (
+            prov.RELEASE_PLEASE_CONFIG,
+            lambda text: text.replace('"component": "rc",', "", 1),
+            f"{prov.RELEASE_PLEASE_CONFIG}: the root package is neither",
+        ),
+    ],
+    ids=["candidate-test-moved", "statement-moved", "guard-assignment-changed", "mixed-config"],
+)
+def test_a_candidate_checkout_without_a_step_4_target_fails(tmp_path, path, change, message):
+    checkout = _write_checkout(tmp_path, _drifted_candidate(path, change))
+    with pytest.raises(AssertionError, match=re.escape(message)):
+        try:
+            check_runbook_control(checkout)
+        except pytest.skip.Exception as skipped:
+            pytest.fail(f"a candidate config must not skip the runbook control: {skipped}")
+
+
+def test_the_next_cycle_transition_promotes_with_the_guard_already_stable(tmp_path):
+    # docs/release/candidates.md keeps RELEASE_MODE stable until the first candidate lands.
+    swap = lambda text: text.replace(CANDIDATE_GUARD_LINE, STABLE_GUARD_LINE)  # noqa: E731
+    checkout = _write_checkout(tmp_path, _drifted_candidate(GUARDS_PATH, swap))
+    check_runbook_control(checkout)
+
+
+def test_a_fully_promoted_checkout_passes_the_runbook_control(tmp_path):
+    promoted = _runbook_step_4(_checkout_files(ROOT))
+    check_runbook_control(_write_checkout(tmp_path, promoted))
+
+
+def test_a_stable_checkout_without_the_runbook_statements_fails(tmp_path):
+    files = _checkout_files(ROOT)
+    files[prov.RELEASE_PLEASE_CONFIG] = _stable_root(files[prov.RELEASE_PLEASE_CONFIG])
+    files[GUARDS_PATH] = files[GUARDS_PATH].replace(CANDIDATE_GUARD_LINE, STABLE_GUARD_LINE)
+    with pytest.raises(AssertionError, match="the runbook's three statements"):
+        check_runbook_control(_write_checkout(tmp_path, files))
+
+
+@pytest.mark.parametrize("path", [GUARDS_PATH, CONFIG_TEST_PATH])
+@pytest.mark.parametrize(
+    "spoil",
+    [
+        lambda text: text + "import os\n",
+        lambda text: "# changed\n" + text.split("\n", 1)[1],
+        lambda text: text.replace('"stable"', '"Stable"'),
+    ],
+    ids=["line-added", "line-changed", "another-value"],
+)
+def test_the_runbook_promotion_with_another_change_fails(path, spoil):
+    config = (ROOT / prov.RELEASE_PLEASE_CONFIG).read_text(encoding="utf-8")
+    if _config_release_mode(config) == "stable":
+        pytest.skip("the release config is stable: no promotion is pending")
+    runner = runbook_promotion((path, spoil))
+    with pytest.raises(ValueError, match=f"{path}: changes something other than"):
+        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
+
+
+@pytest.mark.parametrize("value", [False, "true", 1, None])
+def test_a_skip_github_release_other_than_true_fails(value):
+    runner = going_stable_runner(
+        _changed_config(
+            lambda config: config["packages"]["."].__setitem__("skip-github-release", value)
+        )
+    )
+    with pytest.raises(ValueError, match="skip-github-release"):
+        prov.check_stable("v3.0.0", "o/r", STABLE_SHA, runner)
+
+
 def _git_repo(path: Path, candidate: dict, stable: dict) -> Callable:
     """A real repo with ``candidate`` tagged RC2 and ``stable`` tagged v3.0.0.
 
@@ -1176,7 +1500,7 @@ def _git_repo(path: Path, candidate: dict, stable: dict) -> Callable:
         runs = [good_run(RC2, head_sha=candidate_sha)] if page == 1 else []
         return json.dumps({"workflow_runs": runs})
 
-    return with_jobs_endpoint(runner, {}, [good_run(RC2, head_sha=candidate_sha)])
+    return with_smoke_endpoint(runner, None, {102: [evidence_job(candidate_sha)]})
 
 
 @pytest.fixture

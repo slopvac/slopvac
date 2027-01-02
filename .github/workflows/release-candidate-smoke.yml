@@ -21,6 +21,12 @@ name: Release candidate smoke test
 # evidence job runs. The artifacts come from the prerelease. The tag is untrusted input. It
 # reaches shell steps only through the environment, and candidate_smoke.py validates it first.
 # The token reads releases only; the workflow uses no secret and no environment.
+#
+# The run's title names the tag, and the evidence job's name names the commit the tag
+# peeled to. A stable release publishes only when a run of this workflow on main passed for
+# a candidate of its version at the candidate's commit (release_provenance.py check-stable,
+# which matches the title and the evidence job's name), so keep the three in step.
+run-name: Release candidate smoke test ${{ inputs.tag }}
 
 on:
   workflow_dispatch:
@@ -195,7 +201,7 @@ jobs:
           '
 
   evidence:
-    name: Record the signed-artifact evidence
+    name: Record the signed-artifact evidence for ${{ needs.verify.outputs.commit }}
     needs: [verify, install]
     runs-on: ubuntu-24.04
     timeout-minutes: 5

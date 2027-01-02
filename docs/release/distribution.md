@@ -268,7 +268,7 @@ The repository's own jobs keep the earlier rules:
 - The sign job installs and runs no dist and no downloaded file, and edits no built artifact.
 - The `tag` job mints the release App's token with Contents write and uses it for the one `POST` that creates the tag. It reads the run's jobs and the tag with the workflow token, which holds `contents: read` and `actions: read`.
 - The tap job mints a token for `slopvac/homebrew-tap` alone, with Contents and Pull requests write, through `publish-homebrew`.
-- The stable PyPI upload is the `publish` job of `publish-pypi.yml`. It uploads the wheels of the merge queue's release build for the tag's commit, and its `provenance` job runs the tag ruleset check of `release-provenance.yml`.
+- The stable PyPI upload is the `publish` job of `publish-pypi.yml`. It uploads the wheels of the merge queue's release build for the tag's commit, and its `provenance` job runs the passed-candidate check and the tag ruleset check of `release-provenance.yml`.
 
 ## Publish order and recovery
 
@@ -285,7 +285,7 @@ tag="$(gh release view --repo slopvac/slopvac --json tagName --jq .tagName)"
 gh workflow run release-smoke.yml --ref main -f tag="$tag"
 ```
 
-The tag reaches shell steps only through the environment. Tags of major 2 and earlier are skipped, because dist did not build them.
+`scripts/release_smoke.py` accepts `vX.Y.Z` and `rc/vX.Y.Z-rc.N` and rejects anything else, and the tag reaches shell steps only through the environment. Tags of major 2 and earlier are skipped, because dist did not build them.
 
 Do not use this workflow for a candidate. Candidate tags are `rc/vX.Y.Z-rc.N`, and they have their own workflow, which takes the full tag ([fill the evidence file](readiness-gate.md#fill-the-evidence-file)):
 

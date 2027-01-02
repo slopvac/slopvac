@@ -3,11 +3,13 @@
 
 A candidate is an ``rc/vX.Y.Z-rc.N`` tag cut on demand. A stable ``vX.Y.Z`` tag
 may publish only when a passed candidate for the same version tested the tree
-being promoted: the same tree, or one that differs only in the changelog and in
+being promoted: the same tree, or one that differs only in the changelog, in the
+edits of the promotion pull request (``_go_stable``, ``_PROMOTION_EDITS``) and in
 the files release-please versions, where each changed line swaps the
-candidate's version for ``X.Y.Z``. Both publish from publish-pypi.yml. A stable tag
-runs no heavy tier and inherits the candidate's: the passed run must list a successful
-``heavy / heavy-gate`` and ``Heavy tier suites`` job (CANDIDATE_JOBS).
+candidate's version for ``X.Y.Z``. A candidate has passed when its tag's push run of
+publish-pypi.yml succeeded at the tag's commit, which published it, and a run of
+release-candidate-smoke.yml on main for that tag passed its evidence job at that
+commit (SMOKE_WORKFLOW).
 
 Subcommands:
   parse-tag TAG
@@ -20,8 +22,8 @@ Subcommands:
       version; exit 1 when the manifest has neither
   check-stable TAG --repo OWNER/NAME --sha SHA
       exit 0 when TAG points at SHA (the commit the workflow runs on) and a
-      passed candidate tested that tree, up to the version swap described above,
-      with its heavy tier and suite check successful, not skipped
+      passed candidate tested that tree, up to the version swap described above;
+      exit 1 for anything else, an API or git error included
   verify-tag TAG SHA
       exit 0 when TAG on the remote still resolves to SHA; run it right before
       publishing, so a tag moved after the check cannot be released
@@ -636,75 +638,74 @@ def _run_proves(run: dict, candidate: str, sha: str) -> bool:
     )
 
 
-# The jobs of the proving candidate run that must each be listed once in the attempt the run list
-# reported and have concluded success. A stable tag runs no heavy tier of its own: it inherits the
-# candidate's. `heavy / heavy-gate` is heavy.yml's gate (scope full, every shipped target),
-# called from publish-pypi.yml's job `heavy`; "Heavy tier suites" is that workflow's check
-# that each Rust suite the release gate once ran passed a test there. A run concludes success
-# with a skipped job, so the run's own conclusion does not show either.
-CANDIDATE_JOBS = ("heavy / heavy-gate", "Heavy tier suites")
+# The workflow that installs a published candidate's signed archives and wheels on every
+# distribution target. It is dispatched on main with the tag as input, so its run-name puts
+# the tag in the run's title. Its evidence job runs only after every target passed, and its
+# name holds the commit that the tag peeled to when the run began: that job of the attempt
+# that passed is how a run names the commit it tested. A run fails unless the tag is a
+# candidate tag with a published prerelease.
+SMOKE_WORKFLOW = "release-candidate-smoke.yml"
+SMOKE_TITLE = "Release candidate smoke test {tag}"
+SMOKE_EVIDENCE_JOB = "Record the signed-artifact evidence for {commit}"
 
 
-def _inherited_job_problems(
-    run: dict[str, Any], candidate: str, sha: str, repo: str, runner: Runner
-) -> list[str]:
-    """Why ``run`` lacks a successful job of each name in CANDIDATE_JOBS; empty when not.
+def _smoke_proves(run: dict, candidate: str) -> bool:
+    """Whether ``run`` is a passed dispatch on main of the smoke workflow for that tag."""
+    return (
+        run.get("conclusion") == "success"
+        and run.get("status") == "completed"
+        and run.get("event") == "workflow_dispatch"
+        and run.get("head_branch") == "main"
+        and run.get("path") == f".github/workflows/{SMOKE_WORKFLOW}"
+        and run.get("display_title") == SMOKE_TITLE.format(tag=candidate)
+    )
 
-    The jobs come from the attempt the run list reported, not from `filter=latest`, which
-    would follow a rerun that started after that list was read. The run is read again after
-    its jobs, and the jobs count only while that attempt is still its current one, completed
-    with success (``_run_proves``). Raises ``ValueError`` when the run's job list cannot be
-    read in full.
+
+def _smoke_tested(run: dict, sha: str, repo: str, runner: Runner) -> bool:
+    """Whether the attempt of ``run`` that the run list reported passed its evidence job at ``sha``.
+
+    Raises ``ValueError`` when the run's attempt or its job list cannot be read in full.
     """
     run_id, attempt = run.get("id"), run.get("run_attempt")
-    if type(run_id) is not int:
-        raise ValueError(f"cannot read a candidate run: its id is {run_id!r}")
-    if type(attempt) is not int:
-        raise ValueError(f"cannot read candidate run {run_id}: its run_attempt is {attempt!r}")
+    if type(run_id) is not int or type(attempt) is not int:
+        raise ValueError(f"cannot read smoke run {run_id!r}: its run_attempt is {attempt!r}")
     jobs = _read_pages(
         runner,
         f"repos/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs",
         "jobs",
-        f"the jobs of run {run_id} attempt {attempt}",
+        f"the jobs of smoke run {run_id} attempt {attempt}",
     )
-    problems: list[str] = []
-    for name in CANDIDATE_JOBS:
-        found = [job for job in jobs if job.get("name") == name]
-        if len(found) != 1:
-            problems.append(f"run {run_id}: {name} is listed {len(found)} times, not once")
-        elif found[0].get("conclusion") != "success":
-            problems.append(
-                f"run {run_id}: {name} concluded {found[0].get('conclusion')}, not success"
-            )
-    current = _get(runner, f"repos/{repo}/actions/runs/{run_id}", f"run {run_id}")
-    if not (
-        isinstance(current, dict)
-        and type(current.get("run_attempt")) is int
-        and current["run_attempt"] == attempt
-        and _run_proves(current, candidate, sha)
-    ):
-        problems.append(
-            f"run {run_id}: attempt {attempt} is no longer its current completed, "
-            "successful attempt"
-        )
-    return problems
+    name = SMOKE_EVIDENCE_JOB.format(commit=sha)
+    return any(
+        job.get("name") == name
+        and job.get("status") == "completed"
+        and job.get("conclusion") == "success"
+        for job in jobs
+    )
 
 
 def _candidate_run_problems(candidate: str, sha: str, repo: str, runner: Runner) -> list[str]:
-    """Why no run of the candidate workflow proves ``candidate`` at ``sha``; empty when one does.
+    """Why ``candidate`` at ``sha`` has not passed; empty when it has.
 
-    A run proves it when it is that tag's successful push run (``_run_proves``) and it lists a
-    successful job of each name in CANDIDATE_JOBS.
+    It passed when its tag's push run of the candidate workflow succeeded at ``sha``
+    (``_run_proves``) and a run of SMOKE_WORKFLOW for that tag (``_smoke_proves``) passed its
+    evidence job at ``sha`` (``_smoke_tested``). Raises ``ValueError`` when the smoke runs or
+    their jobs cannot be read in full.
     """
-    passed = [
-        run for run in _candidate_runs(repo, sha, runner) if _run_proves(run, candidate, sha)
-    ]
-    if not passed:
+    if not any(_run_proves(run, candidate, sha) for run in _candidate_runs(repo, sha, runner)):
         return [f"{candidate}: no successful {CANDIDATE_WORKFLOW} run of that tag at {sha}"]
-    inherited = [_inherited_job_problems(run, candidate, sha, repo, runner) for run in passed]
-    if any(not found for found in inherited):
-        return []
-    return [f"{candidate}: {found}" for found in inherited[0]]
+    smoke = _read_pages(
+        runner,
+        f"repos/{repo}/actions/workflows/{SMOKE_WORKFLOW}/runs"
+        "?event=workflow_dispatch&branch=main&status=completed",
+        "workflow_runs",
+        f"the runs of {SMOKE_WORKFLOW}",
+    )
+    if not any(
+        _smoke_proves(run, candidate) and _smoke_tested(run, sha, repo, runner) for run in smoke
+    ):
+        return [f"{candidate}: no successful {SMOKE_WORKFLOW} run on main for that tag at {sha}"]
+    return []
 
 
 def _collect_pages(fetch_page: Callable[[int], list], what: str) -> list:
@@ -830,7 +831,7 @@ def _text_blob(blob: str, runner: Runner) -> str | None:
 
 
 README = "README.md"
-# The root package keys the going-stable pull request removes or changes.
+# The root package keys the promotion pull request removes.
 _CANDIDATE_KEYS = ("component", "tag-separator", "include-component-in-tag")
 
 
@@ -876,48 +877,42 @@ def _json_differences(old: object, new: object, where: str = "") -> list[str]:
     return [where or "the whole file"]
 
 
-def _gains_only_readme(old: list, new: list) -> bool:
-    """Whether ``new`` is ``old`` in order with only README.md entries added."""
-    kept = 0
-    for entry in new:
-        if kept < len(old) and not _json_differences(old[kept], entry):
-            kept += 1
-        elif (entry.get("path") if isinstance(entry, dict) else entry) != README:
-            return False
-    return kept == len(old)
+def _go_stable(root: dict) -> None:
+    """Change the candidate's root package ``root`` as step 4 of the promotion does.
 
-
-def _drop_going_stable(old: dict, new: dict) -> None:
-    """Remove from root packages ``old`` and ``new`` what going stable changes.
-
-    That is ``prerelease`` from true to false or removed, the candidate tag
-    keys removed or changed, and README.md entries added to ``extra-files``.
-    The ``extra-files`` key may appear only with README.md entries in it, and
-    never goes away.
+    Step 4 of "Promote to stable" in docs/release/candidates.md sets ``prerelease`` to
+    false and ``skip-github-release`` to true, and removes ``_CANDIDATE_KEYS``. Step 7
+    checks the same change with jq.
     """
-    if old.get("prerelease") is True and new.get("prerelease", False) is False:
-        del old["prerelease"]
-        new.pop("prerelease", None)
+    root["prerelease"] = False
+    root["skip-github-release"] = True
     for key in _CANDIDATE_KEYS:
-        if key in old:
-            del old[key]
-            new.pop(key, None)
-    if "extra-files" not in new:
-        return
-    new_files = new["extra-files"]
-    if "extra-files" in old:
-        old_files = old["extra-files"]
-    elif new_files:
-        old_files = []
-    else:
-        return
-    if (
-        isinstance(old_files, list)
-        and isinstance(new_files, list)
-        and _gains_only_readme(old_files, new_files)
-    ):
-        old.pop("extra-files", None)
-        del new["extra-files"]
+        root.pop(key, None)
+
+
+# The promotion pull request's edits besides the release config, by path: the
+# text before and after, as step 4 of "Promote to stable" in
+# docs/release/candidates.md writes it. No other change to these files passes.
+_PROMOTION_EDITS = {
+    "scripts/ci/check_release_guards.py": (
+        '\nRELEASE_MODE = "candidate"\n',
+        '\nRELEASE_MODE = "stable"\n',
+    ),
+    "tests/test_release_please_config.py": (
+        """
+    tag = _tag(ROOT_PACKAGE, "3.0.0-rc.4")
+    assert tag == "rc/v3.0.0-rc.4"
+    assert provenance.tag_kind(tag) == "rc"
+    candidate = provenance.parse_candidate_tag(tag)
+    assert (candidate.cargo_version, candidate.pypi_version) == ("3.0.0-rc.4", "3.0.0rc4")
+""",
+        """
+    tag = _tag(ROOT_PACKAGE, "3.0.0")
+    assert tag == "v3.0.0"
+    assert provenance.tag_kind(tag) == "stable"
+""",
+    ),
+}
 
 
 def _line_swap(
@@ -935,7 +930,7 @@ def _line_swap(
 
 
 def _config_problem(old_text: str, new_text: str) -> str | None:
-    """Why the stable release config is not the candidate's gone stable, or None."""
+    """Why the stable release config is not the candidate's after ``_go_stable``, or None."""
     try:
         old = _strict_json(old_text)
         new = _strict_json(new_text)
@@ -945,11 +940,33 @@ def _config_problem(old_text: str, new_text: str) -> str | None:
             raise TypeError("the root package is not an object")
     except (ValueError, KeyError, TypeError) as err:
         return f"cannot read: {err}"
-    _drop_going_stable(old_root, new_root)
+    _go_stable(old_root)
     differences = _json_differences(old, new)
     if differences:
         return f"changes {', '.join(differences)} beyond going stable"
     return None
+
+
+def _content_problem(
+    path: str,
+    old: str,
+    new: str,
+    versioned: frozenset[str],
+    base: str,
+    n: str,
+) -> str | None:
+    """Why the change of ``path`` from ``old`` to ``new`` is not a promotion's, or None."""
+    if path == CHANGELOG:
+        return None
+    if path == RELEASE_PLEASE_CONFIG:
+        return _config_problem(old, new)
+    if path in _PROMOTION_EDITS:
+        before, after = _PROMOTION_EDITS[path]
+        if old.count(before) != 1 or old.replace(before, after) != new:
+            return "changes something other than the promotion edit"
+        return None
+    swap = _version_swap(base, n)
+    return _swap_problem(old, new, _line_swap(path, versioned, swap, _pin_swap(base)))
 
 
 def _promotion_problems(
@@ -962,7 +979,8 @@ def _promotion_problems(
     """Why the stable tree is not the candidate tree with only its version promoted.
 
     An empty list means each differing path is the text changelog, the release
-    config gone stable, or a file release-please versions whose differing lines
+    config gone stable, a file in ``_PROMOTION_EDITS`` with exactly that edit,
+    or a file release-please versions whose differing lines
     change only ``base`` rc ``n`` to ``base``. In README.md a line may also move
     its ``rev: vA.B.C`` pin to ``base``. An added, removed, renamed, binary or
     mode-changed path is a problem. Raises RuntimeError on a git error and
@@ -977,8 +995,6 @@ def _promotion_problems(
     fields = raw.split("\0")
     if fields[-1] != "" or len(fields) % 2 != 1:
         raise RuntimeError(f"cannot parse git diff-tree output: {raw[:200]!r}")
-    swap = _version_swap(base, n)
-    pin = _pin_swap(base)
     problems: list[str] = []
     for meta, path in zip(fields[0:-1:2], fields[1:-1:2], strict=True):
         parts = meta.lstrip(":").split(" ")
@@ -993,6 +1009,7 @@ def _promotion_problems(
             RELEASE_PLEASE_CONFIG,
             README,
             CHANGELOG,
+            *_PROMOTION_EDITS,
         ):
             problems.append(f"{path}: not a version-bearing file")
         else:
@@ -1000,14 +1017,8 @@ def _promotion_problems(
             new = _text_blob(new_blob, runner)
             if old is None or new is None:
                 problem = "binary"
-            elif path == CHANGELOG:
-                problem = None
-            elif path == RELEASE_PLEASE_CONFIG:
-                problem = _config_problem(old, new)
             else:
-                problem = _swap_problem(
-                    old, new, _line_swap(path, versioned, swap, pin)
-                )
+                problem = _content_problem(path, old, new, versioned, base, n)
             if problem:
                 problems.append(f"{path}: {problem}")
     return problems

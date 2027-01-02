@@ -2,10 +2,10 @@ name: Release provenance
 
 # Reusable gate for stable releases (bead slopvac-8l4.13.4): the tag ruleset check, and the
 # passed-candidate check when the caller asks for it. publish-pypi.yml calls it on a stable
-# `vX.Y.Z` tag with `require-candidate: false`. The candidate check passes only when a passed
-# candidate (rc/vX.Y.Z-rc.N, a push run of publish-pypi.yml) tested the same tree. A stable tag
-# runs no heavy tier: it inherits the candidate's, so that run's `heavy / heavy-gate` and
-# "Heavy tier suites" jobs must each have succeeded, not been skipped.
+# `vX.Y.Z` tag with `require-candidate: true`. The candidate check passes only when a
+# candidate rc/vX.Y.Z-rc.N has the same tree up to the version swap, its push run of
+# publish-pypi.yml published it, and a run of release-candidate-smoke.yml on main passed for
+# it at its commit (scripts/release_provenance.py check-stable).
 
 # A maintainer can also dispatch it with a tag to run only the tag ruleset check,
 # token mint included. That path skips the candidate checks and publishes nothing.

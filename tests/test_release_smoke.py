@@ -25,7 +25,7 @@ SPEC.loader.exec_module(smoke)
     [
         ("v3.0.0", "3.0.0", True, True),
         ("v10.20.30", "10.20.30", True, True),
-        ("v3.0.0-rc.2", "3.0.0-rc.2", False, True),
+        ("rc/v3.0.0-rc.2", "3.0.0-rc.2", False, True),
         ("v2.19.0", "2.19.0", True, False),
     ],
 )
@@ -38,7 +38,7 @@ def test_valid_tags_yield_version_stability_and_dist(tag, version, stable, dist)
     [
         ("v3.1.0", "v3.1.0", True),
         ("v3.0.0", "v3.1.0", False),
-        ("v3.2.0-rc.1", "v3.2.0-rc.1", False),
+        ("rc/v3.2.0-rc.1", "rc/v3.2.0-rc.1", False),
         ("v3.1.0", "", False),
     ],
 )
@@ -72,13 +72,16 @@ def test_the_dist_cutoff_matches_the_release_workflow_routing():
     [
         "3.0.0",
         "v3.0",
-        "v3.0.0-rc.0",
-        "v3.0.0-rc.01",
+        "rc/v3.0.0-rc.0",
+        "rc/v3.0.0-rc.01",
+        # A candidate's tag is rc/vX.Y.Z-rc.N; release-please never makes vX.Y.Z-rc.N.
+        "v3.0.0-rc.1",
+        "rc/v3.0.0",
+        "rc/3.0.0-rc.1",
         "v03.0.0",
         "v3.00.0",
         "v3.0.00",
         "v3.0.0-beta.1",
-        "rc/v3.0.0-rc.1",
         "v3.0.0$(id)",
         "v3.0.0`id`",
         "v3.0.0\nx",
@@ -96,7 +99,7 @@ def test_malformed_tags_are_rejected(tag):
     [
         ("v3.0.0", "slopvac 3.0.0\n"),
         ("v3.0.0", "slopvac 3.0.0\r\n"),
-        ("v3.0.0-rc.1", "slopvac 3.0.0-rc.1"),
+        ("rc/v3.0.0-rc.1", "slopvac 3.0.0-rc.1"),
     ],
 )
 def test_the_version_output_must_match_the_tag(tag, output):
