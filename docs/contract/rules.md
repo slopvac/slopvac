@@ -157,7 +157,11 @@ The 2.x engine measures these names: `sentence_words`, `clause_boundaries`, `par
 - `enumerating_paragraph_words` counts a sentence as a series with the `coordinated_items` count, so it changes with it.
 
 A plugin cannot register a metric of its own. A rule that names another metric loads and passes `plugins validate`, but it never runs.
-A lint run with such a rule active reports the warning notice `rule-kind-not-implemented`, which lists the rule in `data.rules`, and the run is incomplete (exit 2).
+Such a rule applies to a prose document that the run lints when the rule is active and its genres include the document's genre.
+For such a document the run reports the warning notice `rule-kind-not-implemented`, which lists the rule in `data.rules`, and the run is incomplete (exit 2).
+For a document outside the rule's genres the run reports nothing about the rule.
+Code-comments mode reports its own notices instead ([policies.md](policies.md), section 3.5).
+A rule the user enabled by name gets a warning there, and a rule on by default gets the info notice `comment-rules-not-run`, which leaves the run complete.
 To count a phrase or construct of your own, use `pattern_per_1000_words`.
 3.0 adds `pattern_per_1000_words`. It counts the matches of the rule's `match.pattern` in the document's markup, with code blocks, front matter, inline code and HTML comments masked, per 1,000 prose words, as `dash_per_1000_words` does.
 Only this metric takes a `pattern`, and it needs one: a rule file that breaks either half does not load.
@@ -172,7 +176,9 @@ In 3.0 the rule names it in `check`.
 `capitalization` is new in 3.0.
 2.x has no producer for it: `title-case-heading` is a `pattern` rule.
 The engine runs only the `sentence` style. A rule whose `style` is `title`, `lower` or `upper` loads, but it never runs.
-A lint run with such a rule active reports the warning notice `rule-style-not-implemented`, which lists the rule in `data.rules`, and the run is incomplete (exit 2), as [policies.md](policies.md), section 3.5, defines.
+For a prose document that such a rule applies to, as for a `metric` rule above, the run reports the warning notice `rule-style-not-implemented`, which lists the rule in `data.rules`.
+The run is then incomplete (exit 2), as [policies.md](policies.md), section 3.5, defines.
+Outside the rule's genres, and in code-comments mode, the notices and exit follow the `metric` case above.
 
 ## PCRE2 patterns
 
