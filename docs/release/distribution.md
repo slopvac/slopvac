@@ -103,12 +103,14 @@ The `Fast checks` job enforces the `chore:` title. `scripts/ci/check_plugin_titl
 
 A later plugin change stays out of the root package when its commit changes only files in `plugins/<name>/`. Removing a plugin changes the config and the manifest too, so give that PR a `chore:` title as well.
 
-A plugin tag does not start `release.yml`, because `plugin-*` does not match `v*`. It starts `plugin-release.yml`. When a plugin release PR merges, release-please creates the `plugin-<name>-vX.Y.Z` tag with the release App token, and that push is a publishing run:
+A plugin tag does not start `release.yml`, which runs only on a dispatch. It starts `plugin-release.yml`. When a plugin release PR merges, release-please creates the `plugin-<name>-vX.Y.Z` tag with the release App token, and that push is a publishing run. Its jobs run in this order:
 
-1. It checks the tag against the plugin manifest, the commit against `main` and the [plugin tag rulesets](#protect-plugin-tags) against their pins.
-2. It builds and tests the plugin.
-3. It waits for a maintainer to approve the signing environment, then signs the plugin.
-4. It pushes the plugin to `ghcr.io/slopvac/plugins/<name>` and updates the first-party plugin index, which asks for a second approval.
+1. `route` checks the tag against the plugin manifest and the commit, and the commit against `main`.
+2. `ruleset` and `build` then run side by side. `ruleset` checks the [plugin tag rulesets](#protect-plugin-tags) against their pins, and `build` checks and builds the plugin. Signing waits for both.
+3. `sign-data` or `sign-code`, by the kind of plugin, waits for a maintainer to approve its signing environment, then signs the plugin.
+4. `push` pushes it to `ghcr.io/slopvac/plugins/<name>`.
+5. `smoke` syncs the pushed version without credentials. On a plugin's first push it fails, because GHCR creates the package as private. The run stops there until a maintainer [makes the package public](maintainer-setup.md#the-ghcr-package-of-each-plugin) and reruns the job.
+6. `index-build`, `index-sign` and `index-push` update the first-party plugin index, and `index-sign` asks for a second approval. While no index exists, `index-build` stops, and a maintainer [publishes the first index](maintainer-setup.md#the-first-plugin-index) by hand.
 
 A manual run of `plugin-release.yml` on the tag is a dry run by default: it routes and builds, and signs or pushes nothing. See [plugin releases](maintainer-setup.md#plugin-releases).
 

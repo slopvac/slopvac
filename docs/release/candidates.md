@@ -37,7 +37,7 @@ The run must be younger than 14 days, the time its `release-dist` artifact is ke
 Stable `vX.Y.Z` tags have a limit that candidate tags do not reveal. The `validate` version check (step 1 below) runs from the workflow file of the tagged commit, not from `main`. A tree older than the check is therefore not covered: a `v*` tag on such a commit runs the old workflow, which has no check. These controls keep such a tree from getting a stable tag:
 
 - The ruleset `tags: v* created by the release app only` (id 27468006) lets only the release App create `v*` tags. No person has a bypass, repository admins included.
-- The `tag` job of `release-sign.yml` creates the stable tag, last in `release.yml`. Release-please creates no stable tag, because stable mode sets `skip-github-release`.
+- The `tag` job of `release-sign.yml` creates the stable tag, after the signatures and the tap pull request and before `announce`. Release-please creates no stable tag, because stable mode sets `skip-github-release`.
 - Before any manual step that would lead to a stable tag or publish one, `python3 scripts/release/stable_version.py vX.Y.Z Cargo.toml` must exit 0 on the tree in question. A tree that lacks the script predates the check, so do not tag or publish it.
 
 ### Before the tag: the release build
@@ -95,7 +95,12 @@ To publish from a dispatch, turn `dry-run` off and start the run on the candidat
 
 ## Promote to stable
 
-A stable release follows cargo-dist's documented flow ([distribution](distribution.md#how-a-release-flows)). The merge of the stable release PR creates no tag. `release-stable.yml` then creates the branch `release-verify/vX.Y.Z` at the merge commit and dispatches `release.yml` on it with `tag=vX.Y.Z`. That run fetches the archives that the release PR's merge-queue entry built and tested for that commit. It signs every asset, opens the tap pull request, and creates the tag and the GitHub Release last. It then starts `publish-pypi.yml` on the tag.
+A stable release follows cargo-dist's documented flow ([distribution](distribution.md#how-a-release-flows)). The merge of the stable release PR creates no tag. `release-stable.yml` then creates the branch `release-verify/vX.Y.Z` at the merge commit and dispatches `release.yml` on it with `tag=vX.Y.Z`. That run fetches the archives that the release PR's merge-queue entry built and tested for that commit. It signs every asset and opens the tap pull request. What follows runs in this order:
+
+1. The `tag` job of `release-sign.yml` creates the tag.
+2. The `announce` job of `release.yml` creates the GitHub Release on that tag. A run that fails between these two jobs leaves a tag without a release ([recovery](distribution.md#publish-order-and-recovery)).
+3. `release-after.yml` dispatches `publish-pypi.yml` on the tag, starts the release smoke test and the docs deploy, and relabels the release PR.
+4. After those jobs succeed, it deletes the `release-verify/vX.Y.Z` branch.
 
 No candidate carries the stable version. The tree sets the version of the wheels and archives, and a tag publishes only the merge queue's build of the tagged commit. The unmerged stable release PR has no such build, so you cannot tag it as a candidate. The final candidate is therefore the last one that release-please cuts. Testers verify its code, and the merge-queue entry of the stable release PR builds and tests the stable tree. Between the two, only the promotion pull request and the version bump may change `main`. No workflow checks this, and `publish-pypi.yml` requires no candidate for a stable tag, so the checks below are yours.
 
@@ -129,26 +134,70 @@ To promote `X.Y.Z`:
 
 4. Change the root package in `release-please-config.json` in a pull request, the promotion pull request, and merge it:
    - Set `prerelease` to `false`. Keep `versioning: prerelease`: it then drops the suffix, so `3.0.0-rc.4` becomes `3.0.0`.
-   - Set `skip-github-release` to `true`, so the merge of the stable release PR creates no tag and no release. `release.yml` creates both, last. A candidate needs release-please's tag, so this key must not be set in candidate mode.
+   - Set `skip-github-release` to `true`, so the merge of the stable release PR creates no tag and no release. `release.yml` creates both, after it has signed the assets. A candidate needs release-please's tag, so this key must not be set in candidate mode.
    - Remove `component`, `tag-separator` and `include-component-in-tag`, so the tag is a plain `vX.Y.Z` again and the release PR returns to the branch `release-please--branches--main`.
    - In the same pull request, change `test_the_candidate_tag_keeps_the_rc_prefix` in `tests/test_release_please_config.py` to check for the tag `vX.Y.Z`, with `tag_kind` equal to `stable`. Otherwise CI fails on this pull request and on the stable release PR.
    - In the same pull request, set `RELEASE_MODE = "stable"` in `scripts/ci/check_release_guards.py`. The guard then accepts `X.Y.Z` at rest as well as the last `X.Y.Z-rc.N`, which the manifest holds until the stable release PR writes `X.Y.Z`. The release guards check that resting version on every other pull request. So does the required tooling pytest lane (`tests/test_release_please_config.py`), on every pull request and merge queue entry except a release-please pull request from this repository. In the default `candidate` mode a stable manifest fails both, so the stable release PR's merge queue entry would fail.
    - Give the squash commit of the pull request a `Release-As: X.Y.Z` footer. Without the `rc` component, release-please can read earlier commits again, and a `Release-As: X.Y.Z-rc.N` footer among them comes back into range. The newest footer in range wins over the computed bump, so without the new footer the stable release PR can propose a candidate version.
 5. Close the open candidate release PR on `release-please--branches--main--components--rc`, if there is one.
 6. Wait for release-please to open `chore: release main` for `X.Y.Z` on `release-please--branches--main`, and do not edit it.
-7. Check that the release PR holds the final candidate's code:
+7. Check that `main` and the release PR hold the final candidate's code. Run the block in bash, with the final candidate and the stable version. It stops at the first check that fails:
 
    ```sh
+   (
+   set -euo pipefail
+   rc_version=X.Y.Z-rc.N
+   version=X.Y.Z
+   rc="rc/v$rc_version"
    git fetch origin --tags
+   main=$(git rev-parse origin/main)
    head=$(git rev-parse origin/release-please--branches--main)
-   test "$(git rev-parse "$head^")" = "$(git rev-parse origin/main)"
-   test "$(git show "$head:.release-please-manifest.json" | jq -r '.["."]')" = X.Y.Z
-   git log --oneline rc/vX.Y.Z-rc.N..origin/main
-   git diff --stat origin/main "$head"
+
+   # The candidate is an ancestor of main, and one commit follows it.
+   git merge-base --is-ancestor "$rc" "$main"
+   test "$(git rev-list --count "$rc..$main")" = 1
+
+   # That commit changes three files, and two of them only as step 4 says.
+   test "$(git diff --name-only --no-renames "$rc" "$main")" = "$(printf '%s\n' release-please-config.json scripts/ci/check_release_guards.py tests/test_release_please_config.py)"
+   diff <(git show "$rc:release-please-config.json" | jq -S '.packages["."] |= (.prerelease = false | ."skip-github-release" = true | del(.component, ."tag-separator", ."include-component-in-tag"))') \
+     <(git show "$main:release-please-config.json" | jq -S .)
+   diff <(git show "$rc:scripts/ci/check_release_guards.py" | sed 's/^RELEASE_MODE = "candidate"$/RELEASE_MODE = "stable"/') \
+     <(git show "$main:scripts/ci/check_release_guards.py")
+
+   # The release PR is one commit on main. It adds changelog lines and changes the version, nothing else.
+   test "$(git rev-parse "$head^")" = "$main"
+   test "$(git show "$head:.release-please-manifest.json" | jq -r '.["."]')" = "$version"
+   test "$(git diff --numstat "$main" "$head" -- CHANGELOG.md | cut -f2)" = 0
+   for file in $(git diff --name-only --no-renames "$main" "$head" -- . ':!CHANGELOG.md'); do
+     diff <(git show "$main:$file" | sed "s/$rc_version/$version/g") <(git show "$head:$file")
+   done
+
+   git diff "$rc" "$main" -- tests/test_release_please_config.py
+   git diff "$main" "$head" -- CHANGELOG.md
+   echo "promotion diffs ok: $head"
+   )
    ```
 
-   The two `test` commands must exit 0. The log must list only the promotion commit, and the diff only version files and changelogs. Otherwise stop, and do not merge.
-8. Squash-merge the release PR through the merge queue. Its queue entry runs the release build (`release-build.yml`) on the stable tree, with the gate's command items for the `vX.Y.Z` tag. Release-please creates no tag. On the push of the merge, the `stable-release` job of `release-stable.yml` creates the branch `release-verify/vX.Y.Z` at the merge commit. It dispatches `release.yml` on that branch with `tag=vX.Y.Z`, so later merges to `main` do not change what it releases. Watch that run. It builds and tests nothing: it fetches the queue entry's release build of that commit, and creates the tag only after the fetch, dist's builds and every signature passed. Its last job dispatches `publish-pypi.yml` on the tag; approve its `pypi` deployment. When a run fails, follow [publish order and recovery](distribution.md#publish-order-and-recovery).
+   Go on only when the last line starts with `promotion diffs ok`, and the two diffs above it pass your reading. The test diff may change only `test_the_candidate_tag_keeps_the_rc_prefix`, and the changelog diff may only add the `X.Y.Z` entry. Otherwise stop, and do not merge.
+8. Add the release PR to the merge queue, for a squash merge. Before its queue run finishes, check that the queue entry holds the tree that step 7 checked. Run the block in bash, with the PR number and the commit that step 7 printed:
+
+   ```sh
+   (
+   set -euo pipefail
+   pr=<number>
+   head=<commit>
+   git fetch origin main
+   main=$(git rev-parse "$head^")
+   test "$(git rev-parse origin/main)" = "$main"
+   git fetch origin "refs/heads/gh-readonly-queue/main/pr-$pr-$main"
+   test "$(git rev-parse 'FETCH_HEAD^{tree}')" = "$(git rev-parse "$head^{tree}")"
+   echo "queue tree ok"
+   )
+   ```
+
+   The name of a queue branch holds the PR number and the commit that the entry sits on, so the fetch fails unless an entry of this PR sits directly on the checked `main`. The branch can take a moment to appear. When the block does not print `queue tree ok`, remove the PR from the queue on its GitHub page before the run finishes, and do not merge.
+
+   The queue run is the release build (`release-build.yml`) on the stable tree, with the gate's command items for the `vX.Y.Z` tag. Release-please creates no tag. On the push of the merge, the `stable-release` job of `release-stable.yml` creates the branch `release-verify/vX.Y.Z` at the merge commit. It dispatches `release.yml` on that branch with `tag=vX.Y.Z`, so later merges to `main` do not change what it releases. Watch that run. It builds and tests nothing: it fetches the queue entry's release build of that commit, and creates the tag only after the fetch, dist's builds and every signature passed. After `announce`, `release-after.yml` dispatches `publish-pypi.yml` on the tag; approve its `pypi` deployment. When a run fails, follow [publish order and recovery](distribution.md#publish-order-and-recovery).
 
 9. After the `vX.Y.Z` release publishes, test the Homebrew install before you announce the release. The `homebrew` job of `release-sign.yml` opened the `ciwf/slopvac-X.Y.Z` pull request on the tap before `announce`, and the tap serves the new version only once that pull request merges:
    1. Land the tap pull request with `delivery_land`, for a release the owner cut.
